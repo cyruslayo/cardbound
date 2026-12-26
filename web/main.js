@@ -71,13 +71,13 @@ const PLACES = [
   { name: "The Skyward Spire", mood: [1.2, 1.14, 0.96] },
   { name: "The Amber Belfry", mood: [0.86, 0.8, 1.16] },
   { name: "The Drowned Lock", mood: [0.74, 0.98, 1.26] },
-  { name: "The Gilded Foundry", mood: [1.75, 0.88, 0.46] },
+  { name: "The Gilded Foundry", mood: [2.1, 0.3, 0.05] },
   // Gold and violet over the four seas, each leaning towards the two islands beside it.
-  { name: "Northeast Confluence", mood: [1.14, 1.0, 1.2] },
-  { name: "Northwest Confluence", mood: [1.12, 0.92, 1.24] },
-  { name: "Southeast Confluence", mood: [1.16, 0.98, 1.1] },
-  { name: "Southwest Confluence", mood: [1.24, 0.92, 1.04] },
-  { name: "The Sunken Lighthouse", mood: [1.5, 1.22, 1.3] },
+  { name: "Northeast Confluence", mood: [1.2, 0.62, 1.5] },
+  { name: "Northwest Confluence", mood: [1.1, 0.62, 1.6] },
+  { name: "Southeast Confluence", mood: [1.35, 0.62, 1.35] },
+  { name: "Southwest Confluence", mood: [1.45, 0.66, 1.2] },
+  { name: "The Sunken Lighthouse", mood: [1.55, 1.15, 1.6] },
 ];
 /** How long the camera takes down to an island, and then onto its card; and the same back up. */
 const DIVE_MS = 230, LAND_MS = 170;
