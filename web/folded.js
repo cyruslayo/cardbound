@@ -177,6 +177,9 @@ async function start() {
   ui.view.addEventListener("click", () => camera.look(!camera.overhead));
   ui.next.addEventListener("click", () => { deal((current + 1) % count); canvas.focus({ preventScroll: true }); });
 
+  // A button pressed with a mouse or a finger hands the keys back to the island. One pressed from the keyboard keeps them.
+  for (const bar of [ui.top, ui.bottom]) bar.addEventListener("click", (event) => { if (event.detail > 0) canvas.focus({ preventScroll: true }); });
+
   function showState(state) {
     const key = `${state[1]} ${state[2]} ${state[3]} ${state[4]} ${state[5]} ${camera.overhead}`;
     if (key === shown) return;

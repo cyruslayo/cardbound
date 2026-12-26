@@ -307,7 +307,10 @@ class Stage {
 
     const count = state[11];
     for (let i = 0; i < count; i++) {
-      const at = PROPS + i * 6, kind = state[at], [col, row, lift, flags, look] = state.subarray(at + 1, at + 6), below = (flags & 2) !== 0, fixed = (flags & 1) !== 0;
+      const at = PROPS + i * 6, kind = state[at], [col, row, lift, flags, look] = state.subarray(at + 1, at + 6), fixed = (flags & 1) !== 0;
+      // By the rules a block is loose as soon as the flap is past upright, but it rides on it until that has landed. Nothing else
+      // can be there: whatever stands in the way keeps the flap from turning.
+      const below = (flags & 2) !== 0 || (fold > 0 && fold < 1 && island.landing(Math.round(col)));
       const own = below ? groups.back : null;
       if (own?.gone) continue;
       const y = (below ? 0 : this.ground(col, folded)) + lift;
