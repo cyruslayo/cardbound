@@ -122,6 +122,12 @@ export class Atlas {
   mat = [RIM, RIM];
   sheet = identity();
   isles = new Float32Array(20);
+  /** The fog: where each bank lies, how wide and thick it is, and how far it has parted and how high it reaches. The islands' come first. */
+  banks = new Float32Array(32);
+  parting = new Float32Array(16);
+  /** Whether nothing that casts a shadow has moved for a while. */
+  steady = false;
+  #rest = 0;
   ring = [0, 0, 1, 0];
   sweep = [1, 0, 0];
   /** What the player has done: whether each island was visited and its Beacon lit, and whether the Lighthouse is awake. */
@@ -151,6 +157,7 @@ export class Atlas {
     this.at = id;
     this.#leg = null;
     this.#legs = [];
+    this.#rest = 0;
     this.#figure.last = null;
     this.#figure.yaw = Math.PI;
   }
@@ -204,9 +211,6 @@ export class Atlas {
   /** Where to look at an island, for the camera. */
   focus(id) { return [ISLES[id].at[0], ISLES[id].high, ISLES[id].at[1]]; }
 
-  /** Carries on with what was lit before, with no show of it. */
-  settle() { this.#eased.clear(); }
-
   #ease(name, target, ms, slow) {
     const now = this.#eased.get(name) ?? target, next = Math.abs(target - now) < 0.002 ? target : now + (target - now) * (1 - Math.exp(-ms / slow));
     this.#eased.set(name, next);
@@ -250,12 +254,14 @@ export class Atlas {
         return;
       }
       // Mist lies on every island whose Beacon is dark, thinner once it has been visited. The fire drives it back.
-      const thick = id === SOUTH ? 0.86 : this.#ease(`mist${id}`, visited[id] ? 0.42 : 0.66, ms, 700), layers = id === SOUTH ? [[0.16, 1.12, 1], [0.34, 1.0, -1.2], [0.52, 0.72, 0.8]] : [[0.13, 1.06, 1], [0.27, 0.84, -1.2]];
-      if (burns < 0.985) layers.forEach(([height, wider, drift], i) => this.#mist(x, z, { lit: burns, alpha: thick, size: wider, height, drift, seed: id * 3.7 + i * 2.3, time }));
+      const thick = id === SOUTH ? 1 : this.#ease(`mist${id}`, visited[id] ? 0.5 : 0.8, ms, 700);
+      this.#bank(id - 1, x, z, wide * (id === SOUTH ? 1.45 : 1.3), burns > 0.985 ? 0 : thick, burns, 1, time);
     });
-    CONFLUENCES.forEach(([x, z], i) => this.#mist(x * 1.02, z * 1.02, { lit: 0, alpha: 0.5 + 0.12 * Math.sin(time * 0.35 + i * 1.6), size: 0.8, height: 0.1 + 0.05 * (i % 2), drift: i % 2 ? 0.9 : -1.1, seed: 20 + i * 2.9, time }));
+    CONFLUENCES.forEach(([x, z], i) => this.#bank(4 + i, x, z, 0.86, 0.62 + 0.14 * Math.sin(time * 0.35 + i * 1.6), 0, 0.2, time));
 
     this.#poseTraveller(ms, time);
+    this.#rest = this.#leg ? 0 : this.#rest + ms;
+    this.steady = this.#rest > 900;
     this.#poseBeam(woken, time);
     const shown = this.hover ?? (this.moving ? this.heading : null), pulse = this.still ? 1 : 0.85 + 0.15 * Math.sin(time * 3);
     if (shown !== null && shown < 5) this.ring = [...ISLES[shown].at, ISLES[shown].wide * 1.2, 0];
@@ -264,9 +270,10 @@ export class Atlas {
 
   #pool(x, y, z, size, alpha) { this.veils.push({ model: translate(x, y, z), lit: 1, alpha, size, height: 0, drift: 0, seed: 0, mist: false }); }
 
-  #mist(x, z, { lit, alpha, size, height, drift, seed, time }) {
+  #bank(i, x, z, wide, thick, parted, high, time) {
     const wander = this.still ? 0 : 0.05;
-    this.veils.push({ model: translate(x + wander * Math.sin(time * 0.21 + seed), 0, z + wander * Math.cos(time * 0.17 + seed)), lit, alpha, size, height, drift: drift * 0.55, seed, mist: true });
+    this.banks.set([x + wander * Math.sin(time * 0.21 + i * 2), z + wander * Math.cos(time * 0.17 + i * 3), wide, thick], i * 4);
+    this.parting.set([parted, high], i * 2);
   }
 
   /** The Lighthouse, once it is awake: a warm light over the whole chart, and a beam that sweeps round it. */
@@ -274,7 +281,6 @@ export class Atlas {
     const { spot, high, lamp, size } = ISLES[0], [x, y, z] = [spot[0], high + lamp * size, spot[1]], angle = this.still ? 0.6 : time * 0.42;
     const way = [Math.cos(angle), Math.sin(angle)];
     this.sweep = [...way, woken];
-    // Without any light at all the mist would not be drawn either.
     this.lamp = [x, y + 0.25, z, woken * 0.75];
     if (woken < 0.01) return;
     for (const [side, bright] of [[1, 0.6], [-1, 0.22]]) {
@@ -309,7 +315,4 @@ export class Atlas {
     if (sea > 0.02) this.#add(this.#parts.skiff, multiply(translate(x, SEA_LEVEL + 0.012 * bob, z), turn(own.yaw - Math.PI / 2), scale(0.62 * sea)));
     this.#add(this.#parts.pawn, multiply(translate(x, y, z), turn(own.yaw), nod(leg ? -0.1 : 0), scale(0.78, 0.78 * (1 + 0.012 * bob), 0.78)), { glow: 0.08 });
   }
-
-  /** Where the Cartographer stands, for tests. */
-  get place() { return this.#figure.last ?? standAt(this.at); }
 }

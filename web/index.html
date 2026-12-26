@@ -83,13 +83,13 @@
     #enter:active:not(:disabled) { background: #cda14a; }
 
     /* The journal: a stitched leather notebook that lies over the table, which stays in play beneath it. */
-    #journal { position: absolute; z-index: 2; inset: 0 14px 0 auto; margin: auto 0; width: min(560px, calc(100% - 28px)); height: fit-content; max-height: calc(100% - 28px); overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px 20px; border: 1px solid #1c0f08; border-radius: 14px 18px 18px 14px; color: #ecdcbc;
+    #journal { position: absolute; z-index: 2; inset: 0 14px 0 auto; margin: auto 0; width: min(560px, calc(100% - 28px)); height: fit-content; max-height: calc(100% - 28px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #8a6a3c transparent; overscroll-behavior: contain; padding: 14px 20px 14px; border: 1px solid #1c0f08; border-radius: 14px 18px 18px 14px; color: #ecdcbc;
       background: radial-gradient(130% 90% at 30% 10%, rgb(74 52 33 / 0.95), rgb(38 25 17 / 0.95) 75%); box-shadow: 0 0 0 7px #4a2c18, 0 0 0 8px #1c0f08, 0 18px 50px rgb(0 0 0 / 0.65); outline: 2px dashed rgb(214 170 100 / 0.62); outline-offset: 2px; }
     body.charting #journal { inset-block: 74px 14px; max-height: calc(100% - 88px); }
     #journal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     #journal h2 { margin: 0; color: #f0d08a; font: italic 22px/1.2 Georgia, serif; }
     #journal-head button { padding: 2px 14px; background: rgb(48 29 18 / 0.7); }
-    #web { position: relative; aspect-ratio: 1 / 0.86; margin-top: 6px; }
+    #web { position: relative; aspect-ratio: 1 / 0.82; margin-top: 4px; }
     #sightlines { position: absolute; inset: 0; width: 100%; height: 100%; }
     #sightlines path { vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-width: 2; stroke: #a98553; }
     #sightlines .fog { stroke: #7d735f; stroke-dasharray: 1 8; opacity: 0.6; }
@@ -147,6 +147,13 @@
       #plaque h2 { font-size: 18px; }
       #plaque p { font-size: 13px; }
       body.playing #visuals { display: none; }
+    }
+    @media (max-width: 380px) {
+      body.charting #title { font-size: 12px; letter-spacing: 0.05em; }
+      body.charting #subtitle { font-size: 12px; }
+      #pills { gap: 2px; }
+      #web { aspect-ratio: 1 / 1.28; }
+      .node .badge { padding-inline: 5px; font-size: 11px; }
     }
     @media (prefers-reduced-motion: reduce) { .dot, .node.more svg { animation: none; } #plaque { transition: none; } }
 

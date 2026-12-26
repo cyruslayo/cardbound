@@ -883,10 +883,10 @@ export function buildParts() {
       b.paint("#5c5370").raise(octagon(0.35), 0, 0.045, { bevel: 0.012 }).raise(octagon(0.25), 0.045, 0.085, { bevel: 0.012 });
       b.paint("#e0a93c", METAL, 0.25).ring(0.285, 0.31, 0.045, 0.058, 24);
       b.at(turn(Math.PI / 4), () => {
-        b.paint("#8a45e6", PLAIN, 0.55).lathe([[0.15, 0.085], [0.125, 0.2]], 4, true).lathe([[0.121, 0.225], [0.088, 0.4]], 4, true).lathe([[0.084, 0.42], [0.066, 0.5], [0, 0.58]], 4, true);
+        b.paint("#7a35dc", PLAIN, 0.26).lathe([[0.15, 0.085], [0.125, 0.2]], 4, true).lathe([[0.121, 0.225], [0.088, 0.4]], 4, true).lathe([[0.084, 0.42], [0.066, 0.5], [0, 0.58]], 4, true);
         b.paint("#f0b445", METAL, 0.35).lathe([[0.132, 0.2], [0.14, 0.206], [0.137, 0.225], [0.12, 0.23]], 4, true).lathe([[0.094, 0.4], [0.1, 0.405], [0.097, 0.42], [0.08, 0.425]], 4, true);
       });
-      b.paint("#ffdf8a", METAL, 0.7).at(multiply(translate(0.02, 0.655, 0.016), nod(-Math.PI / 2), turn(-Math.PI / 2)), () => b.raise(crescent(0.1), 0, 0.032, { bevel: 0.008 }));
+      b.paint("#ffdf8a", METAL, 0.7).at(multiply(translate(0, 0.655, 0.016), nod(-Math.PI / 2), turn(Math.PI / 2)), () => b.raise(crescent(0.1), 0, 0.032, { bevel: 0.008 }));
     }),
     vault: part((b) => {
       b.paint("#c0923f", METAL).raise(diamond(0.375), 0, 0.03, { bevel: 0.012 });

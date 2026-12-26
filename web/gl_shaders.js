@@ -96,7 +96,11 @@ vec3 walnut(vec2 p) {
   vec2 q = vec2(p.x + board * 7.31, p.y);
   float wave = noise(q * vec2(0.22, 1.1)) * 2.2;
   float rings = 0.5 + 0.5 * sin((q.y * 3.4 + wave) * 6.0);
+  #ifdef CRISP
+  float fibre = noise(q * vec2(1.6, 34.0));
+  #else
   float fibre = noise(q * vec2(1.6, 34.0)) * 0.6 + noise(q * vec2(4.0, 90.0)) * 0.4;
+  #endif
   float tone = 0.62 + 0.38 * noise(vec2(board * 17.0, 3.0));
   float seam = smoothstep(0.0, 0.035, abs(fract(p.y / 2.3) - 0.5) * -2.3 + 1.15);
   return vColour * tone * (0.58 + 0.5 * rings * 0.6 + 0.55 * fibre) * mix(0.35, 1.0, seam);
@@ -137,7 +141,11 @@ void main() {
   } else if (surface == 4) {
     base = walnut(vWorld.xz);
     // Old varnish: worn dull along the grain.
+    #ifdef CRISP
+    rough = 0.46;
+    #else
     rough = 0.38 + 0.16 * noise(vWorld.xz * vec2(0.9, 5.0));
+    #endif
   } else if (surface == 5) {
     rough = 0.2;
   } else if (surface == 8) {
@@ -711,6 +719,53 @@ void main() {
   float ring = smoothstep(0.035, 0.012, abs(length(p - uRing.xy) - uRing.z)) * uRing.w;
   colour += vec3(1.0, 0.68, 0.24) * ring * 0.9;
   outColour = vec4(colour * RANGE, clamp(ring * 0.35 + stir * 0.10 + sweep * 0.2 + glint * 0.2, 0.0, 1.0));
+}`,
+};
+
+// All the fog banks of the Atlas in one sheet, drawn once low and once higher up: far cheaper than a patch for each.
+export const BANKS = {
+  vertex: `${HEAD}
+layout(location = 0) in vec3 aPosition;
+uniform mat4 uView;
+uniform float uHeight;
+out vec2 vPlace;
+void main() {
+  vPlace = aPosition.xz;
+  gl_Position = uView * vec4(aPosition.x, uHeight, aPosition.z, 1.0);
+}`,
+  fragment: `${HEAD}
+in vec2 vPlace;
+uniform vec4 uBanks[8];  // Where each bank lies, how wide, and how thick.
+uniform vec2 uParting[8];// How far its Beacon has driven it off, and how high it reaches.
+uniform float uTime, uHeight;
+out vec4 outColour;
+${NOISE}
+void main() {
+  // Banks do not overlap by much, so only the nearest counts.
+  float best = 9.0;
+  vec4 bank = vec4(0.0);
+  vec2 parting = vec2(0.0);
+  for (int i = 0; i < 8; i++) {
+    float d = length(vPlace - uBanks[i].xy) / uBanks[i].z;
+    if (d < best && uBanks[i].w > 0.0) {
+      best = d;
+      bank = uBanks[i];
+      parting = uParting[i];
+    }
+  }
+  if (best > 1.25 || uHeight > parting.y) discard;
+  float side = uHeight > 0.2 ? -1.0 : 1.0, lit = parting.x;
+  vec2 q = vPlace - bank.xy, drift = uTime * vec2(0.055, 0.03) * side, at = vPlace * 2.0 + uHeight * 23.0;
+  float swirl = noise(at + drift) - 0.5;
+  at += vec2(-q.y, q.x) * swirl * 1.3 - q * lit * 1.8;
+  float puff = noise(at * 0.95 - drift * 1.4) * 0.64 + noise(at * 2.5 + drift * 1.9) * 0.36;
+  float edge = smoothstep(1.12, 0.52, best + (puff - 0.5) * 0.75);
+  float hole = smoothstep(lit * 1.9 - 0.5, lit * 1.9, best + (puff - 0.5) * 0.7);
+  float amount = edge * mix(0.95, smoothstep(0.25, 0.66, puff), 0.62) * hole * (1.0 - lit) * bank.w;
+  float top = smoothstep(0.32, 0.70, puff);
+  vec3 colour = mix(vec3(0.045, 0.055, 0.16), vec3(0.42, 0.47, 0.70), top * (side < 0.0 ? 1.0 : 0.8));
+  colour = mix(colour, vec3(1.0, 0.49, 0.11), smoothstep(0.0, 0.7, lit));
+  outColour = vec4(colour * amount * RANGE, amount);
 }`,
 };
 

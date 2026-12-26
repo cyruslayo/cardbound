@@ -575,6 +575,45 @@ Everything new is off unless a spread sets `lantern` or `tide` or has the tiles 
 | LII | 60 | 51 |
 | LIV | 60 | 53 |
 
+## The Sunken Atlas (Milestone 2A)
+
+- **The engine** is `core/atlas.blood`: four `Shrine`s of a card and a secret par. They are not in `CARDS`, so the Archive's ids 0 to 53 and
+  everything counted over them stay as they were. `load_atlas_shrine(handle, id)` deals one, and from then on every reader for a single card,
+  `input`, `tick` and `init` work on it. `load_card` leaves the Atlas again.
+- **Two ways to win.** Tile 15 is `SECRET_EXIT`, drawn `Z`. Which exit was reached is worked out from the tile under the pawn
+  (`Level.win_kind`, exported as `atlas_win_kind`: 0, 1 Beacon, 2 obelisk), so undo and reset need not know of it. The event `SECRET_WIN`
+  (524288) comes along with `WIN`. The solver takes the goal as an argument: `explore_for(allowed, goal)`.
+- **Shrine I needs one thing its blueprint did not have.** The lantern only shines from the left of the screen, so turning the card puts the beam
+  out, and that alone would open the violet door. A room of Dense Mist before the door, which can not be walked while it is dark, closes that way.
+  `core/atlas_tests.blood` proves both halves: without the mist a spin is enough, and with it only the Cartographer's shadow will do.
+- **Tap to walk will not solve a shrine.** In the Atlas (`find_plain_route`) a route never leads through an Umbral Door that is shut when the
+  walk begins. Otherwise one tap on the exit would walk through the beam by itself. The Archive still uses `find_route`.
+- **One canvas, two scenes.** `web/gl_atlas.js` fills the same lists as `gl_scene.js` does, and `renderer.draw(camera, time, scene)` draws one of
+  the two. In a shrine nothing of the Atlas is posed or drawn. The dive is two halves of 230 and 170 ms with the switch in the dark between them.
+- **Fog as one sheet.** A patch with its own noise for each layer of each bank overlapped up to 11 deep. All banks are now in the shader `BANKS`, on two
+  planes, where only the nearest bank counts. The Atlas also keeps its shadow map from frame to frame while the Cartographer stands.
+- **`Visuals: Crisp`** has no bloom, no FXAA, no room fog and no light shafts (the fog banks of the Atlas stay), one shadow sample in place of nine, and an R11F_G11F_B10F target of half
+  the size. It always draws at the full resolution of the screen, where `High` lowers its own when frames come late.
+- **Storage.** `cardbound.save` belongs to the Archive and keeps its form. The Atlas uses `cardbound.atlas`, `cardbound.visuals` and
+  `cardbound.balance`. The obelisk and the Beacon are kept apart, for either may come first.
+- **`dialog` and Escape.** Calling `showModal()` while handling a key press of Escape opens the dialog, and the browser then closes it for the same
+  press. `event.preventDefault()` stops that.
+- **Testing in headless Edge.** The process that is started hands over to another and ends, so killing it leaves the browser running. Send
+  `Browser.close` to the socket named in `/json/version`; the socket of a page does not know it. Run one browser at a time on this PC, and wait
+  about 6 s before measuring: the first scene is always the slowest.
+- **Speed** on the UHD 620 in headless Edge over 150 frames. The PC was slow that day: other programs were running and the processor read 0.8 of its
+  2.0 GHz. Milestone 1B, measured in between the same runs, gave 25 frames a second on Card LIV at 1280x800, where an idle PC had given 60. So compare the
+  columns, and not with other tables. Each cell is median frame / GPU time in ms, best of two runs (one for a shrine and LIV in Crisp at 1280x800). `High`
+  had lowered its own resolution to the width given, and `Crisp` draws every pixel. The mean is much lower than the median suggests, as whole frames were lost to the
+  other programs: 27 to 37 frames a second for the Atlas at 1280x800.
+
+| Scene | 1280x800 High | 1280x800 Crisp | 1920x1080 High | 1920x1080 Crisp |
+| --- | --- | --- | --- | --- |
+| Atlas, all lit | 16.7 / 11.5, 1024 wide | 16.5 / 11.9 | 25.9 / 22.3, 1152 wide | 28.8 / 23.9 |
+| Shrine I | 17.2 / 14.4, 1152 wide | 16.4 / 10.3 | 28.9 / 25.3, 1536 wide | 23.2 / 20.6 |
+| Card LIV | 20.6 / 18.9, 1024 wide | 16.8 / 15.3 | 39.3 / 36.5, 1536 wide | 31.2 / 28.3 |
+| Card LIV in Milestone 1B | 19.4 / 20.7, 1024 wide | | 31.1 / 29.4, 1344 wide | |
+
 ## Adding or changing a card
 
 Edit the drawing in `CARDS` (`core/cards.blood`); the legend is above it. Use `Card.creased` for a card that folds and

@@ -2,7 +2,7 @@
 // open Pinhole. Glass, mist and light are laid over that. All of it goes into a picture that holds more light than a screen
 // can show, which is then given its bloom and developed.
 
-import { BEAM, BELOW, BLUR, BRIGHT, DEVELOP, FOG, MOTE, NOISE_SIZE, OPENING, SEA, SHADOW, SHAFT, SOLID, SPARK, VEIL, WATER, link } from "./gl_shaders.js";
+import { BANKS, BEAM, BELOW, BLUR, BRIGHT, DEVELOP, FOG, MOTE, NOISE_SIZE, OPENING, SEA, SHADOW, SHAFT, SOLID, SPARK, VEIL, WATER, link } from "./gl_shaders.js";
 import { toCorners } from "./gl_gltf.js";
 import { CRYSTAL, MODEL, STRIDE, buildParts, useKit } from "./gl_meshes.js";
 import { lookAt, multiply, normalize, orthographic, translate } from "./gl_math.js";
@@ -94,6 +94,8 @@ export class Renderer {
   #blank;
   #screen = null;
   #sea;
+  /** Whether the shadow map still holds the Atlas as it stands. */
+  #shadowed = false;
   /** How light is stored, and what it is multiplied by there. */
   #light;
   scene;
@@ -137,6 +139,23 @@ export class Renderer {
       .flatMap(([a, b, c, d, e, f]) => [a, SEA_LEVEL, b, c, SEA_LEVEL, d, e, SEA_LEVEL, f])), 3);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
+  }
+
+  /** Lays the fog banks over the chart and its islands. Expects blending to be on, and depth not to be written. */
+  #drawBanks({ camera, time }) {
+    const gl = this.#gl, { program, at } = (this.#programs.banks ??= link(gl, BANKS, this.#light.range)), { atlas } = this;
+    gl.useProgram(program);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    gl.uniformMatrix4fv(at.uView, false, camera.view);
+    gl.uniform4fv(at["uBanks[0]"], atlas.banks);
+    gl.uniform2fv(at["uParting[0]"], atlas.parting);
+    gl.uniform1f(at.uTime, time);
+    gl.uniform1i(at.uNoise, 1);
+    gl.bindVertexArray(this.#sea.vao);
+    for (const height of [0.14, 0.36]) {
+      gl.uniform1f(at.uHeight, height);
+      gl.drawArrays(gl.TRIANGLES, 0, this.#sea.count);
+    }
   }
 
   /** The sea's program is made for the first look at the Atlas. */
@@ -445,20 +464,24 @@ export class Renderer {
     const reach = Math.hypot(...scene.mat) + 2.6;
     const light = multiply(orthographic(reach, 1, 40), lookAt(TO_LIGHT.map((n) => n * 18), [0, 0, 0], [0, 1, 0]));
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.#shadow.frame);
-    gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(shadow.program);
-    gl.uniformMatrix4fv(shadow.at.uLight, false, light);
-    gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(1.2, 2);
-    for (const { mesh, model, shadow: casts } of scene.items) {
-      if (!casts) continue;
-      gl.uniformMatrix4fv(shadow.at.uModel, false, model);
-      gl.bindVertexArray(mesh.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    // Nothing on the Atlas moves while the Cartographer stands, so neither do its shadows.
+    if (!(scene === this.atlas && scene.steady && this.#shadowed)) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.#shadow.frame);
+      gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(shadow.program);
+      gl.uniformMatrix4fv(shadow.at.uLight, false, light);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1.2, 2);
+      for (const { mesh, model, shadow: casts } of scene.items) {
+        if (!casts) continue;
+        gl.uniformMatrix4fv(shadow.at.uModel, false, model);
+        gl.bindVertexArray(mesh.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      }
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      this.#shadowed = scene === this.atlas && scene.steady;
     }
-    gl.disable(gl.POLYGON_OFFSET_FILL);
 
     const screen = this.#fit(canvas.width, canvas.height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, screen.scene.frame);
@@ -510,6 +533,7 @@ export class Renderer {
 
     gl.enable(gl.BLEND);
     gl.depthMask(false);
+    if (scene === this.atlas) this.#drawBanks({ camera, time });
     const glows = scene.lamp || scene.moon;
     if (glows) {
       this.#drawLight(scene, camera, time, true);
@@ -541,7 +565,7 @@ export class Renderer {
     gl.uniform3fv(fog.at.uMood, scene.mood);
     gl.uniform1i(fog.at.uNoise, 1);
     gl.bindVertexArray(this.#fogPlane.vao);
-    for (const [height, density, speed] of [[0.15, 0.4, 0.035], [0.65, 0.27, -0.05]].slice(crisp ? 1 : 0)) {
+    for (const [height, density, speed] of [[0.15, 0.4, 0.035], [0.65, 0.27, -0.05]].slice(crisp ? 2 : 0)) {
       gl.uniform1f(fog.at.uHeight, height);
       gl.uniform1f(fog.at.uDensity, density);
       gl.uniform2f(fog.at.uDrift, time * speed + height * 9, time * speed * 0.4);
@@ -555,7 +579,7 @@ export class Renderer {
     gl.uniform1f(shaft.at.uTime, time);
     gl.uniform1i(shaft.at.uNoise, 1);
     gl.bindVertexArray(this.#shaftStrip.vao);
-    SHAFTS.slice(crisp ? 2 : 0).forEach(({ from, to, width, strength }, i) => {
+    SHAFTS.slice(crisp ? 3 : 0).forEach(({ from, to, width, strength }, i) => {
       const sweep = Math.sin(time * 0.17 + i * 2.1) * 0.7;
       gl.uniform3fv(shaft.at.uFrom, from);
       gl.uniform3f(shaft.at.uTo, to[0] + sweep, to[1], to[2] - sweep * 0.5);

@@ -971,6 +971,11 @@ async function start() {
     visit(aimed !== null && aimed < SOUTH ? aimed : renderer.atlas.heading);
     ui.enter.blur();
   });
+  // Enter and Space belong to the table again once a button there was clicked. With the keyboard, the focus stays where it is.
+  document.querySelector("#pills").addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (event.detail > 0 && document.activeElement === button) button?.blur();
+  });
   ui.openArchive.addEventListener("click", showArchive);
   ui.openJournal.addEventListener("click", showJournal);
   ui.closeJournal.addEventListener("click", closeJournal);
