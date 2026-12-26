@@ -1,0 +1,226 @@
+/// The Lantern, Tidal and Looking-Glass Realms across a table of several cards: water and the skiff, portals between
+/// cards, and the second traveller. The light has a file of its own, `spread_light.blood`.
+///
+/// A portal works only while it and its partner are both face up, wherever their cards lie. Unlike on a single card, it
+/// never turns a card over.
+namespace cardbound
+
+/// A room on either side of a card, by its card and its room index.
+@derive(Copy, Eq)
+pub struct Perch {
+    card: u8
+    room: u8
+}
+
+pub const NOWHERE: Perch = Perch { card: NO_CARD, room: NO_BEAD }
+
+/// What a leg of coming to rest is: the bead rolls, the bead comes out of a portal, or the skiff drifts.
+pub const ROLL_LEG: u8 = 0
+pub const HOP_LEG: u8 = 1
+pub const DRIFT_LEG: u8 = 2
+pub const MAX_LEGS: u64 = 8
+
+@derive(Copy, Eq)
+pub struct Leg {
+    kind: u8 = ROLL_LEG
+    /// Where it ends.
+    end: Perch = NOWHERE
+}
+
+/// What one move did, with what the final table alone does not tell.
+pub struct Passage {
+    /// The table once everything has come to rest, and as it was before anything rolled or drifted.
+    table: Table
+    landed: Table
+    /// The portal that the traveller went in by, or `NOWHERE`.
+    through: Perch = NOWHERE
+    legs: [Leg; 8] = [Leg {}; 8]
+    leg_count: u64 = 0
+    /// Whether the bead rolled from dry floor into water.
+    splashed: bool = false
+}
+
+pub fn Passage.add(mut p: Passage, kind: u8, end: Perch) {
+    if p.leg_count == MAX_LEGS { return }
+    p.legs[p.leg_count] = Leg { kind, end }
+    p.leg_count += 1
+}
+
+pub fn Passage.warps_bead(p: Passage) -> bool {
+    for i in 0..p.leg_count { if p.legs[i].kind == HOP_LEG { return true } }
+    false
+}
+
+// ---- Who is where ----
+
+pub fn Table.pawn_room(at: Table) -> u8 {
+    let up = at.faces[at.card.to_u64()].to_i32()
+    room_index(if at.away { 1 - up } else { up }, at.col.to_i32(), at.row.to_i32()).to_u8()
+}
+
+/// Where a traveller is. `NOWHERE` for a wraith that the spread does not have.
+pub fn Table.perch_of(at: Table, who: u8) -> Perch {
+    if who == WRAITH { Perch { card: at.wraith_card, room: at.wraith } } else { Perch { card: at.card, room: at.pawn_room() } }
+}
+
+/// The same as a spot, for a traveller that is face up.
+pub fn Table.spot_of(at: Table, who: u8) -> Spot {
+    if who == WALKER { return at.pawn() }
+    Spot { card: at.wraith_card.to_u64(), col: room_col(at.wraith), row: room_row(at.wraith) }
+}
+
+/// The room index of a room that is face up.
+pub fn Table.room_at(at: Table, spot: Spot) -> u8 { room_index(at.faces[spot.card].to_i32(), spot.col, spot.row).to_u8() }
+
+/// Whether a traveller is on a side that faces up.
+pub fn Table.on_top(at: Table, who: u8) -> bool {
+    if who == WALKER { return !at.away }
+    at.wraith != NO_WRAITH && room_face(at.wraith) == at.faces[at.wraith_card.to_u64()].to_i32()
+}
+
+/// Put a traveller in a room on the side of a card that faces up.
+pub fn Table.put(mut at: Table, who: u8, end: Perch) {
+    if who == WRAITH {
+        at.wraith_card = end.card
+        at.wraith = end.room
+        return
+    }
+    at.card = end.card
+    at.col = room_col(end.room).to_u8()
+    at.row = room_row(end.room).to_u8()
+    at.away = room_face(end.room) != at.faces[end.card.to_u64()].to_i32()
+}
+
+pub const HELD_BY_BEAD: u8 = 1
+pub const HELD_BY_SKIFF: u8 = 2
+
+/// Whether a traveller is in a room, or the bead or the skiff, whichever `also` names.
+pub fn Table.is_held(at: Table, there: Perch, also: u8) -> bool {
+    at.perch_of(WALKER) == there || (at.wraith != NO_WRAITH && at.perch_of(WRAITH) == there)
+        || (also == HELD_BY_BEAD && at.bead_card == there.card && at.bead == there.room)
+        || (also == HELD_BY_SKIFF && at.skiff_card == there.card && at.skiff == there.room)
+}
+
+/// Whether the bead, the skiff or the other traveller is in a room.
+pub fn Table.is_taken(at: Table, there: Perch, who: u8) -> bool {
+    (at.bead_card == there.card && at.bead == there.room) || (at.skiff_card == there.card && at.skiff == there.room)
+        || at.perch_of(1 - who) == there
+}
+
+/// Whether the pawn stands on the skiff.
+pub fn Table.is_aboard(at: Table) -> bool {
+    at.skiff != NO_SKIFF && at.skiff_card == at.card && at.skiff == at.pawn_room()
+}
+
+/// Give the other traveller the next move. It costs nothing. `.None` unless both are face up.
+pub fn Spread.swap_active(spread: Spread, at: Table) -> Option<Table> {
+    if at.won || !at.on_top(WALKER) || !at.on_top(WRAITH) { return .None }
+    .Some(Table { active: 1 - at.active, ..at })
+}
+
+pub fn Spread.has_wraith(spread: Spread) -> bool {
+    for k in 0..spread.count { if spread.cards[k].level.has_wraith { return true } }
+    false
+}
+
+pub fn Spread.has_skiff(spread: Spread) -> bool {
+    for k in 0..spread.count { if spread.cards[k].level.has_skiff { return true } }
+    false
+}
+
+// ---- The floor ----
+
+pub fn Spread.is_water(spread: Spread, card: u8, room: u8) -> bool {
+    spread.cards[card.to_u64()].level.tiles[room.to_u64()] == WATER
+}
+
+/// Whether what is on the floor of a room that is face up keeps a traveller out of it.
+pub fn Spread.keeps_out(spread: Spread, at: Table, who: u8, spot: Spot) -> bool {
+    let there = Perch { card: spot.card.to_u8(), room: at.room_at(spot) }
+    let tile = spread.cards[spot.card].level.tiles[there.room.to_u64()]
+    if who == WRAITH {
+        return at.is_taken(there, WRAITH) || (tile == WATER && !spread.laws.wraith_wades)
+            || (tile == MIST && !spread.laws.wraith_mists && !spread.trace_light(at).reaches(there))
+    }
+    let bead = at.has_bead_at(spot)
+    if at.wraith != NO_WRAITH && at.perch_of(WRAITH) == there { return true }
+    match tile {
+        WATER => !(at.skiff_card == there.card && at.skiff == there.room) && !(bead && spread.laws.beads_bear)
+        MIST => bead || !spread.trace_light(at).reaches(there)
+        _ => bead
+    }
+}
+
+/// Whether a step of the pawn in a screen direction is stopped by nothing but open water.
+pub fn Spread.falls_in(spread: Spread, at: Table, screen_dir: i32) -> bool {
+    if at.won || at.away { return false }
+    let .Some(spot) = spread.ahead(at, at.pawn(), screen_dir) else { return false }
+    let there = Perch { card: spot.card.to_u8(), room: at.room_at(spot) }
+    spread.is_water(there.card, there.room) && !at.is_taken(there, WALKER)
+}
+
+/// The room the skiff drifts into next, if it can. On a side facing up the moon pulls it to the right of the screen, and
+/// over a Margin Bridge onto the next card. On a hidden side it goes to the right of that side as it would lie face up,
+/// and stays on its card.
+pub fn Spread.drift(spread: Spread, at: Table) -> Option<Perch> {
+    if !spread.tide || at.skiff == NO_SKIFF || (at.is_aboard() && !spread.laws.carries) { return .None }
+    let card = at.skiff_card.to_u64()
+    let face = room_face(at.skiff)
+    let lying = at.lying(card)
+    let showing = face == lying.face
+    let dir = if showing { local_dir(1, lying.rot) } else { (1 + lying.rot) % 4 }
+    let from = Spot { card, col: room_col(at.skiff), row: room_row(at.skiff) }
+    let to = Spot { card, col: from.col + step_col(dir), row: from.row + step_row(dir) }
+    if !on_card(to.col, to.row) {
+        if !showing || !spread.laws.skiff_crosses { return .None }
+        let .Some(over) = spread.across(at, from, 1) else { return .None }
+        to = over
+    }
+    let landing = if showing { at.faces[to.card].to_i32() } else { face }
+    let next = Perch { card: to.card.to_u8(), room: room_index(landing, to.col, to.row).to_u8() }
+    if !spread.is_water(next.card, next.room) { return .None }
+    if to.card == card && !spread.lets_through(at, spread.cards[card].level.edge(face, from.col, from.row, dir)) { return .None }
+    if at.is_held(next, if spread.laws.beads_shoal { HELD_BY_BEAD } else { 0u8 }) { .None } else { .Some(next) }
+}
+
+// ---- Portals ----
+
+/// Where a kind of tile is, on whichever card and side.
+pub fn Spread.find_tile(spread: Spread, tile: u8) -> Option<Perch> {
+    for k in 0..spread.count {
+        for room in 0..ROOMS {
+            if spread.cards[k].level.tiles[room] == tile { return .Some(Perch { card: k.to_u8(), room: room.to_u8() }) }
+        }
+    }
+    .None
+}
+
+/// Whether a room is on a side that faces up.
+pub fn Table.shows(at: Table, there: Perch) -> bool {
+    there.card != NO_CARD && room_face(there.room) == at.faces[there.card.to_u64()].to_i32()
+}
+
+/// The portal linked to the one here. `.None` if there is no portal here, or if either of the two is face down.
+pub fn Spread.partner(spread: Spread, at: Table, here: Perch) -> Option<Perch> {
+    let other = match spread.cards[here.card.to_u64()].level.tiles[here.room.to_u64()] {
+        PORTAL_A => PORTAL_B
+        PORTAL_B => PORTAL_A
+        _ => { return .None }
+    }
+    if !at.shows(here) { return .None }
+    let .Some(exit) = spread.find_tile(other) else { return .None }
+    if at.shows(exit) { .Some(exit) } else { .None }
+}
+
+/// Whether nothing can come out of a portal: something solid stands on it, or it is face down.
+pub fn Spread.is_plugged(spread: Spread, at: Table, tile: u8) -> bool {
+    let .Some(there) = spread.find_tile(tile) else { return true }
+    !at.shows(there) || at.is_taken(there, WALKER) || at.perch_of(WALKER) == there
+}
+
+/// The portal that the bead comes out of if it has just rolled onto the other one.
+pub fn Spread.bead_exit(spread: Spread, at: Table) -> Option<Perch> {
+    if !spread.laws.beads_warp { return .None }
+    let .Some(exit) = spread.partner(at, Perch { card: at.bead_card, room: at.bead }) else { return .None }
+    if at.is_held(exit, HELD_BY_SKIFF) { .None } else { .Some(exit) }
+}

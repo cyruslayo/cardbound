@@ -1,0 +1,728 @@
+/// Suit VIII: Looking-Glass Portals, the Glass Wraith, and what they do to light, beads, glass and the crease.
+namespace cardbound
+
+/// Where Suit VIII begins in `CARDS`. Its card ids are 6 higher.
+const MIRRORS: u64 = 36
+
+/// One shortest solution of each looking-glass card, as screen moves. `t` hands the next move to the other traveller.
+const MIRROR_KEYS: [str; 6] = [
+    "wwdadadsww",
+    "tsdwwddatwtwtwtwtw",
+    "tatsasadtwtatwtwsdaa",
+    "wtaatstwstwdwassd",
+    "ssastwwdatasdsdtadswtss",
+    "gaawtwdatwtswadtssdtadtwgaaawas",
+]
+
+fn press_or_swap(mut g: Game, key: u8) { if key == 't' { g.swap_active() } else { press(mut g, key) } }
+
+/// Both faces open all over, with portal A at (1, 2) on the front, and portal B wherever it is asked for.
+fn linked(face: i32, col: i32, row: i32) -> Level {
+    let level = Level.parse(OPEN_FACE, OPEN_FACE)
+    lay_tile(mut level, 0, 1, 2, PORTAL_A)
+    lay_tile(mut level, face, col, row, PORTAL_B)
+    level
+}
+
+/// Both faces open all over, with a wraith whose place each test gives.
+fn haunted() -> Level {
+    let level = Level.parse(OPEN_FACE, OPEN_FACE)
+    level.has_wraith = true
+    level
+}
+
+/// A game on card 0's slot of history, but standing in a given place of a given card.
+fn standing(card: u64, at: Place) -> Game {
+    let g = Game.new(card)
+    g.place = at
+    g.motion = Motion.at(at.pose())
+    g
+}
+
+// ---- The puzzles before this suit ----
+
+test "every puzzle before Suit VIII has the artwork, title, par and reachable states it had before it" {
+    // Worked out from the build that ended with Suit VII.
+    let prints: [u64; 42] = [
+        467362, 237227, 683604, 610885, 345844, 653478,
+        715641, 87727, 232623, 146999, 244389, 376386,
+        848935, 771001, 258734, 182691, 169300, 74207,
+        3190, 34102, 667383, 394931, 730787, 972569,
+        324445, 480082, 905467, 448034, 319165, 736719,
+        458185, 938730, 729312, 251122, 27147, 365199,
+        135591, 876451, 449256, 281708, 938893, 73215,
+    ]
+    let states: [u64; 42] = [
+        97, 49, 197, 124, 181, 194,
+        78, 66, 586, 171, 350, 235,
+        37, 142, 73, 211, 110, 274,
+        49, 96, 259, 506, 74, 349,
+        216, 776, 576, 184, 1292, 5858,
+        43, 55, 54, 103, 224, 256,
+        166, 345, 227, 707, 69, 440,
+    ]
+    for id in 0..42u64 {
+        let x: u64 = 7
+        let level_of = single_of(id.to_u32())
+        let par = card_par(id.to_u32())
+        x = (x * 31 + par.to_u64()) % 1000003
+        let title: [u8; 64] = [0; 64]
+        let long = read_card_title(id.to_u32(), mut title)
+        for i in 0..long.to_u64() { x = (x * 31 + title[i].to_u64()) % 1000003 }
+        let art: [u8; 250] = [0; 250]
+        if level_of is .Some(i) {
+            for n in 0..EDGES { x = (x * 31 + CARDS[i].level.edges[n].to_u64()) % 1000003 }
+            for n in 0..ROOMS { x = (x * 31 + CARDS[i].level.tiles[n].to_u64()) % 1000003 }
+            let report = CARDS[i].level.solve()
+            assert report.min_moves == par && report.reachable_states == states[id]
+        } else {
+            for card in 0..3u32 {
+                let read = read_spread_layout(id.to_u32(), card, mut art)
+                for n in 0..read.to_u64() { x = (x * 31 + art[n].to_u64()) % 1000003 }
+            }
+            let report = SPREADS[id - 24].solve()
+            assert report.min_moves == par && report.reachable_states == states[id]
+        }
+        assert x == prints[id]
+    }
+}
+
+test "Suits I to VII contain nothing of the Looking-Glass Realm's" {
+    for i in 0..MIRRORS {
+        let start = CARDS[i].level.start()
+        assert !CARDS[i].level.has_wraith && start.wraith == NO_WRAITH && !start.away && start.active == WALKER
+        assert CARDS[i].level.choices() == 6 && CARDS[i].level.glass_needs() == GlassNeeds {}
+        for tile in CARDS[i].level.tiles { assert !is_portal(tile) }
+        let g = Game.new(i)
+        g.swap_active()
+        assert g.take_events() == 0 && g.place == start && g.count == 0
+    }
+    for i in 0..SOVEREIGNS.to_u64() { for k in 0..SPREADS[i].count { for tile in SPREADS[i].cards[k].level.tiles { assert !is_portal(tile) } } }
+}
+
+// ---- Every looking-glass card, proven by the solver ----
+
+test "every looking-glass card's par is its exact shortest solution, and it has no dead ends" {
+    let pars: [u32; 6] = [10, 12, 14, 13, 19, 25]
+    let states: [u64; 6] = [65, 364, 527, 480, 879, 580]
+    // Two travellers can often take their turns in another order, so there are a few ways to be quickest.
+    let ways: [u64; 6] = [1, 2, 2, 3, 8, 16]
+    assert CARDS.len() == MIRRORS + 6
+    for i in 0..6u64 {
+        let report = CARDS[MIRRORS + i].level.solve()
+        assert report.solvable && report.min_moves == pars[i] && CARDS[MIRRORS + i].par == pars[i]
+        assert report.reachable_states == states[i] && report.dead_end_states == 0 && report.shortest_ways == ways[i]
+    }
+}
+
+test "Through the Mirror needs its portals, Sky-Gates and spins, and there is no wraith" {
+    let level = CARDS[36].level.clone()
+    assert level.needs() == Needs { gates: true, spins: true }
+    assert level.glass_needs() == GlassNeeds { portals: true, walker_warp: true }
+    assert !level.has_wraith
+}
+
+test "Glass Companion needs the wraith to move and to cross the canals, and has no portal" {
+    let level = CARDS[37].level.clone()
+    assert level.needs() == Needs { gates: true, spins: true }
+    assert level.glass_needs() == GlassNeeds { wraith: true, wraith_moves: true, wade: true }
+    assert count_tiles(level, 0, WATER) >= 5
+}
+
+test "Plugged Glass needs a portal both plugged and open, the wraith and the back" {
+    let level = CARDS[38].level.clone()
+    let needs = level.needs()
+    assert needs.back && needs.spins && needs.gates
+    let glass = level.glass_needs()
+    assert glass.portals && glass.walker_warp && glass.plug && glass.wraith && glass.wraith_moves
+    // On the way, the walker stands on a portal, and the wraith on its partner on the same side.
+    let g = Game.new(38)
+    let met: u64 = 0
+    let warped: u64 = 0
+    for k in 0..MIRROR_KEYS[2].len() {
+        press_or_swap(mut g, MIRROR_KEYS[2].byte(k))
+        if g.take_events() & PORTAL_WARP != 0 && g.place.active == WALKER { warped += 1 }
+        let .Some(partner) = level.partner(g.place.pawn_room(), false) else { continue }
+        if partner == g.place.wraith && !g.place.away && room_face(partner) == g.place.face { met += 1 }
+    }
+    assert g.place.won && met > 0 && warped > 0
+}
+
+test "Borrowed Beam needs light through a portal, its door, a walker's shadow and a wraith in the mist" {
+    let level = CARDS[39].level.clone()
+    let needs = level.needs()
+    assert needs.light && needs.umbra && needs.mirrors && needs.spins && needs.pawn_shadow
+    let glass = level.glass_needs()
+    assert glass.portals && glass.light_warp && glass.wraith && glass.wraith_moves && glass.mist_walk
+    assert !without_tile(level, SHADOW_SEAL).solve().solvable
+    // Unlit mist is what keeps the walker's way shut without the lantern.
+    assert count_tiles(level, 0, MIST) > 0
+    // The wraith stands in the beam somewhere, and the light goes on beyond it.
+    let bathed: u64 = 0
+    for at in reachable(level) {
+        if room_face(at.wraith) != at.face || !level.trace_lantern(at).reaches(at.wraith.to_u64()) { continue }
+        bathed += 1
+        assert level.trace_lantern(at).lit == level.trace_lantern(Place { wraith: NO_WRAITH, ..at }).lit
+    }
+    assert bathed > 0
+}
+
+test "Falling Through Glass needs its bead to fall through a portal onto the plate, its door and the wraith" {
+    let level = CARDS[40].level.clone()
+    let needs = level.needs()
+    assert needs.back && needs.spins && needs.doors && needs.beads
+    let glass = level.glass_needs()
+    assert glass.portals && glass.bead_warp && glass.walker_warp && glass.wraith && glass.wraith_moves && glass.wade
+    assert level.bead_count == 1 && level.plate_count() == 1
+}
+
+test "The Looking-Glass Crown needs every realm that is on it" {
+    let level = CARDS[41].level.clone()
+    let needs = level.needs()
+    assert needs.back && needs.gates && needs.spins && needs.doors && needs.beads && needs.glass && needs.light
+    assert !without_tile(level, PINHOLE).solve().solvable
+    assert !reprinted(level, AMBER, WALL).solve().solvable
+    let glass = level.glass_needs()
+    assert glass.portals && glass.walker_warp && glass.wraith && glass.wraith_moves && glass.wade
+}
+
+test "looking-glass cards are well formed, and stay sound in every place the player can reach" {
+    let checked: u64 = 0
+    for i in MIRRORS..MIRRORS + 6 {
+        let level = CARDS[i].level.clone()
+        let start = level.start()
+        let pairs: u64 = if i == 37 { 0 } else { 1 }
+        assert count_tiles(level, 0, PORTAL_A) + count_tiles(level, 1, PORTAL_A) == pairs
+        assert count_tiles(level, 0, PORTAL_B) + count_tiles(level, 1, PORTAL_B) == pairs
+        assert level.glasswork == Glasswork {} && level.crease == NO_CREASE && !level.has_skiff
+        assert level.settle(start) == start && start.active == WALKER && !start.away
+        assert level.has_wraith == (i != 36)
+        if level.has_wraith {
+            assert start.wraith != start.pawn_room() && level.tiles[start.wraith.to_u64()] == EMPTY
+            for bead in start.beads { assert bead != start.wraith }
+        }
+        for at in reachable(level) {
+            checked += 1
+            // Nothing moves by itself, doors and light agree, and light does not depend on when it is asked for.
+            assert level.settle(at) == at && !level.umbra_flickers(at)
+            assert at.on_top(WALKER) || at.on_top(WRAITH)
+            assert at.wraith == NO_WRAITH || at.wraith != at.pawn_room()
+            for bead in at.beads { assert bead == NO_BEAD || bead != at.wraith }
+            if at.won { assert level.tiles[at.pawn_room().to_u64()] == EXIT }
+            // Only a sunken bead bears the walker over water, and only there do two pieces share a room.
+            let perched = at.beads[0] == at.pawn_room() || at.beads[1] == at.pawn_room()
+            assert perched == level.is_water(at.pawn_room(), false)
+        }
+    }
+    assert checked == 65 + 364 + 527 + 480 + 879 + 580
+}
+
+// ---- Travellers and portals ----
+
+test "a portal sends a traveller to its partner on the same side, once, and the card stays as it is" {
+    let level = linked(0, 3, 3)
+    let .Some(done) = level.stride(Place { col: 0, row: 2, rot: 3 }, WALKER, 1) else { assert false; return }
+    assert done.place == Place { col: 3, row: 3, rot: 3, moves: 1 } && done.through == room_at(0, 1, 2)
+    // It works from either end. Stepping off and on again goes back.
+    let .Some(off) = level.step(done.place, 0) else { assert false; return }
+    let .Some(back) = level.step(off, 2) else { assert false; return }
+    assert back.pawn_room() == room_at(0, 1, 2) && back.moves == 3
+}
+
+test "a portal to the other side turns the card over, for either traveller, and the other one rides along" {
+    let level = linked(1, 3, 3)
+    level.has_wraith = true
+    let from = Place { col: 0, row: 2, rot: 1, wraith: room_at(0, 4, 4) }
+    let .Some(walked) = level.step(from, 1) else { assert false; return }
+    assert walked.face == 1 && walked.rot == 3 && walked.pawn_room() == room_at(1, 3, 3)
+    assert walked.wraith == from.wraith && !walked.on_top(WRAITH) && walked.active == WALKER && !walked.away
+    let glided = Place { col: 4, row: 4, rot: 1, wraith: room_at(0, 1, 1) }
+    let .Some(done) = level.stride(glided, WRAITH, 2) else { assert false; return }
+    assert done.place.face == 1 && done.place.rot == 3 && done.place.wraith == room_at(1, 3, 3)
+    assert done.place.away && done.place.pawn_room() == room_at(0, 4, 4) && done.place.active == WRAITH
+    // Only the one on top can move now.
+    assert level.step(done.place, 0) is .None && level.stride(done.place, WRAITH, 0) is .Some(_)
+}
+
+test "a portal is plugged by the other traveller, a bead, the skiff or the folded flap, and can be stood on then" {
+    let level = linked(0, 3, 3)
+    level.has_wraith = true
+    let before = Place { col: 0, row: 2, wraith: room_at(0, 4, 0) }
+    assert !level.is_plugged(before, PORTAL_A) && !level.is_plugged(before, PORTAL_B)
+    let far = room_at(0, 3, 3)
+    ink(mut level, 0, 3, 3, 2, WALL)
+    for held in [Place { wraith: far, ..before }, Place { beads: [far, NO_BEAD], ..before }, Place { skiff: far, ..before }] {
+        assert level.is_plugged(held, PORTAL_B) && !level.is_plugged(held, PORTAL_A)
+        let .Some(done) = level.stride(held, WALKER, 1) else { assert false; return }
+        assert done.place.pawn_room() == room_at(0, 1, 2) && done.through == NO_PORTAL
+        // It can walk on over it.
+        let .Some(on) = level.step(done.place, 1) else { assert false; return }
+        assert on.pawn_room() == room_at(0, 2, 2)
+    }
+    // The walker plugs it for the wraith, too.
+    let .Some(kept) = level.stride(Place { col: 3, row: 3, wraith: room_at(0, 0, 2) }, WRAITH, 1) else { assert false; return }
+    assert kept.place.wraith == room_at(0, 1, 2) && kept.through == NO_PORTAL
+    // Under the folded flap, a portal is out of reach.
+    let bent = creased(LEFT_FLAP)
+    lay_tile(mut bent, 0, 4, 2, PORTAL_A)
+    lay_tile(mut bent, 0, 2, 4, PORTAL_B)
+    let near = Place { col: 4, row: 1 }
+    let .Some(open) = bent.step(near, 2) else { assert false; return }
+    assert open.pawn_room() == room_at(0, 2, 4)
+    let folded = Place { folded: true, ..near }
+    assert bent.is_plugged(folded, PORTAL_B) && !bent.is_plugged(folded, PORTAL_A)
+    let .Some(shut) = bent.step(folded, 2) else { assert false; return }
+    assert shut.pawn_room() == room_at(0, 4, 2)
+}
+
+test "travellers leave a plugged portal as they please, and unplugging it does not move them" {
+    let level = linked(0, 3, 3)
+    level.has_wraith = true
+    let both = Place { col: 1, row: 2, wraith: room_at(0, 3, 3) }
+    let .Some(off) = level.stride(both, WRAITH, 0) else { assert false; return }
+    assert off.place.wraith == room_at(0, 3, 2) && off.place.pawn_room() == both.pawn_room()
+    let .Some(on) = level.stride(off.place, WRAITH, 2) else { assert false; return }
+    assert on.place.wraith == room_at(0, 3, 3) && on.through == NO_PORTAL
+}
+
+// ---- Light ----
+
+test "light goes in at one portal and on from the other, the same way" {
+    let level = linked(0, 3, 4)
+    level.lantern = true
+    cut_window(mut level, 0, 0, 2, 3)
+    let away = Place { col: 0, row: 0 }
+    assert lights_only(level.trace_lantern(away), [(0, 2), (1, 2), (3, 4), (4, 4)])
+    // From the other end as well.
+    let other = level.clone()
+    other.edges[room_index(0, 0, 2) * 4 + 3] = WALL
+    cut_window(mut other, 0, 0, 4, 3)
+    assert lights_only(other.trace_lantern(away), [(0, 4), (1, 4), (2, 4), (3, 4), (1, 2), (2, 2), (3, 2), (4, 2)])
+    // A piece on the first portal stops it there, and one on the partner takes the light but passes none on.
+    assert lights_only(level.trace_lantern(Place { col: 1, row: 2 }), [(0, 2), (1, 2)])
+    assert lights_only(level.trace_lantern(Place { col: 3, row: 4 }), [(0, 2), (1, 2), (3, 4)])
+    // On the other side of the card, a partner is no way for light.
+    let through = linked(1, 3, 4)
+    through.lantern = true
+    cut_window(mut through, 0, 0, 2, 3)
+    assert lights_only(through.trace_lantern(away), [(0, 2), (1, 2), (2, 2), (3, 2), (4, 2)])
+}
+
+test "light caught between mirrors and portals always comes to an end, and never depends on the order of the rays" (seed: u64) {
+    let random: u64 = seed * 7717 + 5
+    for _ in 0..60u64 {
+        let level = lamplit()
+        for face in 0..2i32 {
+            for row in 0..SIZE {
+                for side in [1i32, 3] {
+                    if next_random(mut random) % 2 == 0 { cut_window(mut level, face, if side == 1 { SIZE - 1 } else { 0 }, row, side) }
+                }
+                for col in 0..SIZE {
+                    let pick = next_random(mut random) % 5
+                    if pick == 0 { lay_tile(mut level, face, col, row, MIRROR_SLASH) }
+                    if pick == 1 { lay_tile(mut level, face, col, row, MIRROR_BACK) }
+                }
+            }
+        }
+        let a = next_random(mut random) % 25
+        let b = (a + 1 + next_random(mut random) % 24) % 25
+        level.tiles[a] = PORTAL_A
+        level.tiles[b] = PORTAL_B
+        let at = Place { col: 2, row: 2, rot: (next_random(mut random) % 4).to_i32() }
+        let light = level.trace_lantern(at)
+        assert light.count <= 40 && light.shadow_count <= 20
+        // Each window lights the same rooms alone as with the others.
+        let together: u64 = 0
+        for e in 0..EDGES {
+            if level.edges[e] != WINDOW { continue }
+            let alone = level.clone()
+            for n in 0..EDGES { if alone.edges[n] == WINDOW && n != e { alone.edges[n] = WALL } }
+            together |= alone.trace_lantern(at).lit
+        }
+        assert together == light.lit
+    }
+}
+
+test "the walker casts a shadow and the wraith casts none" {
+    let level = lamplit()
+    level.has_wraith = true
+    cut_window(mut level, 0, 0, 2, 3)
+    let clear = Place { col: 0, row: 0, wraith: room_at(0, 2, 2) }
+    let light = level.trace_lantern(clear)
+    assert lights_only(light, [(0, 2), (1, 2), (2, 2), (3, 2), (4, 2)]) && light.shadow_count == 0
+    let dark = level.trace_lantern(Place { col: 2, row: 2, wraith: room_at(0, 0, 0) })
+    assert lights_only(dark, [(0, 2), (1, 2), (2, 2)]) && dark.shadow_count > 0
+    // Nor does a walker on the side that faces down.
+    let hidden = level.trace_lantern(Place { col: 2, row: 2, face: 0, away: true, wraith: room_at(0, 0, 0) })
+    assert hidden.lit == light.lit
+}
+
+// ---- Beads ----
+
+test "a bead rolls through a portal and settles on the other side, once however the portals lie" {
+    // Down the front's column 1 into A at row 2, out of B at (3, 1), and on down to the bottom.
+    let level = linked(0, 3, 1)
+    let at = Place { col: 0, row: 4, beads: [room_at(0, 1, 0), NO_BEAD] }
+    let done = level.settle_through(at)
+    assert done.place.beads[0] == room_at(0, 3, 4) && done.falls[0] == room_at(0, 1, 2) && done.exits[0] == room_at(0, 3, 1)
+    assert done.warps_bead() && level.settle(done.place) == done.place
+    // One portal above the other: out at the top, and past the lower one the second time.
+    let ring = linked(0, 1, 0)
+    let looped = ring.settle_through(Place { col: 0, row: 4, beads: [room_at(0, 1, 1), NO_BEAD] })
+    assert looped.place.beads[0] == room_at(0, 1, 4) && looped.exits[0] == room_at(0, 1, 0)
+    // To the other side, where it falls the way things fall there.
+    let through = linked(1, 3, 1)
+    let crossed = through.settle_through(at)
+    assert room_face(crossed.place.beads[0]) == 1 && crossed.exits[0] == room_at(1, 3, 1)
+    assert through.settle(crossed.place) == crossed.place
+    // A plugged portal is plain floor to it.
+    let plugged = level.settle_through(Place { col: 3, row: 1, ..at })
+    assert plugged.place.beads[0] == room_at(0, 1, 4) && !plugged.warps_bead()
+}
+
+test "beads that go through portals always come to rest, whatever the card is like" (seed: u64) {
+    let random: u64 = seed * 6101 + 3
+    let warps: u64 = 0
+    for _ in 0..80u64 {
+        let level = Level.parse(OPEN_FACE, OPEN_FACE)
+        let a = next_random(mut random) % ROOMS
+        let b = (a + 1 + next_random(mut random) % (ROOMS - 1)) % ROOMS
+        level.tiles[a] = PORTAL_A
+        level.tiles[b] = PORTAL_B
+        for _ in 0..12u64 {
+            let room = (next_random(mut random) % ROOMS).to_u8()
+            let dir = (next_random(mut random) % 4).to_i32()
+            if !on_card(room_col(room) + step_col(dir), room_row(room) + step_row(dir)) { continue }
+            ink(mut level, room_face(room), room_col(room), room_row(room), dir, WALL)
+        }
+        let first = next_random(mut random) % ROOMS
+        let second = (first + 1 + next_random(mut random) % (ROOMS - 1)) % ROOMS
+        let at = Place { col: 2, row: 2, rot: (next_random(mut random) % 4).to_i32(), beads: [first.to_u8(), second.to_u8()] }
+        if at.has_bead(0, 2, 2) { continue }
+        let done = level.settle_through(at)
+        if done.warps_bead() { warps += 1 }
+        assert done.place.beads[0] != done.place.beads[1] && !done.place.has_bead(0, 2, 2)
+        assert level.settle_through(at) == done
+    }
+    assert warps > 0
+}
+
+// ---- The Glass Wraith ----
+
+test "the wraith crosses open water and unlit mist, which keep the walker out" {
+    let level = haunted()
+    level.has_tide = true
+    level.lantern = true
+    flood(mut level, 0, [(2, 2)])
+    lay_tile(mut level, 0, 3, 2, MIST)
+    let at = Place { col: 2, row: 1, wraith: room_at(0, 1, 2) }
+    assert level.step(at, 2) is .None
+    let .Some(wading) = level.stride(at, WRAITH, 1) else { assert false; return }
+    assert wading.place.wraith == room_at(0, 2, 2) && !level.splashes_in(at, wading)
+    let .Some(hazy) = level.stride(wading.place, WRAITH, 1) else { assert false; return }
+    assert hazy.place.wraith == room_at(0, 3, 2)
+    assert level.step(Place { col: 3, row: 1, wraith: room_at(0, 0, 0) }, 2) is .None
+}
+
+test "the wraith is solid to the walker, beads and the skiff, and obeys walls, gates and doors" {
+    let level = haunted()
+    let at = Place { col: 2, row: 2, wraith: room_at(0, 1, 2) }
+    assert level.step(at, 3) is .None && level.stride(at, WRAITH, 1) is .None
+    assert level.stride(Place { beads: [room_at(0, 0, 2), NO_BEAD], ..at }, WRAITH, 3) is .None
+    assert level.stride(Place { skiff: room_at(0, 0, 2), ..at }, WRAITH, 3) is .None
+    // It holds a bead up, and the skiff back.
+    let propped_up = Place { col: 4, row: 4, wraith: room_at(0, 1, 3), beads: [room_at(0, 1, 2), NO_BEAD] }
+    assert level.settle(propped_up) == propped_up
+    let canal = moonlit()
+    canal.has_wraith = true
+    flood(mut canal, 0, [(0, 2), (1, 2), (2, 2)])
+    let held = canal.settle(Place { col: 4, row: 4, wraith: room_at(0, 2, 2), skiff: room_at(0, 0, 2) })
+    assert held.skiff == room_at(0, 1, 2)
+    for kind in [WALL, WINDOW, GILDED_DOOR, UMBRA_DOOR, AMBER, SKY_GATE] {
+        let shut = haunted()
+        shut.lantern = true
+        lay_tile(mut shut, 1, 0, 0, PLATE)
+        lay_tile(mut shut, 0, 4, 4, SHADOW_SEAL)
+        cut_window(mut shut, 0, 0, 4, 3)
+        ink(mut shut, 0, 1, 2, 2, kind)
+        assert shut.stride(at, WRAITH, 2) is .None
+    }
+    // Under the glass, Amber lets it by and Moon ink does not. A gate that points up does.
+    let inked = haunted()
+    inked.glass = true
+    ink(mut inked, 0, 1, 2, 2, AMBER)
+    ink(mut inked, 0, 1, 2, 0, MOON)
+    assert inked.stride(Place { glazed: true, ..at }, WRAITH, 2) is .Some(_) && inked.stride(Place { glazed: true, ..at }, WRAITH, 0) is .None
+    let gated = haunted()
+    gated.edges[room_index(0, 1, 2) * 4 + 2] = SKY_GATE
+    assert gated.stride(Place { rot: 2, ..at }, WRAITH, 2) is .Some(_)
+}
+
+test "the wraith claims no exit, presses no plate, and nothing carries it off" {
+    let level = haunted()
+    lay_tile(mut level, 0, 2, 2, EXIT)
+    lay_tile(mut level, 0, 1, 2, PLATE)
+    let at = Place { col: 4, row: 4, wraith: room_at(0, 0, 2) }
+    let .Some(plate) = level.stride(at, WRAITH, 1) else { assert false; return }
+    assert !level.doors_open(plate.place.beads, false) && level.plates_weighted(plate.place.beads, false) == 0
+    let .Some(exit) = level.stride(plate.place, WRAITH, 1) else { assert false; return }
+    assert exit.place.wraith == room_at(0, 2, 2) && !exit.place.won
+    // The walker can not take the exit from under it, but wins once it has left.
+    assert level.step(Place { col: 2, row: 1, ..exit.place }, 2) is .None
+    let .Some(won) = level.step(Place { col: 2, row: 1, wraith: room_at(0, 0, 0) }, 2) else { assert false; return }
+    assert won.won
+    for rot in 0..4i32 { assert level.settle(Place { rot, ..at }) == Place { rot, ..at } }
+}
+
+test "the wraith turns the card on spins, and goes through pinholes unless something waits below" {
+    let level = haunted()
+    lay_tile(mut level, 0, 1, 2, SPIN_CW)
+    lay_tile(mut level, 0, 0, 1, PINHOLE)
+    lay_tile(mut level, 1, 4, 1, PINHOLE)
+    let at = Place { col: 4, row: 4, wraith: room_at(0, 0, 2) }
+    let .Some(spun) = level.stride(at, WRAITH, 1) else { assert false; return }
+    assert spun.place.rot == 1 && spun.place.pawn_room() == at.pawn_room()
+    let .Some(sunk) = level.stride(at, WRAITH, 0) else { assert false; return }
+    assert sunk.place.wraith == room_at(1, 4, 1) && sunk.place.face == 1 && sunk.place.away
+    // The walker waits under the hole: nobody can come through, in either direction.
+    let below = Place { face: 1, col: 4, row: 1, away: false, wraith: room_at(0, 0, 2) }
+    assert level.stride(below, WRAITH, 0) is .None
+    let above = Place { face: 0, away: true, col: 4, row: 1, wraith: room_at(0, 0, 2) }
+    assert above.pawn_room() == room_at(1, 4, 1) && level.stride(above, WRAITH, 0) is .None
+}
+
+test "the wraith holds the flap down, on it, beneath it and where it lands" {
+    let held: u64 = 0
+    for crease in [LEFT_FLAP, RIGHT_FLAP] {
+        let level = creased(crease)
+        level.has_wraith = true
+        for room in 0..NO_WRAITH {
+            let at = Place { col: 2, row: 2, wraith: room }
+            if at.pawn_room() == room { continue }
+            // A bead in the same room says what the rule is.
+            let bead = Place { wraith: NO_WRAITH, beads: [room, NO_BEAD], ..at }
+            let plain = level.clone()
+            for i in 0..EDGES { plain.edges[i] = WALL }
+            assert (level.toggle_fold(at) is .Some(_)) == (plain.toggle_fold(bead) is .Some(_))
+            if level.toggle_fold(at) is .None { held += 1 }
+        }
+    }
+    assert held > 0
+}
+
+// ---- Playing with two travellers ----
+
+test "handing over the move costs nothing, leaves nothing to undo, and needs both on the side facing up" {
+    let g = Game.new(37)
+    let start = g.place
+    g.swap_active()
+    assert g.take_events() == CHAR_SWAP && g.place == Place { active: WRAITH, ..start }
+    assert g.count == 0 && g.place.moves == 0 && g.motion.count == 0
+    g.swap_active()
+    assert g.take_events() == CHAR_SWAP && g.place == start
+    // With the other one out of sight, the one on top keeps the move.
+    let apart: u64 = 0
+    for i in [38u64, 40, 41] {
+        for at in reachable(CARDS[i].level) {
+            if at.won || (at.on_top(WALKER) && at.on_top(WRAITH)) { continue }
+            assert at.on_top(at.active)
+            let h = standing(i, at)
+            h.swap_active()
+            assert h.take_events() == BUMP && h.place == at && h.count == 0
+            apart += 1
+            if apart > 300 * (i - 37) { break }
+        }
+    }
+    assert apart > 100
+}
+
+test "when the card turns over, whoever went through it has the next move" {
+    let flips: u64 = 0
+    for i in [38u64, 40, 41] {
+        for at in reachable(CARDS[i].level) {
+            for choice in 0..10i32 {
+                let .Some(to) = CARDS[i].level.try_move(at, choice) else { continue }
+                if to.face == at.face { continue }
+                flips += 1
+                assert to.active == if choice >= 6 { WRAITH } else { WALKER }
+                assert to.on_top(to.active) && to.rot == (4 - at.rot) % 4
+            }
+        }
+    }
+    assert flips > 100
+}
+
+test "every looking-glass card is won at par, and undo and reset restore both travellers and the beads exactly" {
+    let warps: u64 = 0
+    let swaps: u64 = 0
+    let beads: u64 = 0
+    for i in 0..6u64 {
+        let card = MIRRORS + i
+        let g = Game.new(card)
+        let places: Vec<Place> = []
+        for k in 0..MIRROR_KEYS[i].len() {
+            assert !g.place.won
+            let before = g.place
+            let key = MIRROR_KEYS[i].byte(k)
+            press_or_swap(mut g, key)
+            let events = g.take_events()
+            if key == 't' {
+                assert events == CHAR_SWAP && g.place.moves == before.moves && g.place.active == 1 - before.active
+                swaps += 1
+                continue
+            }
+            places.push(before)
+            assert events & (BUMP | CHAR_SWAP) == 0 && g.place.moves == places.len().to_u32()
+            assert (events & FLIP != 0) == (before.face != g.place.face)
+            if events & PORTAL_WARP != 0 { warps += 1 }
+            if events & PORTAL_WARP != 0 && events & BEAD_ROLL != 0 { beads += 1 }
+            assert (events & SPLASH != 0) == false || events & BEAD_ROLL != 0
+        }
+        assert g.place.won && g.place.moves == CARDS[card].par
+        while places.len() > 0 {
+            let before = places.pop()?
+            g.undo()
+            assert g.take_events() == UNDO
+            assert g.place == before && g.motion.goal == before.pose()
+        }
+        assert g.count == 0
+        for k in 0..MIRROR_KEYS[i].len() { press_or_swap(mut g, MIRROR_KEYS[i].byte(k)) }
+        g.reset()
+        assert g.place == CARDS[card].level.start()
+        run(mut g, 9000)
+        assert g.motion.count == 0 && g.motion.from == g.place.pose()
+    }
+    assert warps >= 6 && swaps >= 20 && beads > 0
+}
+
+test "every move, forwards and back, ends on screen where the rules say" {
+    let warps: u64 = 0
+    for i in MIRRORS..MIRRORS + 6 {
+        for at in reachable(CARDS[i].level) {
+            if at.moves % 3 != 0 { continue }
+            for choice in 0..CARDS[i].level.choices() {
+                if choice == 4 || choice == 5 { continue }
+                let who = if choice >= 6 { WRAITH } else { WALKER }
+                let from = Place { active: who, ..at }
+                let dir = if choice >= 6 { choice - 6 } else { choice }
+                let .Some(done) = CARDS[i].level.stride(from, who, dir) else { continue }
+                let g = standing(i, from)
+                g.walk((dir + from.rot) % 4)
+                assert g.place == done.place && g.motion.goal == done.place.pose()
+                let events = g.take_events()
+                assert (events & PORTAL_WARP != 0) == (done.through != NO_PORTAL || done.warps_bead())
+                if events & PORTAL_WARP != 0 { warps += 1 }
+                g.undo()
+                assert g.place == from && g.motion.goal == from.pose()
+            }
+        }
+    }
+    assert warps > 200
+}
+
+test "a tap that leads nowhere is a bump for whoever has the move, and costs nothing" {
+    let g = Game.new(37)
+    let start = g.place
+    let tapped: u64 = 0
+    for who in [WALKER, WRAITH] {
+        for screen in 0..4i32 {
+            let h = standing(37, Place { active: who, ..start })
+            if CARDS[37].level.stride(h.place, who, local_dir(screen, start.rot)) is .Some(_) { continue }
+            h.walk(screen)
+            assert h.take_events() & BUMP != 0 && h.place == Place { active: who, ..start } && h.count == 0
+            h.tick(40.0)
+            let s = h.motion.shown()
+            assert (s.bump_x != 0.0 || s.bump_y != 0.0) == (who == WALKER)
+            assert (s.wraith_bump_x != 0.0 || s.wraith_bump_y != 0.0) == (who == WRAITH)
+            tapped += 1
+        }
+    }
+    assert tapped > 1
+}
+
+test "the host can follow the wraith, the portals and the ripple" {
+    let handle = init(0)
+    defer { let _ = std.hot.try_box_take<Session>(handle) }
+    let s: [f32; 18] = [9.0; 18]
+    let short: [f32; 17] = [0.0; 17]
+    assert read_looking_glass_state(handle, mut s) == 18
+    for n in s { assert n == 0.0 }
+    assert read_looking_glass_state(handle, mut short) == 0 && read_looking_glass_state(0, mut s) == 0
+    assert load_card(handle, 25) == 1 && read_looking_glass_state(handle, mut s) == 0
+    // Portals alone, then the wraith alone.
+    assert load_card(handle, 42) == 1 && read_looking_glass_state(handle, mut s) == 18
+    assert s[0] == 0.0 && s[7] == 1.0 && s[14] == 0.0 && s[15] == 0.0 && s[16] == 0.0 && s[17] == 0.0
+    assert CARDS[36].level.tile(s[8].to_i32(), s[9].to_i32(), s[10].to_i32()) == PORTAL_A
+    assert CARDS[36].level.tile(s[11].to_i32(), s[12].to_i32(), s[13].to_i32()) == PORTAL_B
+    assert load_card(handle, 43) == 1 && read_looking_glass_state(handle, mut s) == 18
+    let start = CARDS[37].level.start()
+    assert s[0] == 1.0 && s[1] == 0.0 && s[7] == 0.0
+    assert s[3] == room_col(start.wraith).to_f32() && s[4] == room_row(start.wraith).to_f32()
+    assert input(handle, 9) && take_events(handle) == CHAR_SWAP
+    assert read_looking_glass_state(handle, mut s) == 18 && s[1] == 1.0
+    // Along a whole solution, the wraith glides and never jumps on a card without portals.
+    assert load_card(handle, 43) == 1
+    let glided: u64 = 0
+    for k in 0..MIRROR_KEYS[1].len() {
+        let key = MIRROR_KEYS[1].byte(k)
+        assert input(handle, if key == 't' { 9 } else { key_dir(key) + 1 })
+        for _ in 0..450u64 {
+            let col = s[3]
+            let row = s[4]
+            assert tick(handle, 2.0) && read_looking_glass_state(handle, mut s) == 18
+            let moved = std.f32.abs(s[3] - col) + std.f32.abs(s[4] - row)
+            assert k == 0 || moved < 0.1
+            if moved > 0.0 { glided += 1 }
+        }
+    }
+    assert glided > 50
+    // Going through a portal sets off the ripple, which fades within half a second.
+    assert load_card(handle, 42) == 1
+    let rippled = false
+    for k in 0..MIRROR_KEYS[0].len() {
+        assert input(handle, key_dir(MIRROR_KEYS[0].byte(k)) + 1)
+        let warped = take_events(handle) & PORTAL_WARP != 0
+        let brightest: f32 = 0.0
+        for _ in 0..500u64 {
+            assert tick(handle, 2.0) && read_looking_glass_state(handle, mut s) == 18
+            brightest = std.f32.max(brightest, s[16])
+        }
+        assert (brightest > 0.9) == warped && s[16] == 0.0
+        if warped { rippled = true }
+    }
+    assert rippled
+}
+
+test "whatever is pressed, both travellers and the beads come to rest where the rules say" (seed: u64) {
+    let i = seed % 6
+    let g = Game.new(MIRRORS + i)
+    let random: u64 = seed * 4517 + 11
+    let level = CARDS[MIRRORS + i].level.clone()
+    for n in 0..260u64 {
+        let pick = next_random(mut random) % 28
+        let step = n % 50
+        if step < MIRROR_KEYS[i].len() { press_or_swap(mut g, MIRROR_KEYS[i].byte(step)) }
+        else if pick < 16 { g.walk((pick % 4).to_i32()) }
+        else if pick < 19 { g.toggle_glass() }
+        else if pick < 23 { g.swap_active() }
+        else if pick < 27 { g.undo() }
+        else { g.reset() }
+        let _ = g.take_events()
+        assert g.motion.goal == g.place.pose()
+        if step == 49 { g.reset() }
+        for _ in 0..(next_random(mut random) % 90 + 20) {
+            let last = g.motion.shown()
+            g.tick(3.0)
+            let now = g.motion.shown()
+            // Only a portal moves anything by more than a glide does.
+            let jumped = std.f32.abs(now.wraith.col - last.wraith.col) + std.f32.abs(now.wraith.row - last.wraith.row) > 1.0
+            if jumped && now.face == last.face && now.away == last.away { assert g.motion.ripple > 0.9 || !level.has_wraith }
+        }
+    }
+    run(mut g, 9000)
+    for _ in 0..200u64 { g.tick(1.0) }
+    let s = g.motion.shown()
+    assert g.motion.count == 0 && g.motion.from == g.place.pose() && s.away == g.place.away
+    assert s.col == g.place.col.to_f32() && s.row == g.place.row.to_f32()
+    if level.has_wraith { assert s.wraith.nearest_room() == g.place.wraith && s.wraith.face == room_face(g.place.wraith) }
+}

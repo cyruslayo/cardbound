@@ -1,0 +1,115 @@
+/// Gravity, Gilded Beads and the pressure plates they weigh down. Gravity always pulls down the screen,
+/// on both faces at once, so the hidden face's beads roll too.
+namespace cardbound
+
+/// Every pass moves something. A bead falls at most four rooms, and four more beyond a portal; the skiff drifts at most
+/// four. So eight, eight and four are always enough.
+pub const SETTLE_PASSES: u64 = 20
+
+pub fn Level.plate_count(level: Level) -> u32 {
+    let plates: u32 = 0
+    for tile in level.tiles { if tile == PLATE { plates += 1 } }
+    plates
+}
+
+/// How many plates, on both faces, have a bead resting on them. A plate covered by the flap has none.
+pub fn Level.plates_weighted(level: Level, beads: [u8; 2], folded: bool) -> u32 {
+    let weighted: u32 = 0
+    for bead in beads { if level.pressed_plate(bead, folded) is .Some(_) { weighted += 1 } }
+    weighted
+}
+
+/// The room of the plate beneath a bead, if there is one.
+pub fn Level.pressed_plate(level: Level, bead: u8, folded: bool) -> Option<u64> {
+    let .Some(paper) = level.paper_at(bead, folded) else { return .None }
+    if level.tiles[paper] == PLATE { .Some(paper) } else { .None }
+}
+
+pub fn Level.doors_open(level: Level, beads: [u8; 2], folded: bool) -> bool {
+    let plates = level.plate_count()
+    plates > 0 && level.plates_weighted(beads, folded) == plates
+}
+
+/// The local direction in which beads on `face` fall. The far face is turned the opposite way.
+pub fn falling_dir(at: Place, face: i32) -> i32 {
+    if face == at.face { (6 - at.rot) % 4 } else { (2 + at.rot) % 4 }
+}
+
+pub fn Place.pawn_room(at: Place) -> u8 {
+    room_index(if at.away { 1 - at.face } else { at.face }, at.col, at.row).to_u8()
+}
+
+pub fn Place.has_bead(at: Place, face: i32, col: i32, row: i32) -> bool {
+    let room = room_index(face, col, row).to_u8()
+    at.beads[0] == room || at.beads[1] == room
+}
+
+pub fn room_face(room: u8) -> i32 { room.to_i32() / 25 }
+
+pub fn room_col(room: u8) -> i32 { room.to_i32() % SIZE }
+
+pub fn room_row(room: u8) -> i32 { room.to_i32() % 25 / SIZE }
+
+/// Let every bead roll and the skiff drift until nothing can move. The travellers, the skiff, the paper's edge, walls and
+/// Sky-Gates hold a bead up; tiles do nothing to it, but for portals. A pawn aboard the skiff goes with it.
+pub fn Level.settle(level: Level, at: Place) -> Place { level.settle_through(at).place }
+
+/// The same, and which portals the beads fell through. Each goes through one at most, so none can fall for ever.
+pub fn Level.settle_through(level: Level, at: Place) -> Stride {
+    let now = at
+    let falls: [u8; 2] = [NO_PORTAL; 2]
+    let exits: [u8; 2] = [NO_PORTAL; 2]
+    for _ in 0..SETTLE_PASSES {
+        let open = Doorways { gilded: level.doors_open(now.beads, now.folded), umbra: level.umbra_open(now) }
+        let moved = false
+        for i in lowest_first(now) {
+            let .Some(room) = level.fall(now, i, open) else { continue }
+            if falls[i] == NO_PORTAL && level.bead_exit(now, i, room) is .Some(exit) {
+                falls[i] = room
+                exits[i] = exit
+                room = exit
+            }
+            now.beads[i] = room
+            moved = true
+        }
+        if level.drift(now, open) is .Some(room) {
+            if now.is_aboard() {
+                now.col = room_col(room)
+                now.row = room_row(room)
+            }
+            now.skiff = room
+            moved = true
+        }
+        if !moved { break }
+    }
+    Stride { place: now, falls, exits }
+}
+
+/// The room one step below bead `i`, if it can roll there.
+priv fn Level.fall(level: Level, at: Place, i: u64, open: Doorways) -> Option<u8> {
+    let bead = at.beads[i]
+    // A pawn that stands on a sunken bead pins it down.
+    if bead == NO_BEAD || bead == at.pawn_room() { return .None }
+    let dir = falling_dir(at, room_face(bead))
+    let face = room_face(bead)
+    let .Some(way) = level.way(face, room_col(bead), room_row(bead), dir, at.cover(face)) else {
+        return .None
+    }
+    if !lets_bead(way.0, open) || !lets_bead(way.1, open) { return .None }
+    let below = room_index(room_face(bead), room_col(bead) + step_col(dir), room_row(bead) + step_row(dir)).to_u8()
+    if below == at.pawn_room() || below == at.beads[1 - i] || below == at.skiff || below == at.wraith { return .None }
+    .Some(below)
+}
+
+pub fn lets_bead(edge: u8, open: Doorways) -> bool {
+    edge == OPEN || (edge == GILDED_DOOR && open.gilded) || (edge == UMBRA_DOOR && open.umbra)
+}
+
+/// The lower bead moves first, so that a stack rolls together.
+priv fn lowest_first(at: Place) -> [u64; 2] {
+    if at.beads[1] == NO_BEAD || room_face(at.beads[0]) != room_face(at.beads[1]) { return [0, 1] }
+    let dir = falling_dir(at, room_face(at.beads[0]))
+    if depth(at.beads[1], dir) > depth(at.beads[0], dir) { [1, 0] } else { [0, 1] }
+}
+
+priv fn depth(room: u8, dir: i32) -> i32 { room_col(room) * step_col(dir) + room_row(room) * step_row(dir) }

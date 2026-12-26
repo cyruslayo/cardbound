@@ -1,0 +1,103 @@
+/// A card scored along a crease, and what can be seen and walked on once its flap is folded over.
+///
+/// Pieces are always placed by view: the side of the card they are seen from, and the column and row on
+/// that side. Folding changes which paper lies there, but never moves a piece.
+namespace cardbound
+
+pub const NO_CREASE: u8 = 0
+/// Front columns 0 and 1 fold to the right, over columns 2 and 3.
+pub const LEFT_FLAP: u8 = 1
+/// Front columns 3 and 4 fold to the left, over columns 1 and 2.
+pub const RIGHT_FLAP: u8 = 2
+
+/// The paper found at a place on one side of the card, or `.None` where only the table shows.
+pub fn visible_cell(view_face: i32, col: i32, row: i32, crease: u8, folded: bool) -> Option<(i32, i32, i32)> {
+    if !on_card(col, row) { return .None }
+    if !folded || crease == NO_CREASE { return .Some((view_face, col, row)) }
+    if view_face == 1 {
+        let gone = if crease == LEFT_FLAP { col > 2 } else { col < 2 }
+        return if gone { .None } else { .Some((1, col, row)) }
+    }
+    if on_folded_flap(0, col, crease) {
+        // The flap shows its back, still the right way round.
+        return .Some((1, if crease == LEFT_FLAP { col + 1 } else { col - 1 }, row))
+    }
+    if stays_put(0, col, crease) { .Some((0, col, row)) } else { .None }
+}
+
+/// The columns, on either side, that folding neither moves nor covers.
+pub fn stays_put(view_face: i32, col: i32, crease: u8) -> bool {
+    match crease {
+        LEFT_FLAP => if view_face == 0 { col == 4 } else { col <= 2 }
+        RIGHT_FLAP => if view_face == 0 { col == 0 } else { col >= 2 }
+        _ => true
+    }
+}
+
+/// Where the flap lies once it is folded, as seen from the front.
+pub fn on_folded_flap(view_face: i32, col: i32, crease: u8) -> bool {
+    match crease {
+        LEFT_FLAP => view_face == 0 && (col == 2 || col == 3)
+        RIGHT_FLAP => view_face == 0 && (col == 1 || col == 2)
+        _ => false
+    }
+}
+
+/// The room of paper beneath a room on view, or `.None`.
+pub fn Level.paper_at(level: Level, view: u8, folded: bool) -> Option<u64> {
+    if view >= NO_BEAD { return .None }
+    let .Some(cell) = visible_cell(room_face(view), room_col(view), room_row(view), level.crease, folded) else {
+        return .None
+    }
+    .Some(room_index(cell.0, cell.1, cell.2))
+}
+
+/// The floor feature that acts on a pawn here. A pinhole works only where both sides of the card are
+/// open: not on a folded flap, and not where the flap covers its far end. The glass seals every pinhole.
+pub fn Level.feature_at(level: Level, view_face: i32, col: i32, row: i32, cover: Cover) -> u8 {
+    let .Some(cell) = visible_cell(view_face, col, row, level.crease, cover.folded) else { return EMPTY }
+    let tile = level.tile(cell.0, cell.1, cell.2)
+    let through = stays_put(view_face, col, level.crease) && stays_put(1 - view_face, SIZE - 1 - col, level.crease)
+    if tile == PINHOLE && (cover.glazed || cover.folded && !through) { EMPTY } else { tile }
+}
+
+/// What stands between a room on view and its neighbour: the edge on the way out and the edge on the way
+/// in. `.None` if there is no paper there. On one sheet only the way out counts, so the way in is open.
+/// Amber and Moon ink are given as the wall or gap they amount to.
+pub fn Level.way(level: Level, view_face: i32, col: i32, row: i32, dir: i32, cover: Cover) -> Option<(u8, u8)> {
+    let .Some(a) = visible_cell(view_face, col, row, level.crease, cover.folded) else { return .None }
+    let .Some(b) = visible_cell(view_face, col + step_col(dir), row + step_row(dir), level.crease, cover.folded) else {
+        return .None
+    }
+    let out = read_ink(level.edge(a.0, a.1, a.2, dir), cover.glazed)
+    if a.0 == b.0 { return .Some((out, OPEN)) }
+    .Some((out, read_ink(level.edge(b.0, b.1, b.2, (dir + 2) % 4), cover.glazed)))
+}
+
+/// Fold the flap over, or open it out, and let the beads settle. `.None` if the card has no crease, is
+/// already won, or the glass, a traveller, a bead or the skiff is in the way.
+pub fn Level.toggle_fold(level: Level, from: Place) -> Option<Place> {
+    let .Some(stride) = level.turn_flap(from) else { return .None }
+    .Some(stride.place)
+}
+
+/// The same, and which portals the beads fell through.
+pub fn Level.turn_flap(level: Level, from: Place) -> Option<Stride> {
+    if from.won || from.glazed || level.crease == NO_CREASE { return .None }
+    if level.blocks_fold(from.pawn_room(), from.folded) { return .None }
+    for bead in from.beads {
+        if bead != NO_BEAD && level.blocks_fold(bead, from.folded) { return .None }
+    }
+    if from.skiff != NO_SKIFF && level.blocks_fold(from.skiff, from.folded) { return .None }
+    if from.wraith != NO_WRAITH && level.blocks_fold(from.wraith, from.folded) { return .None }
+    let to = from
+    to.folded = !from.folded
+    if to.moves < std.u32.MAX { to.moves += 1 }
+    .Some(level.settle_through(to))
+}
+
+/// Folding needs the flap and the paper it lands on clear. Unfolding needs only the flap clear.
+priv fn Level.blocks_fold(level: Level, view: u8, folded: bool) -> bool {
+    if folded { return on_folded_flap(room_face(view), room_col(view), level.crease) }
+    !stays_put(room_face(view), room_col(view), level.crease)
+}

@@ -1,0 +1,562 @@
+/// Suit VII: canals, sunken beads, the skiff and the moon's pull.
+namespace cardbound
+
+/// Where Suit VII begins in `CARDS`. Its card ids are 6 higher.
+const TIDES: u64 = 30
+
+/// One shortest solution of each tidal card, as screen moves.
+const TIDE_KEYS: [str; 6] = [
+    "dsdwdaddaa",
+    "asawdswddawaa",
+    "wdwadwdsdwsadwad",
+    "awwdsggawsswsgdwgs",
+    "adwwaaswdwwawwaaas",
+    "dsdsfwdswwfgdwsswawddsd",
+]
+
+/// Both faces dry and open all over, with the moon beside the card.
+fn moonlit() -> Level {
+    let level = Level.parse(OPEN_FACE, OPEN_FACE)
+    level.has_tide = true
+    level
+}
+
+/// Floods some rooms of one face, given as columns and rows.
+fn flood(mut level: Level, face: i32, rooms: Vec<(i32, i32)>) {
+    for room in rooms { lay_tile(mut level, face, room.0, room.1, WATER) }
+}
+
+fn room_at(face: i32, col: i32, row: i32) -> u8 { room_index(face, col, row).to_u8() }
+
+// ---- Every tidal card, proven by the solver ----
+
+test "every tidal card's par is its exact shortest solution, and it has no dead ends" {
+    let pars: [u32; 6] = [10, 13, 16, 18, 18, 23]
+    let states: [u64; 6] = [166, 345, 227, 707, 69, 440]
+    assert CARDS.len() >= TIDES + 6
+    for i in 0..6u64 {
+        let report = CARDS[TIDES + i].level.solve()
+        assert report.solvable && report.min_moves == pars[i] && CARDS[TIDES + i].par == pars[i]
+        assert report.reachable_states == states[i]
+        assert report.dead_end_states == 0
+        assert report.shortest_ways <= 4
+    }
+}
+
+test "Eastward Tide needs the skiff, the moon's pull and spins, and nothing else is on it" {
+    let level = CARDS[30].level.clone()
+    assert level.needs() == Needs { spins: true }
+    assert level.tide_needs() == TideNeeds { skiff: true, tide: true }
+    for tile in level.tiles { assert tile == EMPTY || tile == START || tile == EXIT || tile == SPIN_CW || tile == SPIN_CCW || tile == WATER }
+    for edge in level.edges { assert edge == OPEN || edge == WALL }
+    assert level.bead_count == 0
+    // The skiff has settled before it is boarded, and only a spin can move it, on dry land. So nobody ever rides here:
+    // it is a ferry to be steered from the bank.
+    let boarded: u64 = 0
+    for at in reachable(level) {
+        for choice in 0..6i32 {
+            let .Some(to) = level.try_move(at, choice) else { continue }
+            if !to.is_aboard() { continue }
+            boarded += 1
+            assert to.skiff == at.skiff
+        }
+    }
+    assert boarded > 0
+}
+
+test "Stepping Stone needs its one bead both as a stepping stone and on the plate" {
+    let level = CARDS[31].level.clone()
+    assert level.needs() == Needs { spins: true, doors: true, beads: true }
+    assert level.tide_needs() == TideNeeds { sunk_bead: true }
+    assert !level.has_skiff && level.bead_count == 1 && level.plate_count() == 1
+    assert count_tiles(level, 0, WATER) > 0
+    // In the solution, the pawn first stands on the sunken bead, and later goes through the door.
+    let g = Game.new(31)
+    let crossed: u64 = 0
+    let opened: u64 = 0
+    for k in 0..TIDE_KEYS[1].len() {
+        let before = g.place
+        let dir = local_dir(key_dir(TIDE_KEYS[1].byte(k)), before.rot)
+        press(mut g, TIDE_KEYS[1].byte(k))
+        if g.place.has_bead(g.place.face, g.place.col, g.place.row) {
+            crossed += 1
+            assert opened == 0
+        }
+        if level.edges[before.pawn_room().to_u64() * 4 + dir.to_u64()] == GILDED_DOOR { opened += 1 }
+    }
+    assert crossed > 0 && opened > 0
+}
+
+test "Shoal and Skiff needs the bead to stop the skiff, to bear the pawn, and to let both sail on" {
+    let level = CARDS[32].level.clone()
+    assert level.needs() == Needs { spins: true, beads: true }
+    assert level.tide_needs() == TideNeeds { skiff: true, tide: true, sunk_bead: true, shoal: true, ride: true }
+}
+
+test "Tidal Locks needs glass, the back, and both kinds of lock" {
+    let level = CARDS[33].level.clone()
+    let needs = level.needs()
+    assert needs.glass && needs.back && needs.spins && !needs.beads && !needs.gates
+    assert level.tide_needs() == TideNeeds { skiff: true, tide: true, amber_lock: true, moon_lock: true, ride: true }
+    assert !reprinted(level, AMBER, WALL).solve().solvable
+    assert !reprinted(level, MOON, OPEN).solve().solvable
+}
+
+test "Moon and Lantern needs light, its door, mirrors, and the skiff's own shadow" {
+    let level = CARDS[34].level.clone()
+    let needs = level.needs()
+    assert needs.light && needs.umbra && needs.mirrors && needs.back && needs.spins
+    let tide = level.tide_needs()
+    assert tide.skiff && tide.tide && tide.skiff_shadow
+    assert !without_tile(level, SHADOW_SEAL).solve().solvable
+    assert count_tiles(level, 0, MIST) + count_tiles(level, 1, MIST) > 0
+    // Unlit mist is what keeps the way shut without the lantern.
+    assert without_tile(level.without_lantern(), MIST).solve().solvable
+    // Somewhere on the way the door stands open only because of the skiff.
+    let blind = level.with_optics(Optics { skiff_shades: false })
+    let held: u64 = 0
+    for at in reachable(level) {
+        if !level.umbra_open(at) || blind.umbra_open(at) { continue }
+        held += 1
+        assert level.is_water(at.skiff, at.folded) && level.trace_lantern(at).reaches(at.skiff.to_u64())
+    }
+    assert held > 0
+}
+
+test "The Tidal Crown needs every realm" {
+    let level = CARDS[35].level.clone()
+    let needs = level.needs()
+    assert needs.back && needs.gates && needs.spins && needs.doors && needs.beads && needs.folds && needs.glass
+    assert needs.light && needs.umbra
+    let tide = level.tide_needs()
+    assert tide.skiff && tide.tide && tide.ride
+}
+
+test "tidal cards are well formed, and stay sound in every place the player can reach" {
+    let checked: u64 = 0
+    let floats: u64 = 0
+    for i in TIDES..TIDES + 6 {
+        let level = CARDS[i].level.clone()
+        let start = level.start()
+        assert level.has_tide && level.currents == Currents {}
+        assert level.settle(start) == start
+        assert level.has_skiff == (i != 31)
+        if level.has_skiff {
+            assert level.tiles[start.skiff.to_u64()] == WATER && start.skiff != start.pawn_room()
+            for bead in level.beads { assert bead != start.skiff }
+        }
+        for bead in level.beads { if bead != NO_BEAD { assert level.tiles[bead.to_u64()] == EMPTY } }
+        for at in reachable(level) {
+            checked += 1
+            assert level.settle(at) == at && !level.umbra_flickers(at)
+            for bead in at.beads { assert bead == NO_BEAD || bead != at.skiff }
+            if at.skiff != NO_SKIFF {
+                floats += 1
+                assert level.is_water(at.skiff, at.folded)
+            }
+            if level.is_water(at.pawn_room(), at.folded) { assert at.is_aboard() || at.has_bead(at.face, at.col, at.row) }
+            else { assert !at.has_bead(at.face, at.col, at.row) }
+        }
+    }
+    assert checked == 166 + 345 + 227 + 707 + 69 + 440 && floats == checked - 345
+}
+
+test "Suits I to VI contain nothing of the tide's" {
+    for i in 0..TIDES {
+        assert !CARDS[i].level.has_tide && !CARDS[i].level.has_skiff && CARDS[i].level.start().skiff == NO_SKIFF
+        for tile in CARDS[i].level.tiles { assert tile < WATER }
+        assert CARDS[i].level.tide_needs() == TideNeeds {}
+    }
+    for i in 0..SOVEREIGNS.to_u64() { for k in 0..SPREADS[i].count { for tile in SPREADS[i].cards[k].level.tiles { assert tile < WATER } } }
+}
+
+// ---- Water and sunken beads ----
+
+test "open water keeps the pawn out, and the skiff or a sunken bead lets it in" {
+    let level = moonlit()
+    flood(mut level, 0, [(2, 2)])
+    let beside = Place { col: 1, row: 2 }
+    assert level.step(beside, 1) is .None && level.falls_in(beside, 1)
+    let .Some(boarded) = level.step(Place { skiff: room_at(0, 2, 2), ..beside }, 1) else { assert false; return }
+    assert boarded.is_aboard() && boarded.moves == 1
+    // The bead rests in the water on a wall, or it would roll on.
+    ink(mut level, 0, 2, 2, 2, WALL)
+    let sunk = Place { beads: [room_at(0, 2, 2), NO_BEAD], ..beside }
+    let .Some(on) = level.step(sunk, 1) else { assert false; return }
+    assert on.pawn_room() == room_at(0, 2, 2) && on.beads == sunk.beads
+    // On dry floor a bead still blocks, and that is no splash. Nor is a wall in front of water.
+    lay_tile(mut level, 0, 2, 2, EMPTY)
+    assert level.step(sunk, 1) is .None && !level.falls_in(sunk, 1)
+    lay_tile(mut level, 0, 2, 2, WATER)
+    ink(mut level, 0, 1, 2, 1, WALL)
+    assert level.step(beside, 1) is .None && !level.falls_in(beside, 1)
+}
+
+test "tapping open water is a bump and a splash that cost nothing" {
+    let tapped: u64 = 0
+    for i in TIDES..TIDES + 6 {
+        for at in reachable(CARDS[i].level) {
+            for screen in 0..4i32 {
+                if !CARDS[i].level.falls_in(at, local_dir(screen, at.rot)) { continue }
+                let g = Game.new(i)
+                g.place = at
+                g.motion = Motion.at(at.pose())
+                g.walk(screen)
+                assert g.take_events() == BUMP | SPLASH && g.place == at && g.count == 0
+                tapped += 1
+            }
+            if tapped > 60 * (i - TIDES + 1) { break }
+        }
+    }
+    assert tapped > 60
+}
+
+test "a bead splashes into a canal, rolls along it, and rolls out again onto dry floor" {
+    let level = moonlit()
+    flood(mut level, 0, [(1, 1), (1, 2)])
+    ink(mut level, 0, 1, 2, 2, WALL)
+    let before = Place { col: 4, row: 4, beads: [room_at(0, 1, 0), NO_BEAD] }
+    let sunk = level.settle(before)
+    assert sunk.beads[0] == room_at(0, 1, 2) && level.splashes(before, sunk) && !level.splashes(sunk, sunk)
+    // Turned a quarter clockwise, down the screen is the card's own east, over dry floor.
+    let turned = level.settle(Place { rot: 1, ..sunk })
+    assert falling_dir(turned, 0) == 1 && turned.beads[0] == room_at(0, 4, 2)
+    assert !level.splashes(Place { rot: 1, ..sunk }, turned)
+    // Passing right through a canal splashes too.
+    let through = moonlit()
+    flood(mut through, 0, [(1, 2)])
+    let past = through.settle(before)
+    assert past.beads[0] == room_at(0, 1, 4) && through.splashes(before, past)
+}
+
+test "the pawn pins the sunken bead it stands on, and frees it by stepping off" {
+    let level = moonlit()
+    flood(mut level, 0, [(2, 2), (2, 3)])
+    // Standing below, the pawn holds the bead up; stepping up onto it, it pins it down.
+    lay_tile(mut level, 0, 2, 3, EMPTY)
+    let held = Place { col: 2, row: 3, beads: [room_at(0, 2, 2), NO_BEAD] }
+    assert level.settle(held) == held
+    let .Some(on) = level.step(held, 0) else { assert false; return }
+    assert on.pawn_room() == room_at(0, 2, 2) && on.beads == held.beads && level.settle(on) == on
+    for dir in [0i32, 1, 3] {
+        let .Some(off) = level.step(on, dir) else { assert false; return }
+        assert off.beads[0] == room_at(0, 2, 4)
+    }
+}
+
+// ---- The skiff and the tide ----
+
+test "the skiff drifts right on screen on the active face, and by the mirrored rule on the other, however the card lies" {
+    for face in 0..2i32 {
+        for rot in 0..4i32 {
+            for side in 0..2i32 {
+                let level = moonlit()
+                for row in 0..SIZE { for col in 0..SIZE { lay_tile(mut level, side, col, row, WATER) } }
+                let at = Place { face, rot, col: 0, row: 0, skiff: room_at(side, 2, 2) }
+                // Clear of the pawn, so that it is not aboard.
+                let settled = level.settle(at)
+                let dir = if side == face { (1 + 4 - rot) % 4 } else { (1 + rot) % 4 }
+                assert tide_dir(at, side) == dir
+                assert settled.skiff == room_at(side, 2 + 2 * step_col(dir), 2 + 2 * step_row(dir))
+                // Screen directions are local ones turned by `rot`. Turning the card over never moves the skiff.
+                if side == face { assert (dir + rot) % 4 == 1 }
+                let over = Orientation { face, rot }.flip()
+                assert tide_dir(Place { face: over.face, rot: over.rot }, side) == dir
+                level.has_tide = false
+                assert level.settle(at) == at
+            }
+        }
+    }
+}
+
+test "the skiff stops at dry floor, walls, windows, Sky-Gates, shut doors and beads" {
+    let level = moonlit()
+    flood(mut level, 0, [(1, 2), (2, 2), (3, 2)])
+    let at = Place { col: 0, row: 0, skiff: room_at(0, 1, 2) }
+    assert level.settle(at).skiff == room_at(0, 3, 2)
+    for edge in [WALL, WINDOW, SKY_GATE, GILDED_DOOR, UMBRA_DOOR, AMBER] {
+        for rot in 0..4i32 {
+            // The same canal, laid along whichever way is right on screen.
+            let dir = (1 + 4 - rot) % 4
+            let turned = moonlit()
+            turned.glass = true
+            for k in -1..2i32 { lay_tile(mut turned, 0, 2 + k * step_col(dir), 2 + k * step_row(dir), WATER) }
+            ink(mut turned, 0, 2, 2, dir, edge)
+            let from = Place { rot, col: 0, row: 0, skiff: room_at(0, 2 - step_col(dir), 2 - step_row(dir)) }
+            assert turned.settle(from).skiff == room_at(0, 2, 2)
+        }
+    }
+    // A bead in the water is a shoal. It is held in place by the wall beneath it.
+    ink(mut level, 0, 3, 2, 2, WALL)
+    let shoal = Place { beads: [room_at(0, 3, 2), NO_BEAD], ..at }
+    assert level.settle(shoal).skiff == room_at(0, 2, 2)
+    // From the skiff the pawn can hop onto it.
+    let .Some(hopped) = level.step(Place { col: 2, row: 2, ..level.settle(shoal) }, 1) else { assert false; return }
+    assert hopped.pawn_room() == room_at(0, 3, 2)
+}
+
+test "the skiff holds a bead up, and neither ever enters the other's room" {
+    let level = moonlit()
+    flood(mut level, 0, [(2, 2)])
+    let at = level.settle(Place { col: 0, row: 4, skiff: room_at(0, 2, 2), beads: [room_at(0, 2, 0), NO_BEAD] })
+    assert at.beads[0] == room_at(0, 2, 1) && at.skiff == room_at(0, 2, 2)
+}
+
+test "the pawn rides the skiff, when a bead it was caught on is let go" {
+    let level = moonlit()
+    flood(mut level, 0, [(1, 2), (2, 2), (3, 2)])
+    // The skiff is caught on a bead that the pawn stands on.
+    let caught = Place { col: 2, row: 2, skiff: room_at(0, 1, 2), beads: [room_at(0, 2, 2), NO_BEAD] }
+    assert level.settle(caught) == caught
+    let .Some(sailed) = level.step(caught, 3) else { assert false; return }
+    assert sailed.beads[0] == room_at(0, 2, 4) && sailed.skiff == room_at(0, 3, 2)
+    assert sailed.is_aboard() && sailed.col == 3 && sailed.row == 2 && sailed.moves == 1
+    // The solver can hold it still.
+    let .Some(still) = level.with_currents(Currents { carries: false }).step(caught, 3) else { assert false; return }
+    assert still.skiff == room_at(0, 1, 2)
+}
+
+test "Amber locks open and Moon locks close beneath the glass, on the face it lies on, with the pawn aboard or not" {
+    let level = moonlit()
+    level.glass = true
+    flood(mut level, 0, [(0, 2), (1, 2), (2, 2), (3, 2)])
+    ink(mut level, 0, 0, 2, 1, AMBER)
+    ink(mut level, 0, 2, 2, 1, MOON)
+    for aboard in [false, true] {
+        let at = Place { col: 0, row: if aboard { 2 } else { 0 }, skiff: room_at(0, 0, 2) }
+        assert level.settle(at) == at
+        let .Some(through) = level.toggle_glass(at) else { assert false; return }
+        assert through.skiff == room_at(0, 2, 2) && through.is_aboard() == aboard
+        // Lifted, the moon lock lets it by, and there is no way back.
+        let .Some(past) = level.toggle_glass(through) else { assert false; return }
+        assert past.skiff == room_at(0, 3, 2) && past.is_aboard() == aboard
+    }
+    // The paper shields the other side.
+    let hidden = Place { face: 1, col: 0, row: 0, skiff: room_at(0, 0, 2) }
+    assert level.settle(Place { glazed: true, ..hidden }).skiff == hidden.skiff
+}
+
+test "the skiff crosses a folded seam only from water to water, and only if both sheets let it" {
+    let level = creased(LEFT_FLAP)
+    level.has_tide = true
+    // Folded, the back's columns 3 and 4 lie over the front's 2 and 3, beside the front's column 4.
+    flood(mut level, 1, [(3, 2), (4, 2)])
+    flood(mut level, 0, [(4, 2)])
+    let at = Place { col: 4, row: 0, folded: true, skiff: room_at(0, 2, 2) }
+    assert level.is_water(at.skiff, true) && !level.is_water(at.skiff, false)
+    assert level.settle(at).skiff == room_at(0, 4, 2)
+    for edge in [room_index(1, 4, 2) * 4 + 1, room_index(0, 4, 2) * 4 + 3] {
+        let shut = level.clone()
+        shut.edges[edge] = WALL
+        assert shut.settle(at).skiff == room_at(0, 3, 2)
+    }
+    lay_tile(mut level, 0, 4, 2, EMPTY)
+    assert level.settle(at).skiff == room_at(0, 3, 2)
+}
+
+test "the skiff holds the flap down, on it, beneath it and where it lands" {
+    for crease in [LEFT_FLAP, RIGHT_FLAP] {
+        let level = creased(crease)
+        let checked: u64 = 0
+        for room in 0..50u8 {
+            let face = room_face(room)
+            let col = room_col(room)
+            let out = if crease == LEFT_FLAP { 4i32 } else { 0i32 }
+            let at = Place { col: out, row: 0, skiff: room }
+            if room == at.pawn_room() { continue }
+            assert (level.toggle_fold(at) is .Some(_)) == stays_put(face, col, crease)
+            if visible_cell(face, col, room_row(room), crease, true) is .None { continue }
+            assert (level.toggle_fold(Place { folded: true, ..at }) is .Some(_)) == !on_folded_flap(face, col, crease)
+            checked += 1
+        }
+        assert checked > 20
+    }
+}
+
+// ---- Light over water ----
+
+test "light crosses open water, and the skiff and a sunken bead stop it" {
+    let level = lamplit()
+    level.has_tide = true
+    cut_window(mut level, 0, 0, 2, 3)
+    flood(mut level, 0, [(1, 2), (2, 2), (3, 2)])
+    lay_tile(mut level, 0, 4, 2, SHADOW_SEAL)
+    let at = Place { col: 0, row: 0 }
+    assert lights_only(level.trace_lantern(at), [(0, 2), (1, 2), (2, 2), (3, 2), (4, 2)]) && !level.umbra_open(at)
+    for shade in [Place { skiff: room_at(0, 2, 2), ..at }, Place { beads: [room_at(0, 2, 2), NO_BEAD], ..at }, Place { skiff: room_at(0, 2, 2), col: 2, row: 2 }] {
+        let light = level.trace_lantern(shade)
+        assert lights_only(light, [(0, 2), (1, 2), (2, 2)]) && light.shadow_count == 1 && level.umbra_open(shade)
+    }
+    // Not from the far side of the card, and not if the solver takes the shadow away.
+    assert !level.umbra_open(Place { skiff: room_at(1, 2, 2), ..at })
+    assert !level.with_optics(Optics { skiff_shades: false }).umbra_open(Place { skiff: room_at(0, 2, 2), ..at })
+}
+
+// ---- Playing them ----
+
+test "every tidal card is won at par, and undo and reset restore the skiff, beads and pawn exactly" {
+    let drifts: u64 = 0
+    let splashes: u64 = 0
+    let rides: u64 = 0
+    for i in 0..6u64 {
+        let card = TIDES + i
+        let g = Game.new(card)
+        let places: Vec<Place> = []
+        for k in 0..TIDE_KEYS[i].len() {
+            assert !g.place.won
+            let before = g.place
+            places.push(before)
+            press(mut g, TIDE_KEYS[i].byte(k))
+            assert g.place.moves == (k + 1).to_u32()
+            let events = g.take_events()
+            assert events & BUMP == 0
+            assert (events & SKIFF_DRIFT != 0) == (before.skiff != g.place.skiff)
+            assert (events & SPLASH != 0) == CARDS[card].level.splashes(before, g.place)
+            if events & SKIFF_DRIFT != 0 { drifts += 1 }
+            if events & SPLASH != 0 { splashes += 1 }
+            if events & SKIFF_DRIFT != 0 && g.place.is_aboard() { rides += 1 }
+        }
+        assert g.place.won && g.place.moves == CARDS[card].par
+        while places.len() > 0 {
+            let before = places.pop()?
+            g.undo()
+            assert g.take_events() == UNDO
+            assert g.place == before && g.motion.goal == before.pose()
+        }
+        for k in 0..TIDE_KEYS[i].len() { press(mut g, TIDE_KEYS[i].byte(k)) }
+        g.reset()
+        assert g.place == CARDS[card].level.start()
+        run(mut g, 9000)
+        assert g.motion.count == 0 && g.motion.from == g.place.pose()
+    }
+    assert drifts > 10 && splashes > 0 && rides >= 3
+}
+
+test "the skiff and beads never run through each other on screen, and riders stay aboard, forwards or back" {
+    let drifts: u64 = 0
+    let both: u64 = 0
+    for i in TIDES..TIDES + 6 {
+        if !CARDS[i].level.has_skiff { continue }
+        for at in reachable(CARDS[i].level) {
+            for choice in 0..6i32 {
+                let .Some(to) = CARDS[i].level.try_move(at, choice) else { continue }
+                if to.skiff == at.skiff { continue }
+                for back in [false, true] {
+                    let g = Game.new(i)
+                    g.place = if back { to } else { at }
+                    g.motion = Motion.at(g.place.pose())
+                    if back { g.motion.step_back(at) } else if choice == 4 { g.motion.fold(to) } else if choice == 5 { g.motion.glaze(to) } else { g.motion.step(to) }
+                    assert g.motion.goal == if back { at.pose() } else { to.pose() }
+                    drifts += 1
+                    if to.beads != at.beads { both += 1 }
+                    while g.motion.count > 0 {
+                        g.motion.tick(7.0)
+                        let shown = g.motion.shown()
+                        for n in 0..2u64 {
+                            if g.motion.from.beads[n] == NO_BEAD || shown.beads[n].face != shown.skiff.face { continue }
+                            let apart = std.f32.abs(shown.beads[n].col - shown.skiff.col) + std.f32.abs(shown.beads[n].row - shown.skiff.row)
+                            assert apart > 0.95
+                        }
+                        // On the way, the pawn is never over open water, but for the step on and off.
+                        if g.motion.acts[g.motion.first] is .Drift { .. } && g.motion.count > 0 {
+                            let seen = g.motion.apparent()
+                            if CARDS[i].level.is_water(seen.pawn_room(), seen.folded) {
+                                assert seen.is_aboard() || seen.has_bead(seen.face, seen.col, seen.row)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert drifts > 500 && both > 0
+}
+
+test "a drift eases within a fifth of a second, and the host can follow it" {
+    let handle = init(0)
+    defer { let _ = std.hot.try_box_take<Session>(handle) }
+    let s: [f32; 7] = [9.0; 7]
+    let short: [f32; 6] = [0.0; 6]
+    // Zeros without the tide, and nothing at all for a spread.
+    assert read_tidal_state(handle, mut s) == 7
+    for n in s { assert n == 0.0 }
+    assert read_tidal_state(handle, mut short) == 0 && read_tidal_state(0, mut s) == 0
+    assert load_card(handle, 25) == 1 && read_tidal_state(handle, mut s) == 0
+    assert load_card(handle, 37) == 1 && read_tidal_state(handle, mut s) == 7
+    assert s[0] == 1.0 && s[1] == 0.0 && s[5] == 0.0
+    // Eastward Tide, up to the first drift.
+    assert load_card(handle, 36) == 1 && read_tidal_state(handle, mut s) == 7
+    let start = CARDS[30].level.start()
+    assert s[0] == 1.0 && s[1] == 1.0 && s[2] == 0.0 && s[5] == 0.0 && s[6] == 0.0
+    assert s[3] == room_col(start.skiff).to_f32() && s[4] == room_row(start.skiff).to_f32()
+    let drifted = false
+    for k in 0..TIDE_KEYS[0].len() {
+        for _ in 0..900u64 { assert tick(handle, 1.0) }
+        let _ = take_events(handle)
+        assert read_tidal_state(handle, mut s) == 7
+        let col = s[3]
+        let row = s[4]
+        assert input(handle, key_dir(TIDE_KEYS[0].byte(k)) + 1)
+        if take_events(handle) & SKIFF_DRIFT == 0 { continue }
+        let moving: u64 = 0
+        for _ in 0..900u64 {
+            assert tick(handle, 1.0)
+            assert read_tidal_state(handle, mut s) == 7
+            let moved = std.f32.abs(s[3] - col) + std.f32.abs(s[4] - row)
+            assert moved < 0.06
+            if moved > 0.0 { moving += 1 }
+            col = s[3]
+            row = s[4]
+        }
+        assert moving >= 145 && moving <= 192
+        drifted = true
+    }
+    assert drifted
+    // Sitting in the skiff, and standing on a bead, are both reported.
+    let aboard = false
+    let perched = false
+    for i in [0u64, 1] {
+        assert load_card(handle, 36 + i.to_u32()) == 1
+        for k in 0..TIDE_KEYS[i].len() {
+            assert input(handle, key_dir(TIDE_KEYS[i].byte(k)) + 1)
+            for _ in 0..900u64 { assert tick(handle, 1.0) }
+            assert read_tidal_state(handle, mut s) == 7
+            if s[5] == 1.0 { aboard = true }
+            if s[6] == 1.0 { perched = true }
+        }
+    }
+    assert aboard && perched
+}
+
+test "nothing on a tidal card ever jumps, and all of it comes to rest where the rules say, whatever is pressed" (seed: u64) {
+    let i = seed % 6
+    let g = Game.new(TIDES + i)
+    let random: u64 = seed * 3571 + 29
+    let drifting: u64 = 0
+    for n in 0..240u64 {
+        let pick = next_random(mut random) % 26
+        let step = n % 40
+        if step < TIDE_KEYS[i].len() { press(mut g, TIDE_KEYS[i].byte(step)) }
+        else if pick < 14 { g.walk((pick % 4).to_i32()) }
+        else if pick < 17 { g.toggle_fold() }
+        else if pick < 21 { g.toggle_glass() }
+        else if pick < 25 { g.undo() }
+        else { g.reset() }
+        if g.take_events() & SKIFF_DRIFT != 0 { drifting += 1 }
+        assert g.motion.goal == g.place.pose()
+        if step == 39 { g.reset() }
+        for _ in 0..(next_random(mut random) % 200 + 60) {
+            let last = g.motion.shown()
+            g.tick(1.0)
+            let now = g.motion.shown()
+            let a = pawn_on_screen(last)
+            let b = pawn_on_screen(now)
+            assert std.f32.abs(a.0 - b.0) < 0.4 && std.f32.abs(a.1 - b.1) < 0.4
+            assert std.f32.abs(now.skiff.col - last.skiff.col) < 0.4 && std.f32.abs(now.skiff.row - last.skiff.row) < 0.4
+        }
+    }
+    assert (drifting > 0) == (i != 1)
+    run(mut g, 9000)
+    for _ in 0..200u64 { g.tick(1.0) }
+    assert g.motion.count == 0 && g.motion.from == g.place.pose()
+}

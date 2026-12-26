@@ -1,0 +1,265 @@
+/// The lantern's light on a table of several cards. It comes from the left of the screen into every card that has
+/// nothing beside it on that side, through windows that face it. It runs straight, turns at mirrors, goes on through
+/// portals, and streams over a Margin Bridge onto the next card. The rules are those of `lantern.blood`.
+///
+/// Directions here are always the screen's, because each card lies its own way.
+namespace cardbound
+
+pub const MAX_SPREAD_BEAMS: u64 = 48
+pub const MAX_SPREAD_SHADOWS: u64 = 24
+
+/// One straight stretch of beam. On a card, in that card's own rooms. Between two cards `card` is `NO_CARD`, and it is in
+/// rooms from the centre of the top left slot.
+@derive(Copy, Eq)
+pub struct Shaft {
+    card: u8 = NO_CARD
+    /// One bit for each card that the light has touched on its way here.
+    via: u8 = 0
+    from_col: f32 = 0.0
+    from_row: f32 = 0.0
+    to_col: f32 = 0.0
+    to_row: f32 = 0.0
+}
+
+/// Where the light falls.
+pub struct SpreadLight {
+    /// For each card, one bit for each room that is lit, ordered as `room_index` does.
+    lit: [u64; 3] = [0; 3]
+    beams: [Shaft; 48] = [Shaft {}; 48]
+    count: u64 = 0
+    /// The way the light would have gone on, but for a piece that stands in it. Only for drawing.
+    shadows: [Shaft; 24] = [Shaft {}; 24]
+    shadow_count: u64 = 0
+    /// For each room that is face up, the cards that its light has touched on the way.
+    via: [u8; 75] = [0; 75]
+}
+
+/// A ray in a room, heading in a screen direction.
+@derive(Copy)
+priv struct Ray {
+    spot: Spot
+    dir: i32
+    via: u8 = 0
+    /// Whether a piece has stopped it, so that it is only a shadow.
+    shaded: bool = false
+    /// Where the stretch that is being followed began, on this card.
+    begin: (f32, f32)
+}
+
+pub fn SpreadLight.reaches(light: SpreadLight, there: Perch) -> bool {
+    there.card < NO_CARD && (light.lit[there.card.to_u64()] >> there.room.to_u64()) & 1 == 1
+}
+
+/// How many Shadow Seals, on every side of every card, are lit.
+pub fn Spread.seals_lit(spread: Spread, light: SpreadLight) -> u32 {
+    let lit: u32 = 0
+    for k in 0..spread.count {
+        if light.lit[k] == 0 { continue }
+        for room in 0..ROOMS {
+            if (light.lit[k] >> room) & 1 == 1 && spread.cards[k].level.tiles[room] == SHADOW_SEAL { lit += 1 }
+        }
+    }
+    lit
+}
+
+/// Whether the Umbral Doors on every card stand open: there is a Shadow Seal somewhere, and every one is in shadow, also
+/// with the doors open. See `Level.umbra_open`.
+pub fn Spread.umbra_open(spread: Spread, at: Table) -> bool {
+    if !spread.lantern || spread.count_tiles(SHADOW_SEAL) == 0 { return false }
+    spread.seals_lit(spread.shine(at, false)) == 0 && spread.seals_lit(spread.shine(at, true)) == 0
+}
+
+/// Whether opening the Umbral Doors would light a seal that shuts them again. The tests prove that this never happens.
+pub fn Spread.umbra_flickers(spread: Spread, at: Table) -> bool {
+    if !spread.lantern || spread.count_tiles(SHADOW_SEAL) == 0 { return false }
+    spread.seals_lit(spread.shine(at, false)) == 0 && spread.seals_lit(spread.shine(at, true)) > 0
+}
+
+/// Everything the lantern lights.
+pub fn Spread.trace_light(spread: Spread, at: Table) -> SpreadLight {
+    if !spread.lantern { return SpreadLight {} }
+    spread.shine(at, spread.umbra_open(at))
+}
+
+/// Whether a card's left side, on screen, is open to the lantern. A card beside it there shields it.
+pub fn Spread.faces_lantern(spread: Spread, at: Table, card: u64) -> bool {
+    let .Some(slot) = spread.next_slot(at.slots[card], 3) else { return true }
+    spread.card_in(at, slot) is .None
+}
+
+/// The light with the Umbral Doors taken to be open or shut.
+priv fn Spread.shine(spread: Spread, at: Table, umbra: bool) -> SpreadLight {
+    let light = SpreadLight {}
+    let doors = Doorways { gilded: spread.doors_open(at.bead_card, at.bead), umbra }
+    // As on a single card: each room is passed once in each direction, and once more by light that comes out of a portal.
+    let passed: [bool; 600] = [false; 600]
+    for card in 0..spread.count {
+        if !spread.faces_lantern(at, card) { continue }
+        let lying = at.lying(card)
+        for i in 0..SIZE {
+            let room = from_screen(0, i, lying.rot)
+            if spread.cards[card].level.edge(lying.face, room.0, room.1, local_dir(3, lying.rot)) != WINDOW { continue }
+            let spot = Spot { card, col: room.0, row: room.1 }
+            spread.follow(at, doors, Ray { spot, dir: 1, begin: rim(at, spot, 3) }, mut light, mut passed)
+        }
+    }
+    light
+}
+
+/// The middle of a room, and the middle of its edge in a screen direction, in its card's own rooms.
+priv fn middle(spot: Spot) -> (f32, f32) { (spot.col.to_f32(), spot.row.to_f32()) }
+
+priv fn rim(at: Table, spot: Spot, screen_dir: i32) -> (f32, f32) {
+    let dir = local_dir(screen_dir, at.rots[spot.card].to_i32())
+    (spot.col.to_f32() + 0.5 * step_col(dir).to_f32(), spot.row.to_f32() + 0.5 * step_row(dir).to_f32())
+}
+
+/// Follow one ray until something stops it.
+priv fn Spread.follow(spread: Spread, at: Table, doors: Doorways, into: Ray, mut light: SpreadLight, mut passed: [bool; 600]) {
+    let ray = into
+    // In light, every turn of the loop passes a room in a new direction. A shadow going round in a ring just runs out.
+    for _ in 0..301u64 {
+        let card = ray.spot.card
+        let room = at.room_at(ray.spot)
+        let index = card * 25 + (room % 25).to_u64()
+        ray.via |= 1u8 << card.to_u8()
+        if passed[index * 4 + ray.dir.to_u64()] {
+            light.draw(ray, rim(at, ray.spot, (ray.dir + 2) % 4))
+            return
+        }
+        if !ray.shaded {
+            passed[index * 4 + ray.dir.to_u64()] = true
+            light.touch(ray, room, index)
+        }
+        if spread.shades(at, card, room) {
+            light.draw(ray, middle(ray.spot))
+            if ray.shaded { return }
+            ray.shaded = true
+            ray.begin = middle(ray.spot)
+        }
+        let tile = spread.cards[card].level.tiles[room.to_u64()]
+        if is_portal(tile) && spread.laws.light_warps
+            && spread.partner(at, Perch { card: card.to_u8(), room }) is .Some(exit) {
+            // It comes out of the other portal, still going the same way on screen, and may meet a piece there.
+            light.draw(ray, middle(ray.spot))
+            ray.spot = Spot { card: exit.card.to_u64(), col: room_col(exit.room), row: room_row(exit.room) }
+            ray.via |= 1u8 << exit.card
+            ray.begin = middle(ray.spot)
+            let beyond = ray.spot.card * 25 + (exit.room % 25).to_u64()
+            let out = 300 + beyond * 4 + ray.dir.to_u64()
+            if passed[out] { return }
+            if !ray.shaded {
+                passed[out] = true
+                light.touch(ray, exit.room, beyond)
+            }
+            if spread.shades(at, ray.spot.card, exit.room) {
+                if ray.shaded { return }
+                ray.shaded = true
+            }
+        } else {
+            let rot = at.rots[card].to_i32()
+            let turned = (reflect(tile, local_dir(ray.dir, rot)) + rot) % 4
+            if turned != ray.dir {
+                light.draw(ray, middle(ray.spot))
+                ray.begin = middle(ray.spot)
+                ray.dir = turned
+            }
+        }
+        let edge = rim(at, ray.spot, ray.dir)
+        let .Some(next) = spread.beyond(at, doors, ray.spot, ray.dir) else {
+            light.draw(ray, edge)
+            return
+        }
+        if next.card != ray.spot.card {
+            light.draw(ray, edge)
+            let far = rim(at, next, (ray.dir + 2) % 4)
+            light.span(ray, at.place_on_mat(ray.spot.card, edge), at.place_on_mat(next.card, far))
+            ray.begin = far
+        }
+        ray.spot = next
+    }
+}
+
+/// Where light goes on to from a room in a screen direction, on the same card or over a bridge.
+priv fn Spread.beyond(spread: Spread, at: Table, doors: Doorways, from: Spot, screen_dir: i32) -> Option<Spot> {
+    let lying = at.lying(from.card)
+    let dir = local_dir(screen_dir, lying.rot)
+    let to = Spot { card: from.card, col: from.col + step_col(dir), row: from.row + step_row(dir) }
+    if !on_card(to.col, to.row) {
+        return if spread.laws.light_crosses { spread.across(at, from, screen_dir) } else { .None }
+    }
+    let out = spread.cards[from.card].level.edge(lying.face, from.col, from.row, dir)
+    let into = spread.cards[from.card].level.edge(lying.face, to.col, to.row, (dir + 2) % 4)
+    // A Sky-Gate is a wall from its far side, but its open arch lets light by both ways.
+    let clear = if out == SKY_GATE { screen_dir == 0 } else if into == SKY_GATE { screen_dir == 2 } else {
+        match out {
+            OPEN => true
+            GILDED_DOOR => doors.gilded
+            UMBRA_DOOR => doors.umbra
+            _ => false
+        }
+    }
+    if clear { .Some(to) } else { .None }
+}
+
+/// Whether the pawn, the bead or the skiff is here and stops the light. Light goes straight through the Glass Wraith.
+priv fn Spread.shades(spread: Spread, at: Table, card: u64, room: u8) -> bool {
+    let here = Perch { card: card.to_u8(), room }
+    (spread.laws.pawn_shades && at.perch_of(WALKER) == here)
+        || (spread.laws.beads_shade && at.bead_card == here.card && at.bead == room)
+        || (spread.laws.skiff_shades && at.skiff_card == here.card && at.skiff == room)
+}
+
+/// A place in a card's own rooms, in rooms from the centre of the top left slot.
+pub fn Table.place_on_mat(at: Table, card: u64, place: (f32, f32)) -> (f32, f32) {
+    let x = place.0 - 2.0
+    let y = place.1 - 2.0
+    let seen = match at.rots[card] {
+        0 => (x, y)
+        1 => (0.0f32 - y, x)
+        2 => (0.0f32 - x, 0.0f32 - y)
+        _ => (y, 0.0f32 - x)
+    }
+    (slot_x(at.slots[card]) * SLOT_PITCH + seen.0, slot_y(at.slots[card]) * SLOT_PITCH + seen.1)
+}
+
+priv fn SpreadLight.touch(mut light: SpreadLight, ray: Ray, room: u8, index: u64) {
+    let card = ray.spot.card
+    if (light.lit[card] >> room.to_u64()) & 1 == 1 { return }
+    light.lit[card] |= 1u64 << room.to_u64()
+    light.via[index] = ray.via
+}
+
+priv fn SpreadLight.draw(mut light: SpreadLight, ray: Ray, to: (f32, f32)) {
+    light.add(ray.shaded, Shaft {
+        card: ray.spot.card.to_u8(), via: ray.via, from_col: ray.begin.0, from_row: ray.begin.1, to_col: to.0, to_row: to.1
+    })
+}
+
+/// The stretch over the gap between two cards.
+priv fn SpreadLight.span(mut light: SpreadLight, ray: Ray, from: (f32, f32), to: (f32, f32)) {
+    light.add(ray.shaded, Shaft { via: ray.via, from_col: from.0, from_row: from.1, to_col: to.0, to_row: to.1 })
+}
+
+priv fn SpreadLight.add(mut light: SpreadLight, shaded: bool, shaft: Shaft) {
+    if shaft.from_col == shaft.to_col && shaft.from_row == shaft.to_row { return }
+    if shaded && light.shadow_count < MAX_SPREAD_SHADOWS {
+        light.shadows[light.shadow_count] = shaft
+        light.shadow_count += 1
+    }
+    if !shaded && light.count < MAX_SPREAD_BEAMS {
+        light.beams[light.count] = shaft
+        light.count += 1
+    }
+}
+
+/// Whether light reached Dense Mist, on a side facing up, that was dark before.
+pub fn Spread.mist_parts(spread: Spread, before: SpreadLight, now: SpreadLight) -> bool {
+    for k in 0..spread.count {
+        for room in 0..ROOMS {
+            let there = Perch { card: k.to_u8(), room: room.to_u8() }
+            if spread.cards[k].level.tiles[room] == MIST && now.reaches(there) && !before.reaches(there) { return true }
+        }
+    }
+    false
+}

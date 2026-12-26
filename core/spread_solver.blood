@@ -1,0 +1,176 @@
+/// Exhaustive breadth-first solver for spreads. Used to prove them.
+namespace cardbound
+
+/// Moves a solution may use. Taking one away shows whether a spread can be solved without it.
+@derive(Copy)
+pub struct Hands {
+    /// Which cards may be turned by hand, slid by hand, and walked onto from another card.
+    turn: [bool; 3] = [true; 3]
+    slide: [bool; 3] = [true; 3]
+    visit: [bool; 3] = [true; 3]
+    /// Sliding or swapping a card once the pawn has the key.
+    slide_with_key: bool = true
+    /// The pawn or the wraith falling through a pinhole, which turns the card over.
+    flip: bool = true
+    /// Walking from one card to another at all, or while either shows its back.
+    cross: bool = true
+    cross_backs: bool = true
+    /// The bead rolling from one card onto another.
+    drop_across: bool = true
+    /// Moving the wraith.
+    move_wraith: bool = true
+}
+
+pub const WALKS: i32 = 4
+/// Four ways to walk, then turning each card, then sliding each. On a spread with the wraith, its four ways follow.
+pub const CHOICES: i32 = 10
+
+pub fn Spread.choices(spread: Spread) -> i32 { if spread.has_wraith() { CHOICES + WALKS } else { CHOICES } }
+
+/// The same spread in a world where the realms do not do everything.
+pub fn Spread.under(spread: Spread, laws: Laws) -> Spread {
+    let plain = spread.clone()
+    plain.laws = laws
+    plain
+}
+
+pub fn Spread.solve(spread: Spread) -> Report { spread.explore(Hands {}, true) }
+
+/// Whether a spread can be won with only these moves.
+pub fn Spread.can_win(spread: Spread, hands: Hands) -> bool { spread.explore(hands, false).solvable }
+
+/// The same spread with every edge of one kind made a wall, on all its cards.
+pub fn Spread.without_edge(spread: Spread, edge: u8) -> Spread {
+    let plain = spread.clone()
+    for k in 0..plain.count {
+        for i in 0..EDGES { if plain.cards[k].level.edges[i] == edge { plain.cards[k].level.edges[i] = WALL } }
+    }
+    plain
+}
+
+/// The same spread with every tile of one kind made an empty room.
+pub fn Spread.without_tile(spread: Spread, tile: u8) -> Spread {
+    let plain = spread.clone()
+    for k in 0..plain.count {
+        for i in 0..ROOMS { if plain.cards[k].level.tiles[i] == tile { plain.cards[k].level.tiles[i] = EMPTY } }
+    }
+    plain
+}
+
+/// Everything about a table that matters to what can happen next, in 49 bits. Whose move it is does not matter, because
+/// handing it over is free, and the Umbral Doors follow from the rest.
+pub fn Table.state_key(at: Table) -> u64 {
+    let key: u64 = if at.won { 1 } else { 0 }
+    key = key * 2 + if at.has_key { 1u64 } else { 0u64 }
+    for k in 0..MAX_CARDS {
+        key = key * 4 + (at.slots[k] % 4).to_u64()
+        key = key * 8 + (at.faces[k] * 4 + at.rots[k]).to_u64()
+    }
+    key = key * 4 + at.card.to_u64()
+    key = key * 32 + (at.row * 5 + at.col).to_u64()
+    key = (key * 4 + at.bead_card.to_u64()) * 64 + at.bead.to_u64()
+    key = key * 2 + if at.away { 1u64 } else { 0u64 }
+    key = (key * 4 + at.wraith_card.to_u64()) * 64 + at.wraith.to_u64()
+    (key * 4 + at.skiff_card.to_u64()) * 64 + at.skiff.to_u64()
+}
+
+/// One kind of move, by its number.
+pub fn Spread.try_move(spread: Spread, at: Table, choice: i32) -> Option<Table> {
+    if choice < WALKS { return spread.step(at, choice) }
+    if choice >= CHOICES {
+        let .Some(done) = spread.stride(at, WRAITH, choice - CHOICES) else { return .None }
+        return .Some(done.table)
+    }
+    let card = ((choice - WALKS) % 3).to_u64()
+    if choice < WALKS + 3 { spread.turn(at, card) } else { spread.slide(at, card) }
+}
+
+priv fn Hands.permit(hands: Hands, from: Table, to: Table, choice: i32) -> bool {
+    if to.bead_card != from.bead_card && !hands.drop_across { return false }
+    if choice >= CHOICES { return hands.move_wraith && (hands.flip || to.faces == from.faces) }
+    if choice >= WALKS {
+        let card = ((choice - WALKS) % 3).to_u64()
+        if choice < WALKS + 3 { return hands.turn[card] }
+        return hands.slide[card] && (hands.slide_with_key || !from.has_key)
+    }
+    if to.card != from.card {
+        if !hands.visit[to.card.to_u64()] { return false }
+        // The face the pawn arrives on, before a pinhole there turns the card over.
+        let backs = from.faces[from.card.to_u64()] + from.faces[to.card.to_u64()]
+        if !hands.cross || (backs > 0 && !hands.cross_backs) { return false }
+    }
+    hands.flip || to.faces == from.faces
+}
+
+/// Visits every table that can be reached. Without `fully`, it stops at the first win and does not look for
+/// dead ends or count the shortest solutions.
+pub fn Spread.explore(spread: Spread, hands: Hands, fully: bool) -> Report {
+    let start = spread.start()
+    // A state's number is its position in `queue` and `distance`.
+    let known = Map.new<u64, u64>()
+    let queue: Vec<Table> = [start]
+    let distance: Vec<u32> = [0]
+    known.insert(start.state_key(), 0)
+    let report = Report {}
+    // Every link, listed under the state it leads to: `last_into[state]` is the newest, and `before` leads on.
+    let last_into: Vec<u64> = [NO_LINK]
+    let before: Vec<u64> = []
+    let source: Vec<u64> = []
+    let here: u64 = 0
+    let choices = spread.choices()
+    while here < queue.len() {
+        let at = queue[here]
+        if at.won {
+            if !report.solvable {
+                report.solvable = true
+                report.min_moves = distance[here]
+                if !fully { return report }
+            }
+            here += 1
+            continue
+        }
+        for choice in 0..choices {
+            // Swapping two cards is the same move from either side.
+            if spread.count == 2 && choice > WALKS + 3 && choice < CHOICES { continue }
+            let .Some(to) = spread.try_move(at, choice) else { continue }
+            if !hands.permit(at, to, choice) { continue }
+            let key = to.state_key()
+            let there = known.lookup(key) ?? queue.len()
+            if there == queue.len() {
+                known.insert(key, there)
+                queue.push(to)
+                distance.push(distance[here] + 1)
+                last_into.push(NO_LINK)
+            }
+            before.push(last_into[there])
+            last_into[there] = source.len()
+            source.push(here)
+        }
+        here += 1
+    }
+    report.reachable_states = queue.len()
+    // Walk backwards from every exit. Whatever that never reaches is a dead end.
+    let hopeful: Vec<bool> = []
+    let trail: Vec<u64> = []
+    for i in 0..queue.len() {
+        hopeful.push(queue[i].won)
+        if queue[i].won { trail.push(i) }
+    }
+    let next: u64 = 0
+    while next < trail.len() {
+        let link = last_into[trail[next]]
+        while link != NO_LINK {
+            let from = source[link]
+            if !hopeful[from] {
+                hopeful[from] = true
+                trail.push(from)
+            }
+            link = before[link]
+        }
+        next += 1
+    }
+    report.dead_end_states = queue.len() - trail.len()
+    report
+}
+
+priv const NO_LINK: u64 = 4294967295

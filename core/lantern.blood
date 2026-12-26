@@ -1,0 +1,255 @@
+/// The brass lantern on the table, just beyond the left of the screen. Its light enters the face that is up
+/// through every Lantern Window that faces it, runs straight, turns at mirrors, and stops at whatever stands in
+/// its way. The side of the card that is face down gets none.
+///
+/// Where the light falls follows from where everything lies, so it is worked out afresh and never remembered.
+namespace cardbound
+
+/// The most straight stretches of beam that one card can show. The tests check that no card comes near it.
+pub const MAX_BEAMS: u64 = 40
+pub const MAX_SHADOWS: u64 = 20
+
+/// What light takes notice of. In play it is everything. The solver turns one off to prove that a card needs it.
+@derive(Copy, Eq)
+pub struct Optics {
+    pawn_shades: bool = true
+    beads_shade: bool = true
+    skiff_shades: bool = true
+    /// Whether light passes Amber ink beneath the glass, and is held by Moon ink there.
+    amber_clears: bool = true
+    moon_blocks: bool = true
+}
+
+/// One straight stretch of beam, in rooms: whole numbers are the middles of rooms on the face that is up.
+@derive(Copy, Eq)
+pub struct Beam {
+    from_col: f32 = 0.0
+    from_row: f32 = 0.0
+    to_col: f32 = 0.0
+    to_row: f32 = 0.0
+}
+
+/// Where the light falls.
+pub struct Light {
+    /// One bit for each room of paper that is lit, on either side of the card, ordered as `room_index` does.
+    lit: u64 = 0
+    beams: [Beam; 40] = [Beam {}; 40]
+    count: u64 = 0
+    /// The way the light would have gone on, but for a piece that stands in it. Only for drawing.
+    shadows: [Beam; 20] = [Beam {}; 20]
+    shadow_count: u64 = 0
+}
+
+pub fn Light.reaches(light: Light, paper: u64) -> bool { paper < ROOMS && (light.lit >> paper) & 1 == 1 }
+
+/// The card's own direction that faces the lantern.
+pub fn lantern_side(rot: i32) -> i32 { local_dir(3, rot) }
+
+/// The way light goes on from the middle of a room.
+pub fn reflect(tile: u8, dir: i32) -> i32 {
+    match tile {
+        MIRROR_SLASH => [1i32, 0, 3, 2][dir.to_u64()]
+        MIRROR_BACK => [3i32, 2, 1, 0][dir.to_u64()]
+        _ => dir
+    }
+}
+
+pub fn Level.seal_count(level: Level) -> u32 {
+    let seals: u32 = 0
+    for tile in level.tiles { if tile == SHADOW_SEAL { seals += 1 } }
+    seals
+}
+
+/// How many Shadow Seals, on both faces, are lit.
+pub fn Level.seals_lit(level: Level, light: Light) -> u32 {
+    let lit: u32 = 0
+    if light.lit == 0 { return 0 }
+    for i in 0..ROOMS { if level.tiles[i] == SHADOW_SEAL && light.reaches(i) { lit += 1 } }
+    lit
+}
+
+/// Whether the Umbral Doors stand open: there is a Shadow Seal, and every one is in shadow.
+///
+/// An open door only ever lets light go further. So if a seal is lit with the doors shut, it is lit with them
+/// open too, and they stay shut. If none is lit either way they open. That leaves one case, `umbra_flickers`.
+pub fn Level.umbra_open(level: Level, at: Place) -> bool {
+    if level.seal_count() == 0 || level.seals_lit(level.shine(at, false)) > 0 { return false }
+    level.seals_lit(level.shine(at, true)) == 0
+}
+
+/// Whether opening the Umbral Doors would light a seal that shuts them again. They stay shut. The tests prove
+/// that this never happens on any card.
+pub fn Level.umbra_flickers(level: Level, at: Place) -> bool {
+    if level.seal_count() == 0 || level.seals_lit(level.shine(at, false)) > 0 { return false }
+    level.seals_lit(level.shine(at, true)) > 0
+}
+
+/// Everything the lantern lights.
+pub fn Level.trace_lantern(level: Level, at: Place) -> Light {
+    if !level.lantern { return Light {} }
+    level.shine(at, level.umbra_open(at))
+}
+
+/// Whether Dense Mist keeps the pawn out of a room next to it. The pawn's own shadow counts.
+pub fn Level.mist_blocks(level: Level, at: Place, col: i32, row: i32) -> bool {
+    let .Some(cell) = visible_cell(at.face, col, row, level.crease, at.folded) else { return false }
+    let paper = room_index(cell.0, cell.1, cell.2)
+    level.tiles[paper] == MIST && !level.trace_lantern(at).reaches(paper)
+}
+
+/// The rooms of Dense Mist that are lit in `now` but not in `before`.
+pub fn Level.mist_parts(level: Level, before: Light, now: Light) -> bool {
+    for i in 0..ROOMS { if level.tiles[i] == MIST && now.reaches(i) && !before.reaches(i) { return true } }
+    false
+}
+
+/// The light with the Umbral Doors taken to be open or shut.
+priv fn Level.shine(level: Level, at: Place, umbra: bool) -> Light {
+    let light = Light {}
+    if !level.lantern { return light }
+    let side = lantern_side(at.rot)
+    let doors = Doorways { gilded: level.doors_open(at.beads, at.folded), umbra }
+    // Rays that meet going the same way share the rest of their path, so each room is passed once in each
+    // direction. That also ends a ray caught in a ring of mirrors and portals. The second hundred are for light that
+    // comes out of a portal: it goes on from there, while light that comes to the same portal goes in.
+    let passed: [bool; 200] = [false; 200]
+    for row in 0..SIZE {
+        for col in 0..SIZE {
+            let .Some(cell) = visible_cell(at.face, col, row, level.crease, at.folded) else { continue }
+            if level.edge(cell.0, cell.1, cell.2, side) != WINDOW { continue }
+            let beyond = visible_cell(at.face, col + step_col(side), row + step_row(side), level.crease, at.folded)
+            if beyond is .Some(_) { continue }
+            level.cast_ray(at, doors, (col, row, (side + 2) % 4), mut light, mut passed)
+        }
+    }
+    light
+}
+
+/// Which doors stand open.
+@derive(Copy, Eq)
+pub struct Doorways {
+    gilded: bool = false
+    umbra: bool = false
+}
+
+/// Follow one ray that comes into a room, heading in a direction, until something stops it.
+priv fn Level.cast_ray(level: Level, at: Place, doors: Doorways, into: (i32, i32, i32), mut light: Light, mut passed: [bool; 200]) {
+    let col = into.0
+    let row = into.1
+    let dir = into.2
+    let begin = halfway(col, row, (dir + 2) % 4)
+    let shaded = false
+    // In light, every turn of the loop passes a room in a new direction. A shadow going round in a ring of mirrors
+    // just runs out of turns.
+    for _ in 0..101u64 {
+        let .Some(cell) = visible_cell(at.face, col, row, level.crease, at.folded) else { return }
+        let pass = ((row * SIZE + col) * 4 + dir).to_u64()
+        if passed[pass] {
+            light.draw(shaded, begin, halfway(col, row, (dir + 2) % 4))
+            return
+        }
+        let paper = room_index(cell.0, cell.1, cell.2)
+        let middle = (col.to_f32(), row.to_f32())
+        if !shaded {
+            passed[pass] = true
+            light.lit |= 1u64 << paper
+        }
+        if level.shades(at, col, row) {
+            light.draw(shaded, begin, middle)
+            if shaded { return }
+            shaded = true
+            begin = middle
+        }
+        if level.light_exit(at, col, row) is .Some(exit) {
+            // It comes out of the other portal, still going the same way, and may meet a piece there.
+            light.draw(shaded, begin, middle)
+            col = room_col(exit)
+            row = room_row(exit)
+            let out = ((row * SIZE + col) * 4 + dir).to_u64() + 100
+            if passed[out] { return }
+            begin = (col.to_f32(), row.to_f32())
+            if !shaded {
+                passed[out] = true
+                if level.paper_at(exit, at.folded) is .Some(beyond) { light.lit |= 1u64 << beyond }
+            }
+            if level.shades(at, col, row) {
+                if shaded { return }
+                shaded = true
+            }
+        }
+        let turned = reflect(level.tiles[paper], dir)
+        if turned != dir {
+            light.draw(shaded, begin, middle)
+            begin = middle
+            dir = turned
+        }
+        if !level.lets_light(at, doors, (col, row, dir)) {
+            light.draw(shaded, begin, halfway(col, row, dir))
+            return
+        }
+        col += step_col(dir)
+        row += step_row(dir)
+    }
+}
+
+priv fn halfway(col: i32, row: i32, dir: i32) -> (f32, f32) {
+    (col.to_f32() + 0.5 * step_col(dir).to_f32(), row.to_f32() + 0.5 * step_row(dir).to_f32())
+}
+
+priv fn Light.draw(mut light: Light, shaded: bool, from: (f32, f32), to: (f32, f32)) {
+    if from == to { return }
+    let beam = Beam { from_col: from.0, from_row: from.1, to_col: to.0, to_row: to.1 }
+    if shaded && light.shadow_count < MAX_SHADOWS {
+        light.shadows[light.shadow_count] = beam
+        light.shadow_count += 1
+    }
+    if !shaded && light.count < MAX_BEAMS {
+        light.beams[light.count] = beam
+        light.count += 1
+    }
+}
+
+/// The portal that light comes out of if it falls on one here. Both have to be on the side facing up.
+priv fn Level.light_exit(level: Level, at: Place, col: i32, row: i32) -> Option<u8> {
+    if !level.glasswork.light_warps { return .None }
+    let .Some(exit) = level.partner(room_index(at.face, col, row).to_u8(), at.folded) else { return .None }
+    if room_face(exit) == at.face { .Some(exit) } else { .None }
+}
+
+/// Whether the pawn, a bead or the skiff is here and stops the light. It hides a mirror beneath it. Light goes
+/// straight through the Glass Wraith.
+priv fn Level.shades(level: Level, at: Place, col: i32, row: i32) -> bool {
+    (level.optics.pawn_shades && !at.away && at.col == col && at.row == row)
+        || (level.optics.beads_shade && at.has_bead(at.face, col, row))
+        || (level.optics.skiff_shades && at.skiff == room_index(at.face, col, row).to_u8())
+}
+
+/// Whether light crosses from a room, in a direction, into the next.
+priv fn Level.lets_light(level: Level, at: Place, doors: Doorways, from: (i32, i32, i32)) -> bool {
+    let dir = from.2
+    let back = (dir + 2) % 4
+    let .Some(a) = visible_cell(at.face, from.0, from.1, level.crease, at.folded) else { return false }
+    let next = visible_cell(at.face, from.0 + step_col(dir), from.1 + step_row(dir), level.crease, at.folded)
+    let .Some(b) = next else { return false }
+    let out = level.edge(a.0, a.1, a.2, dir)
+    let into = level.edge(b.0, b.1, b.2, back)
+    if a.0 == b.0 {
+        // On one sheet a Sky-Gate is a wall from its far side, but its open arch lets light by both ways.
+        if out == SKY_GATE { return points_up(dir, at.rot) }
+        if into == SKY_GATE { return points_up(back, at.rot) }
+    }
+    level.is_clear(at, doors, (out, dir)) && level.is_clear(at, doors, (into, back))
+}
+
+/// Whether one side of an edge, which leads in a direction, lets light by.
+priv fn Level.is_clear(level: Level, at: Place, doors: Doorways, side: (u8, i32)) -> bool {
+    match side.0 {
+        OPEN => true
+        SKY_GATE => points_up(side.1, at.rot)
+        GILDED_DOOR => doors.gilded
+        UMBRA_DOOR => doors.umbra
+        AMBER => at.glazed && level.optics.amber_clears
+        MOON => !(at.glazed && level.optics.moon_blocks)
+        _ => false
+    }
+}

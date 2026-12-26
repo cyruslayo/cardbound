@@ -1,0 +1,2433 @@
+namespace cardbound
+
+/// The Sealed Vault, which the rules and motion tests play on.
+const VAULT: u64 = 4
+
+/// Its only shortest solution, as screen directions: 0 up, 1 right, 2 down, 3 left.
+const SOLUTION: [i32; 17] = [3, 2, 3, 1, 2, 3, 0, 0, 1, 3, 1, 0, 1, 0, 0, 3, 3]
+
+fn near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.001 }
+
+fn all_orientations() -> Vec<Orientation> {
+    let all: Vec<Orientation> = []
+    for face in 0..2i32 {
+        for rot in 0..4i32 { all.push(Orientation { face, rot }) }
+    }
+    all
+}
+
+fn run(mut g: Game, ms: u64) {
+    for _ in 0..ms { g.motion.tick(1.0) }
+}
+
+fn next_random(mut random: u64) -> u64 {
+    random = (random * 48271) % 2147483647
+    random / 7
+}
+
+// ---- Every card, proven by the solver ----
+
+test "the par of every card in Suits I to IV is its exact shortest solution" {
+    let pars: [u32; 24] = [
+        7, 9, 11, 14, 17, 23, 7, 9, 12, 15, 18, 24, 9, 12, 12, 14, 17, 26, 9, 13, 13, 16, 18, 26,
+    ]
+    let states: [u64; 24] = [
+        97, 49, 197, 124, 181, 194, 78, 66, 586, 171, 350, 235, 37, 142, 73, 211, 110, 274,
+        49, 96, 259, 506, 74, 349,
+    ]
+    for i in 0..24u64 {
+        let report = CARDS[i].level.solve()
+        assert report.solvable
+        assert CARDS[i].par == report.min_moves
+        assert report.min_moves == pars[i]
+        assert report.reachable_states == states[i]
+    }
+}
+
+test "no card has a dead end anywhere the player can get to" {
+    for i in 0..CARDS.len() { assert CARDS[i].level.solve().dead_end_states == 0 }
+}
+
+test "every card needs exactly the mechanics it teaches" {
+    assert CARDS[0].level.needs() == Needs { gates: true, spins: true }
+    assert CARDS[1].level.needs() == Needs { back: true }
+    for i in 2..6u64 {
+        assert CARDS[i].level.needs() == Needs { back: true, gates: true, spins: true }
+    }
+    // Heavy Gold and Human Stopper stay on the front.
+    for i in 6..8u64 {
+        assert CARDS[i].level.needs() == Needs { spins: true, doors: true, beads: true }
+    }
+    // Weight Behind the Paper and Twin Weights have no Sky-Gates.
+    for i in [8u64, 10] {
+        assert CARDS[i].level.needs() == Needs { back: true, spins: true, doors: true, beads: true }
+    }
+    for i in [9u64, 11] {
+        assert CARDS[i].level.needs() == Needs { back: true, gates: true, spins: true, doors: true, beads: true }
+    }
+    // Every Creased card has to be folded.
+    assert CARDS[12].level.needs() == Needs { folds: true }
+    assert CARDS[13].level.needs() == Needs { gates: true, spins: true, folds: true }
+    assert CARDS[14].level.needs() == Needs { back: true, folds: true }
+    assert CARDS[15].level.needs() == Needs { spins: true, doors: true, beads: true, folds: true }
+    for i in 16..18u64 {
+        assert CARDS[i].level.needs()
+            == Needs { back: true, gates: true, spins: true, doors: true, beads: true, folds: true }
+    }
+    // Every Glass card needs the glass.
+    assert CARDS[18].level.needs() == Needs { glass: true }
+    assert CARDS[19].level.needs() == Needs { back: true, glass: true, seals: true }
+    assert CARDS[20].level.needs() == Needs { back: true, gates: true, spins: true, glass: true }
+    assert CARDS[21].level.needs() == Needs { spins: true, doors: true, beads: true, glass: true }
+    assert CARDS[22].level.needs() == Needs { folds: true, glass: true }
+    assert CARDS[23].level.needs() == Needs {
+        back: true, gates: true, spins: true, doors: true, beads: true, folds: true, glass: true, seals: true
+    }
+}
+
+fn count_tiles(level: Level, face: i32, tile: u8) -> u64 {
+    let begin = room_index(face, 0, 0)
+    let found: u64 = 0
+    for i in begin..begin + 25 { if level.tiles[i] == tile { found += 1 } }
+    found
+}
+
+/// The card with every tile of one kind made plain, on both faces.
+fn without_tile(level: Level, tile: u8) -> Level {
+    let plain = level.clone()
+    for i in 0..ROOMS { if plain.tiles[i] == tile { plain.tiles[i] = EMPTY } }
+    plain
+}
+
+test "early cards contain only what they teach" {
+    for face in 0..2i32 {
+        assert count_tiles(CARDS[0].level, face, PINHOLE) == 0
+        assert count_tiles(CARDS[1].level, face, SPIN_CW) == 0
+        assert count_tiles(CARDS[1].level, face, SPIN_CCW) == 0
+    }
+    for edge in CARDS[1].level.edges { assert edge != SKY_GATE }
+}
+
+test "Shadow Compass can only be turned from the back" {
+    assert !CARDS[2].level.without_spins(1).solve().solvable
+    assert !CARDS[2].level.without_gates(0).solve().solvable
+    assert CARDS[2].level.without_spins(0).solve().solvable
+}
+
+test "Quarter-Turn Locks and The Inked Crown need both spin directions, one or more on each face" {
+    for i in [3u64, 5] {
+        assert !without_tile(CARDS[i].level, SPIN_CW).solve().solvable
+        assert !without_tile(CARDS[i].level, SPIN_CCW).solve().solvable
+        for face in 0..2i32 { assert !CARDS[i].level.without_spins(face).solve().solvable }
+    }
+}
+
+/// The same edge as seen from the room beyond it.
+fn other_side(edge: u64) -> u64 {
+    let room = (edge / 4).to_u8()
+    let dir = (edge % 4).to_i32()
+    room_index(room_face(room), room_col(room) + step_col(dir), room_row(room) + step_row(dir)) * 4
+        + ((dir + 2) % 4).to_u64()
+}
+
+test "every Sky-Gate and Gilded Door is needed, apart from two optional gates in The Sealed Vault" {
+    for i in 0..CARDS.len() {
+        let idle: u64 = 0
+        for e in 0..EDGES {
+            let edge = CARDS[i].level.edges[e]
+            if edge != SKY_GATE && edge != GILDED_DOOR { continue }
+            let level = CARDS[i].level.clone()
+            level.edges[e] = WALL
+            if edge == GILDED_DOOR { level.edges[other_side(e)] = WALL }
+            if level.solve().solvable { idle += 1 }
+        }
+        assert idle == if i == VAULT { 2u64 } else { 0u64 }
+    }
+}
+
+test "The Inked Crown needs all three pinhole pairs and gates on both faces" {
+    let holes: u64 = 0
+    for row in 0..SIZE {
+        for col in 0..SIZE {
+            if CARDS[5].level.tile(0, col, row) != PINHOLE { continue }
+            holes += 1
+            let level = CARDS[5].level.clone()
+            level.tiles[room_index(0, col, row)] = EMPTY
+            level.tiles[room_index(1, SIZE - 1 - col, row)] = EMPTY
+            assert !level.solve().solvable
+        }
+    }
+    assert holes == 3
+    for face in 0..2i32 { assert !CARDS[5].level.without_gates(face).solve().solvable }
+}
+
+test "The Sealed Vault has one shortest solution and needs its gates and spins on each face" {
+    assert CARDS[4].level.solve().shortest_ways == 1
+    for face in 0..2i32 {
+        assert !CARDS[4].level.without_gates(face).solve().solvable
+        assert !CARDS[4].level.without_spins(face).solve().solvable
+    }
+}
+
+test "the solver recognises impossible cards and dead ends" {
+    let sealed = CARDS[0].level.clone()
+    sealed.edges[room_index(0, 1, 2) * 4 + 3] = WALL
+    let report = sealed.solve()
+    assert !report.solvable && report.min_moves == 0 && report.shortest_ways == 0
+    assert report.dead_end_states == report.reachable_states
+
+    // Two gates point up from the start: right one leads to the exit, left one into a sealed cell.
+    let trap = CARDS[0].level.clone()
+    for i in 0..EDGES { trap.edges[i] = WALL }
+    for i in 0..ROOMS { trap.tiles[i] = EMPTY }
+    trap.tiles[room_index(0, 1, 1)] = START
+    trap.tiles[room_index(0, 2, 0)] = EXIT
+    trap.edges[room_index(0, 1, 1) * 4] = SKY_GATE
+    trap.edges[room_index(0, 1, 1) * 4 + 1] = OPEN
+    trap.edges[room_index(0, 2, 1) * 4 + 3] = OPEN
+    trap.edges[room_index(0, 2, 1) * 4] = SKY_GATE
+    let found = trap.solve()
+    assert found == Report { solvable: true, min_moves: 2, shortest_ways: 1, reachable_states: 4, dead_end_states: 1 }
+}
+
+test "playing the solution wins on the last move, and winning stops play" {
+    let g = Game.new(VAULT)
+    for i in 0..SOLUTION.len() {
+        assert !g.place.won
+        g.walk(SOLUTION[i])
+        assert g.place.moves == (i + 1).to_u32()
+    }
+    assert g.place.won && g.place.face == 0
+    let end = g.place
+    for dir in 0..4i32 { g.walk(dir) }
+    assert g.place == end
+    g.undo()
+    assert !g.place.won && g.place.moves == 16
+    g.walk(3)
+    assert g.place == end
+    g.reset()
+    assert g.place == CARDS[VAULT].level.start() && g.count == 0
+}
+
+// ---- Card data ----
+
+test "outer walls are solid, open edges are symmetric and Sky-Gates are one-way" {
+    for i in 0..CARDS.len() {
+        for face in 0..2i32 {
+            for row in 0..SIZE {
+                for col in 0..SIZE {
+                    for dir in 0..4i32 {
+                        let edge = CARDS[i].level.edge(face, col, row, dir)
+                        let c = col + step_col(dir)
+                        let r = row + step_row(dir)
+                        if !on_card(c, r) {
+                            // Only the flap's outer edge, on the back, may be notched, and only the rest of the
+                            // border may have windows.
+                            let crease = CARDS[i].level.crease
+                            let rim = face == 1
+                                && ((crease == LEFT_FLAP && dir == 1) || (crease == RIGHT_FLAP && dir == 3))
+                            let tip = rim || (face == 0
+                                && ((crease == LEFT_FLAP && dir == 3) || (crease == RIGHT_FLAP && dir == 1)))
+                            if edge == WINDOW { assert CARDS[i].level.lantern && !tip }
+                            assert edge == WALL || edge == WINDOW || rim
+                            continue
+                        }
+                        let other = CARDS[i].level.edge(face, c, r, (dir + 2) % 4)
+                        assert (edge == OPEN) == (other == OPEN)
+                        assert (edge == GILDED_DOOR) == (other == GILDED_DOOR)
+                        assert (edge == AMBER) == (other == AMBER)
+                        assert (edge == MOON) == (other == MOON)
+                        assert (edge == UMBRA_DOOR) == (other == UMBRA_DOOR)
+                        assert edge != WINDOW && edge != BRIDGE
+                        if edge == UMBRA_DOOR { assert CARDS[i].level.lantern && CARDS[i].level.seal_count() > 0 }
+                        if edge == AMBER || edge == MOON { assert CARDS[i].level.glass }
+                        if edge == SKY_GATE { assert other == WALL }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "pinholes go right through every card" {
+    let pairs: [u64; 42] = [0, 2, 2, 2, 2, 3, 0, 0, 2, 2, 2, 2, 0, 0, 2, 0, 2, 2, 0, 2, 2, 0, 0, 2, 0, 0, 0, 1, 2, 2, 0, 0, 0, 1, 2, 1, 0, 0, 1, 0, 0, 1]
+    for i in 0..CARDS.len() {
+        let holes: u64 = 0
+        for face in 0..2i32 {
+            for row in 0..SIZE {
+                for col in 0..SIZE {
+                    if CARDS[i].level.tile(face, col, row) != PINHOLE { continue }
+                    holes += 1
+                    assert CARDS[i].level.tile(1 - face, SIZE - 1 - col, row) == PINHOLE
+                }
+            }
+        }
+        assert holes == pairs[i] * 2
+    }
+}
+
+test "every card has one start and one exit, both on the front" {
+    for i in 0..CARDS.len() {
+        assert count_tiles(CARDS[i].level, 0, START) == 1
+        assert count_tiles(CARDS[i].level, 0, EXIT) == 1
+        assert count_tiles(CARDS[i].level, 1, START) == 0
+        assert count_tiles(CARDS[i].level, 1, EXIT) == 0
+    }
+}
+
+test "the drawing is read correctly" {
+    assert CARDS[VAULT].level.tile(0, 3, 2) == START
+    assert CARDS[VAULT].level.tile(0, 3, 1) == EXIT
+    assert CARDS[VAULT].level.tile(0, 2, 3) == SPIN_CCW
+    assert CARDS[VAULT].level.tile(1, 0, 4) == SPIN_CW
+    assert CARDS[VAULT].level.edge(0, 3, 2, 0) == WALL
+    assert CARDS[VAULT].level.edge(0, 3, 2, 1) == OPEN
+    assert CARDS[VAULT].level.edge(0, 3, 2, 2) == SKY_GATE
+    assert CARDS[VAULT].level.edge(0, 3, 3, 0) == WALL
+    assert CARDS[VAULT].level.edge(0, 3, 2, 3) == OPEN
+    assert CARDS[VAULT].level.edge(1, 1, 3, 1) == SKY_GATE
+}
+
+// ---- Rules ----
+
+test "screen directions follow the card as it turns" {
+    for rot in 0..4i32 {
+        for screen in 0..4i32 {
+            let dir = local_dir(screen, rot)
+            assert (dir + rot) % 4 == screen
+            assert points_up(dir, rot) == (screen == 0)
+        }
+    }
+}
+
+test "a gate opens only while it points up" {
+    for rot in 0..4i32 {
+        let at = Place { col: 3, row: 2, rot }
+        assert (CARDS[VAULT].level.step(at, 2) is .Some(_)) == (rot == 2)
+    }
+}
+
+test "a pinhole flips once and does not trigger again" {
+    let at = Place { col: 3, row: 3, rot: 1 }
+    let .Some(to) = CARDS[VAULT].level.step(at, 2) else { assert false; return }
+    assert to == Place { face: 1, col: 1, row: 4, rot: 3, moves: 1 }
+}
+
+test "a blocked move changes nothing but taps the wall" {
+    let g = Game.new(VAULT)
+    g.walk(2)
+    assert g.place == CARDS[VAULT].level.start() && g.count == 0
+    run(mut g, 30)
+    let s = g.motion.shown()
+    assert s.bump_y > 0.1 && s.bump_x == 0.0
+    assert s.col == 3.0 && s.row == 2.0
+    run(mut g, 120)
+    assert g.motion.shown().bump_y == 0.0
+}
+
+test "undo walks the whole solution back exactly" {
+    let g = Game.new(VAULT)
+    let places: Vec<Place> = []
+    for dir in SOLUTION {
+        places.push(g.place)
+        g.walk(dir)
+    }
+    while places.len() > 0 {
+        let before = places.pop()?
+        g.undo()
+        assert g.place == before
+        assert g.motion.goal == before.pose()
+    }
+    assert g.count == 0
+    g.undo()
+    assert g.place == CARDS[VAULT].level.start()
+}
+
+test "reset returns to the exact start from every point of the solution" {
+    let start = CARDS[VAULT].level.start()
+    for steps in 0..SOLUTION.len() + 1 {
+        let g = Game.new(VAULT)
+        for i in 0..steps { g.walk(SOLUTION[i]) }
+        assert g.count == steps
+        g.reset()
+        assert g.place == start && g.count == 0
+        g.undo()
+        assert g.place == start
+        run(mut g, 5000)
+        assert g.motion.count == 0 && g.motion.from == start.pose()
+    }
+}
+
+test "a full history forgets only the oldest places" {
+    let g = Game.new(VAULT)
+    for i in 0..300u64 { g.walk(if i % 2 == 0 { 3 } else { 1 }) }
+    assert g.place.moves == 300 && g.count == HISTORY
+    for i in 0..HISTORY {
+        g.undo()
+        assert g.place.moves == (299 - i).to_u32()
+    }
+    g.undo()
+    assert g.place.moves == 44
+}
+
+// ---- Card symmetry ----
+
+test "four spins, opposite spins and two flips all return to the start" {
+    for o in all_orientations() {
+        assert o.spin_cw().spin_cw().spin_cw().spin_cw() == o
+        assert o.spin_cw().spin_ccw() == o
+        assert o.flip().flip() == o
+    }
+}
+
+test "flip, clockwise, flip is one counterclockwise spin" {
+    for o in all_orientations() { assert o.flip().spin_cw().flip() == o.spin_ccw() }
+}
+
+// ---- Motion ----
+
+/// Where the pawn appears on screen, in rooms from the card's centre (y points down).
+fn pawn_on_screen(s: Shown) -> (f32, f32) {
+    let x = s.col + s.bump_x - 2.0
+    let y = s.row + s.bump_y - 2.0
+    let sin = std.f32.sin(s.angle)
+    let cos = std.f32.cos(s.angle)
+    ((x * cos - y * sin) * s.scale_x, x * sin + y * cos)
+}
+
+test "a step glides, then its tile turns the card" {
+    let g = Game.new(VAULT)
+    g.walk(3)
+    run(mut g, 111)
+    g.walk(2)
+    assert g.place.rot == 3
+    run(mut g, 109)
+    assert g.motion.shown().angle == 0.0 && g.motion.shown().gate_rot == 0
+    assert near(g.motion.shown().row, 3.0)
+    run(mut g, 100)
+    assert g.motion.shown().angle < -1.0 && g.motion.shown().gate_rot == 3
+    run(mut g, 110)
+    assert near(g.motion.shown().angle, quarter_angle(3))
+    assert g.motion.shown().lift == 0.0 && g.motion.count == 0
+}
+
+test "the pawn rides through the pinhole at the midpoint of the flip" {
+    let g = Game.new(VAULT)
+    for i in 0..7u64 { g.walk(SOLUTION[i]); run(mut g, 400) }
+    g.walk(0)
+    assert g.place.face == 1
+    run(mut g, 110)
+    for _ in 0..119u64 {
+        g.motion.tick(1.0)
+        let s = g.motion.shown()
+        assert s.face == 0 && s.col == 3.0 && s.row == 4.0
+    }
+    run(mut g, 2)
+    let s = g.motion.shown()
+    assert s.face == 1 && s.col == 1.0 && s.row == 4.0 && s.scale_x < 0.03
+}
+
+/// Presses anything at any moment and watches the pawn's place on screen. A wrong face, angle or
+/// room at any instant would show up as a teleport.
+test "the pawn never teleports, whatever is pressed" (seed: u64) {
+    // Even seeds also follow the vault's solution, so that they cross pinholes; odd seeds roam others.
+    let g = Game.new(if seed % 2 == 0 { VAULT } else { seed % 6 })
+    let random: u64 = seed * 7919 + 17
+    let flips: u64 = 0
+    for i in 0..600u64 {
+        let pick = next_random(mut random) % 20
+        let face = g.place.face
+        let before = pawn_on_screen(g.motion.shown())
+        if i % 40 < 17 && seed % 2 == 0 {
+            g.walk(SOLUTION[i % 40])
+        } else if pick < 14 {
+            g.walk((pick % 4).to_i32())
+        } else if pick < 19 {
+            g.undo()
+        } else {
+            g.reset()
+        }
+        if g.place.face != face { flips += 1 }
+        assert g.motion.goal == g.place.pose()
+        let pressed = pawn_on_screen(g.motion.shown())
+        assert near(before.0, pressed.0) && near(before.1, pressed.1)
+        if i % 40 == 39 { g.reset() }
+        for _ in 0..(next_random(mut random) % 250 + 60) {
+            let last = pawn_on_screen(g.motion.shown())
+            g.motion.tick(0.5)
+            let now = pawn_on_screen(g.motion.shown())
+            assert std.f32.abs(now.0 - last.0) < 0.35
+            assert std.f32.abs(now.1 - last.1) < 0.35
+        }
+    }
+    if seed % 2 == 0 { assert flips > 5 }
+    run(mut g, 3000)
+    let s = g.motion.shown()
+    assert s.face == g.place.face && s.gate_rot == g.place.rot
+    assert near(s.angle, quarter_angle(g.place.rot))
+    assert s.col == g.place.col.to_f32() && s.row == g.place.row.to_f32()
+    assert s.scale_x == 1.0 && s.lift == 0.0 && s.bump_x == 0.0 && s.bump_y == 0.0
+}
+
+test "hundreds of instant presses still settle on the truth" {
+    let g = Game.new(VAULT)
+    for _ in 0..20u64 {
+        for dir in SOLUTION { g.walk(dir) }
+        for _ in 0..17u64 { g.undo() }
+    }
+    for i in 0..9u64 { g.walk(SOLUTION[i]) }
+    assert g.motion.count <= QUEUE
+    run(mut g, 5000)
+    assert g.motion.count == 0 && g.motion.from == g.place.pose()
+}
+
+test "unusual frame times are safe" {
+    let g = Game.new(VAULT)
+    g.walk(3)
+    g.motion.tick(-100.0)
+    g.motion.tick(std.f32.NAN)
+    g.motion.tick(std.f32.INFINITY)
+    assert g.motion.elapsed == 0.0
+    g.motion.tick(10000.0)
+    assert near(g.motion.elapsed, MAX_TICK_MS)
+}
+
+// ---- Switching cards ----
+
+test "loading a card starts it fresh" {
+    let handle = init(0)
+    defer { let _ = std.hot.try_box_take<Session>(handle) }
+    for id in [4u32, 0, 20, 7, 16, 23, 11, 5, 13, 22, 10, 2, 17, 6, 19, 12, 1, 9, 21, 15, 3, 14, 18, 8] {
+        for action in [7i32, 4, 8, 3, 4, 2, 3, 8, 4, 1, 1, 7, 8] { assert input(handle, action) }
+        assert tick(handle, 16.0)
+        assert load_card(handle, id) == 1
+        assert take_events(handle) == 0
+        let s: [f32; 30] = [0.0; 30]
+        assert read_render_state(handle, mut s) == 30
+        let start = CARDS[id.to_u64()].level.start()
+        assert s[0] == 0.0 && s[1] == 0.0 && s[2] == 1.0 && s[3] == 0.0 && s[4] == 0.0 && s[5] == 0.0
+        assert s[6] == start.col.to_f32() && s[7] == start.row.to_f32()
+        assert s[8] == 0.0 && s[9] == 0.0 && s[10] == 0.0 && s[11] == 0.0 && s[12] == 0.0
+        assert s[14] == CARDS[id.to_u64()].level.bead_count.to_f32()
+        for b in 0..CARDS[id.to_u64()].level.bead_count.to_u64() {
+            let room = CARDS[id.to_u64()].level.beads[b]
+            assert s[15 + b * 3] == room_face(room).to_f32()
+            assert s[16 + b * 3] == room_col(room).to_f32() && s[17 + b * 3] == room_row(room).to_f32()
+        }
+        assert s[22] == 0.0 && s[23] == 0.0 && s[24] == 0.0 && s[25] == 0.0 && s[26] == -1.0 && s[27] == -1.0
+        assert s[28] == 0.0 && s[29] == 0.0
+        let layout: [u8; 250] = [0; 250]
+        assert read_card_layout(handle, mut layout) == 250
+        for i in 0..EDGES { assert layout[i] == CARDS[id.to_u64()].level.edges[i] }
+        for i in 0..ROOMS { assert layout[EDGES + i] == CARDS[id.to_u64()].level.tiles[i] }
+    }
+}
+
+test "an invalid card or handle changes nothing" {
+    let handle = init(0)
+    defer { let _ = std.hot.try_box_take<Session>(handle) }
+    assert load_card(handle, 2) == 1
+    assert input(handle, 1)
+    assert load_card(handle, 54) == 0
+    assert load_card(handle, std.u32.MAX) == 0
+    let s: [f32; 30] = [0.0; 30]
+    assert read_render_state(handle, mut s) == 30
+    assert s[10] == 1.0
+    assert take_events(handle) == STEP
+    assert load_card(0, 0) == 0
+    assert take_events(0) == 0
+}
+
+test "the host sees twenty-four cards in four suits, six spreads, six lantern cards, six tidal cards, six looking-glass cards, then six more spreads, with their solver pars and titles" {
+    assert card_count() == 54
+    let title: [u8; 32] = [0; 32]
+    for id in 0..24u32 {
+        assert card_suit(id) == if id < 6 { 1u32 } else if id < 12 { 2u32 } else if id < 18 { 3u32 } else { 4u32 }
+        assert (card_crease(id) != 0) == ((id >= 12 && id < 18) || id >= 22)
+        assert (card_has_glass(id) == 1) == (id >= 18)
+        assert card_par(id) == CARDS[id.to_u64()].level.solve().min_moves
+        assert read_card_title(id, mut title).to_u64() == CARDS[id.to_u64()].title.len()
+    }
+    for i in 0..SOVEREIGNS.to_u64() {
+        let id = 24 + i.to_u32()
+        assert card_suit(id) == 5 && card_crease(id) == 0 && card_has_glass(id) == 0
+        assert card_par(id) == SPREADS[i].par
+        assert read_card_title(id, mut title).to_u64() == SPREADS[i].title.len()
+    }
+    for i in 24..30u64 {
+        let id = i.to_u32() + 6
+        assert card_suit(id) == 6 && card_has_lantern(id) == 1 && single_of(id) == .Some(i)
+        assert card_par(id) == CARDS[i].level.solve().min_moves
+        assert (card_has_glass(id) == 1) == (id >= 34) && (card_crease(id) != 0) == (id == 35)
+        assert read_card_title(id, mut title).to_u64() == CARDS[i].title.len()
+    }
+    for i in 30..36u64 {
+        let id = i.to_u32() + 6
+        assert card_suit(id) == 7 && single_of(id) == .Some(i)
+        assert card_par(id) == CARDS[i].level.solve().min_moves
+        assert (card_has_lantern(id) == 1) == (id >= 40)
+        assert (card_has_glass(id) == 1) == (id == 39 || id == 41) && (card_crease(id) != 0) == (id == 41)
+        assert read_card_title(id, mut title).to_u64() == CARDS[i].title.len()
+    }
+    for i in 36..42u64 {
+        let id = i.to_u32() + 6
+        assert card_suit(id) == 8 && single_of(id) == .Some(i) && card_crease(id) == 0
+        assert card_par(id) == CARDS[i].level.solve().min_moves
+        assert (card_has_lantern(id) == 1) == (id == 45 || id == 47) && (card_has_glass(id) == 1) == (id == 47)
+        assert read_card_title(id, mut title).to_u64() == CARDS[i].title.len()
+    }
+    for i in 6..12u64 {
+        let id = i.to_u32() + 42
+        assert card_suit(id) == 9 && card_crease(id) == 0 && card_has_glass(id) == 0 && single_of(id) == .None
+        assert (card_has_lantern(id) == 1) == SPREADS[i].lantern
+        assert card_par(id) == SPREADS[i].par
+        assert read_card_title(id, mut title).to_u64() == SPREADS[i].title.len()
+    }
+    for id in 0..30u32 { assert card_has_lantern(id) == 0 }
+    assert card_par(54) == 0 && card_suit(54) == 0 && read_card_title(54, mut title) == 0 && card_has_lantern(54) == 0
+    assert card_has_glass(54) == 0 && card_crease(54) == 0 && card_crease(12) == 1 && card_crease(13) == 2
+    assert read_card_title(0, mut title) == 10
+    assert title[0] == 'F' && title[9] == 'n'
+    let short: [u8; 4] = [0; 4]
+    assert read_card_title(0, mut short) == 0
+}
+
+// ---- Events ----
+
+test "each input emits exactly its own events, once" {
+    let g = Game.new(VAULT)
+    assert g.take_events() == 0
+    g.walk(2)
+    assert g.take_events() == BUMP
+    assert g.take_events() == 0
+    let expected: [u32; 17] = [
+        STEP, STEP | SPIN | GATE_UNLOCK, STEP, STEP | SPIN | GATE_UNLOCK, STEP, STEP, STEP, STEP | FLIP,
+        STEP | SPIN | GATE_UNLOCK, STEP, STEP | SPIN | GATE_UNLOCK, STEP, STEP, STEP, STEP, STEP | FLIP, STEP | WIN,
+    ]
+    for i in 0..SOLUTION.len() {
+        g.walk(SOLUTION[i])
+        assert g.take_events() == expected[i]
+    }
+    g.walk(0)
+    assert g.take_events() == 0
+    g.undo()
+    assert g.take_events() == UNDO
+    g.reset()
+    assert g.take_events() == 0
+    g.undo()
+    assert g.take_events() == 0
+}
+
+test "a flip unlocks a gate that points up on the face it reveals" {
+    let level = CARDS[0].level.clone()
+    let under = Place { face: 1, col: 1, row: 1, rot: 3 }
+    assert !level.has_open_gate(under)
+    // Card I's west gate shows only on the front, and only opens a quarter turn clockwise.
+    assert level.has_open_gate(Place { rot: 1 })
+    assert !level.has_open_gate(Place { rot: 3 })
+
+    // Shadow Compass: spin on the back, and the front's gate is open when the card turns over again.
+    let g = Game.new(2)
+    for dir in [0i32, 3, 3, 3, 2] { g.walk(dir) }
+    assert g.place.face == 1 && g.place.rot == 1
+    let _ = g.take_events()
+    for dir in [1i32, 2] { g.walk(dir) }
+    assert g.take_events() == STEP
+    g.walk(2)
+    assert g.place.face == 0 && g.place.rot == 3
+    assert g.take_events() == STEP | FLIP | GATE_UNLOCK
+}
+
+test "events gather until they are taken" {
+    let g = Game.new(VAULT)
+    g.walk(2)
+    g.walk(3)
+    g.undo()
+    assert g.take_events() == STEP | BUMP | UNDO
+    assert g.take_events() == 0
+}
+
+// ---- Beads ----
+
+/// One shortest solution of each Gilded card, as screen moves.
+const GILDED_KEYS: [str; 6] = [
+    "dwdsdsa",
+    "sdsssawwa",
+    "dsdaasawwdas",
+    "wwswsawaswssddw",
+    "ssaawaadwdawddadaw",
+    "sdddassdaawwwadawssasdww",
+]
+
+const OPEN_FACE: [str; 11] = [
+    "+-+-+-+-+-+",
+    "|. . . . .|",
+    "+ + + + + +",
+    "|. . . . .|",
+    "+ + + + + +",
+    "|. . . . .|",
+    "+ + + + + +",
+    "|. . . . .|",
+    "+ + + + + +",
+    "|. . . . .|",
+    "+-+-+-+-+-+",
+]
+
+fn key_dir(key: u8) -> i32 {
+    match key {
+        'w' => 0
+        'd' => 1
+        's' => 2
+        _ => 3
+    }
+}
+
+/// A bead propped up by the pawn, which can step down, sideways or through a pinhole.
+fn propped() -> Level {
+    let level = Level.parse([
+        "+-+-+-+-+-+",
+        "|B|. . . X|",
+        "+ + + + + +",
+        "|S O . . .|",
+        "+ + + + + +",
+        "|. . . . .|",
+        "+ + + + + +",
+        "|. . . . .|",
+        "+ + + + + +",
+        "|. . . . .|",
+        "+-+-+-+-+-+",
+    ], OPEN_FACE)
+    level.tiles[room_index(1, 3, 1)] = PINHOLE
+    level
+}
+
+test "every card's beads start at rest, off their plates and off other features" {
+    for i in 0..CARDS.len() {
+        let start = CARDS[i].level.start()
+        assert CARDS[i].level.settle(start) == start
+        assert !CARDS[i].level.doors_open(start.beads, false)
+        let found: u8 = 0
+        for bead in start.beads {
+            if bead == NO_BEAD { continue }
+            found += 1
+            assert CARDS[i].level.tiles[bead.to_u64()] == EMPTY
+        }
+        assert found == CARDS[i].level.bead_count
+        assert found == if i < 6 || (i >= 12 && i < 15) || (i >= 18 && i < 21) || i == 22 || (i >= 24 && i < 27) || i == 28 || i == 30 || i == 33 || i == 34 || (i >= 36 && i < 40) { 0u8 } else if i == 10 || i == 11 { 2u8 } else { 1u8 }
+    }
+}
+
+test "Suit II puts its plates and doors where they teach" {
+    // Weight Behind the Paper: the plate is on the back and the only door on the front.
+    assert count_tiles(CARDS[8].level, 1, PLATE) == 1 && count_tiles(CARDS[8].level, 0, PLATE) == 0
+    for i in 100..EDGES { assert CARDS[8].level.edges[i] != GILDED_DOOR }
+    // Twin Weights: two plates, one directly above the other, so one bead must rest on the other.
+    assert CARDS[10].level.plate_count() == 2
+    assert CARDS[10].level.tile(1, 0, 3) == PLATE && CARDS[10].level.tile(1, 0, 4) == PLATE
+    // The Gilded Crown: a plate and a door on each face, and both spin directions needed.
+    for face in 0..2i32 {
+        assert count_tiles(CARDS[11].level, face, PLATE) == 1
+        assert !CARDS[11].level.without_spins(face).solve().solvable
+    }
+    assert !without_tile(CARDS[11].level, SPIN_CW).solve().solvable
+    assert !without_tile(CARDS[11].level, SPIN_CCW).solve().solvable
+}
+
+test "the pawn holds a bead up until it steps down or aside" {
+    let level = propped()
+    let start = level.start()
+    assert level.settle(start) == start
+    // Stepping down lets the bead follow, onto the pawn's head.
+    let .Some(down) = level.step(start, 2) else { assert false; return }
+    assert down.beads[0] == room_index(0, 0, 1).to_u8()
+    // Stepping aside from there lets it drop to the floor.
+    let .Some(aside) = level.step(down, 1) else { assert false; return }
+    assert aside.beads[0] == room_index(0, 0, 4).to_u8()
+}
+
+test "leaving through a pinhole drops the bead behind the pawn" {
+    let level = propped()
+    let .Some(to) = level.step(level.start(), 1) else { assert false; return }
+    assert to.face == 1 && to.col == 3 && to.row == 1
+    assert to.beads[0] == room_index(0, 0, 4).to_u8()
+}
+
+test "the pawn cannot enter a bead's room, even through a pinhole" {
+    let level = propped()
+    assert level.step(level.start(), 0) is .None
+    level.beads[0] = room_index(1, 3, 1).to_u8()
+    assert level.step(level.start(), 1) is .None
+}
+
+test "a spin rolls the beads on both faces, down the screen" {
+    let level = Level.parse([
+        "+-+-+-+-+-+",
+        "|S R . . X|",
+        "+ + + + + +",
+        "|. . . . .|",
+        "+ + + + + +",
+        "|. . . . .|",
+        "+ + + + + +",
+        "|. . . . .|",
+        "+ + + + + +",
+        "|B . . . .|",
+        "+-+-+-+-+-+",
+    ], OPEN_FACE)
+    level.beads[1] = room_index(1, 2, 4).to_u8()
+    let .Some(to) = level.step(level.start(), 1) else { assert false; return }
+    // A clockwise turn makes east the way down on the front, and west on the back.
+    assert to.rot == 1
+    assert to.beads == [room_index(0, 4, 4).to_u8(), room_index(1, 0, 4).to_u8()]
+}
+
+test "gravity points down the screen on both faces, in every orientation" {
+    for face in 0..2i32 {
+        for rot in 0..4i32 {
+            let at = Place { face, rot }
+            assert (falling_dir(at, face) + rot) % 4 == 2
+            // Turning the card over must not change which way the far face's beads fall.
+            let turned = Orientation { face, rot }.flip()
+            let over = Place { face: turned.face, rot: turned.rot }
+            assert falling_dir(at, 1 - face) == falling_dir(over, 1 - face)
+        }
+    }
+}
+
+test "beads in one shaft roll together and stack, whichever is listed first" {
+    let level = Level.parse(OPEN_FACE, OPEN_FACE)
+    for swap in 0..2u64 {
+        let at = Place { rot: 1 }
+        at.beads[swap] = room_index(0, 0, 4).to_u8()
+        at.beads[1 - swap] = room_index(0, 1, 4).to_u8()
+        let now = level.settle(at)
+        assert now.beads[swap] == room_index(0, 3, 4).to_u8()
+        assert now.beads[1 - swap] == room_index(0, 4, 4).to_u8()
+    }
+}
+
+test "walls, Sky-Gates and locked doors hold beads; tiles do not" {
+    let level = Level.parse([
+        "+-+-+-+-+-+",
+        "|. . . . .|",
+        "+-+v+^+=+ +",
+        "|. . . . R|",
+        "+ + + + + +",
+        "|. . . . O|",
+        "+ + + + + +",
+        "|. . . . L|",
+        "+ + + + + +",
+        "|P . . . .|",
+        "+-+-+-+-+-+",
+    ], OPEN_FACE)
+    for col in 0..5i32 {
+        let now = level.settle(Place { face: 1, beads: [room_index(0, col, 0).to_u8(), NO_BEAD] })
+        assert now.beads[0] == room_index(0, col, if col == 4 { 4 } else { 0 }).to_u8()
+    }
+    // Upside down, the gate in column 1 points up the screen, but a bead still cannot use it.
+    let up = level.settle(Place { face: 1, rot: 2, beads: [room_index(0, 1, 4).to_u8(), NO_BEAD] })
+    assert up.beads[0] == room_index(0, 1, 1).to_u8()
+}
+
+test "a bead landing on the last plate opens doors for pawn and beads at once" {
+    let level = Level.parse([
+        "+-+-+-+-+-+",
+        "|B . B . .|",
+        "+ + +=+ + +",
+        "|. . . . .|",
+        "+ + + + + +",
+        "|. . . . .|",
+        "+ + + + + +",
+        "|. . . . .|",
+        "+ + + + + +",
+        "|P . . . .|",
+        "+-+-+-+-+-+",
+    ], OPEN_FACE)
+    let at = Place { col: 2, row: 1, beads: [NO_BEAD; 2] }
+    assert !level.can_leave(at, 0)
+    // The longest possible fall: four rooms to the plate, then four more through the door.
+    let now = level.settle(Place { face: 1, beads: level.beads })
+    assert now.beads == [room_index(0, 0, 4).to_u8(), room_index(0, 2, 4).to_u8()]
+    at.beads = now.beads
+    assert level.can_leave(at, 0)
+}
+
+test "doors need every plate, and a card without plates has no open doors" {
+    let level = Level.parse(OPEN_FACE, OPEN_FACE)
+    assert !level.doors_open([3, 4], false)
+    level.tiles[3] = PLATE
+    level.tiles[30] = PLATE
+    assert !level.doors_open([3, NO_BEAD], false) && !level.doors_open([NO_BEAD, 30], false)
+    assert level.doors_open([30, 3], false)
+    assert level.plates_weighted([3, 4], false) == 1
+}
+
+test "swapped beads are one state to the solver, and different places are not" {
+    let at = Place { col: 1, beads: [7, 31] }
+    assert at.state_key() == (Place { col: 1, beads: [31, 7] }).state_key()
+    assert at.state_key() != (Place { col: 1, beads: [7, 32] }).state_key()
+    assert at.state_key() != (Place { col: 1, rot: 1, beads: [7, 31] }).state_key()
+    assert at.state_key() != (Place { face: 1, col: 1, beads: [7, 31] }).state_key()
+}
+
+test "every Gilded card is won at par, and undo restores every bead exactly" {
+    for i in 0..6u64 {
+        let g = Game.new(6 + i)
+        let places: Vec<Place> = []
+        for k in 0..GILDED_KEYS[i].len() {
+            assert !g.place.won
+            places.push(g.place)
+            g.walk(key_dir(GILDED_KEYS[i].byte(k)))
+        }
+        assert g.place.won && g.place.moves == CARDS[6 + i].par
+        while places.len() > 0 {
+            let before = places.pop()?
+            g.undo()
+            assert g.place == before && g.motion.goal == before.pose()
+        }
+        for k in 0..GILDED_KEYS[i].len() { g.walk(key_dir(GILDED_KEYS[i].byte(k))) }
+        g.reset()
+        assert g.place == CARDS[6 + i].level.start()
+        run(mut g, 9000)
+        assert g.motion.count == 0 && g.motion.from == g.place.pose()
+    }
+}
+
+test "Heavy Gold's spin rolls the bead and unlatches the door" {
+    let g = Game.new(6)
+    let expected: [u32; 7] = [
+        STEP, STEP, STEP, STEP, STEP | SPIN | BEAD_ROLL | GILDED_LATCH, STEP, STEP | WIN,
+    ]
+    for k in 0..7u64 {
+        g.walk(key_dir(GILDED_KEYS[0].byte(k)))
+        assert g.take_events() == expected[k]
+    }
+    g.undo()
+    assert g.take_events() == UNDO
+}
+
+test "Human Stopper: the pawn catches the bead on the plate, and leaving drops it" {
+    let g = Game.new(7)
+    let beads: [u8; 9] = [10, 10, 10, 11, 12, 13, 13, 13, 13]
+    let expected: [u32; 9] = [
+        STEP, STEP, STEP | SPIN, STEP | BEAD_ROLL, STEP | BEAD_ROLL | GILDED_LATCH,
+        STEP | BEAD_ROLL | GILDED_LATCH, STEP, STEP, STEP | WIN,
+    ]
+    for k in 0..9u64 {
+        g.walk(key_dir(GILDED_KEYS[1].byte(k)))
+        assert g.take_events() == expected[k]
+        assert g.place.beads[0] == beads[k]
+        // Pushing up into the bead overhead is only a bump.
+        if k == 4 {
+            let here = g.place
+            g.walk(0)
+            assert g.take_events() == BUMP && g.place == here
+        }
+    }
+}
+
+test "the door opens on screen when the bead lands, not before" {
+    let handle = init(0)
+    defer { let _ = std.hot.try_box_take<Session>(handle) }
+    assert load_card(handle, 6) == 1
+    for k in 0..5u64 { assert input(handle, key_dir(GILDED_KEYS[0].byte(k)) + 1) }
+    let s: [f32; 30] = [0.0; 30]
+    let rolling: u64 = 0
+    let opened = false
+    let last: f32 = 0.0
+    for _ in 0..3000u64 {
+        assert tick(handle, 1.0)
+        assert read_render_state(handle, mut s) == 30
+        assert s[21] == 1.0 && s[17] == 4.0
+        assert s[16] >= last
+        last = s[16]
+        if s[16] > 0.0 && s[16] < 4.0 { rolling += 1 }
+        assert (s[23] == 1.0) == (s[16] == 4.0) && s[22] == s[23]
+        if s[23] == 1.0 { opened = true }
+    }
+    // 130 ms plus 12 for each of four rooms.
+    assert opened && rolling >= 170 && rolling <= 180
+}
+
+test "beads never jump, whatever is pressed" (seed: u64) {
+    let card = 6 + seed % 6
+    let g = Game.new(card)
+    let random: u64 = seed * 7919 + 29
+    let rolls: u64 = 0
+    for i in 0..400u64 {
+        let pick = next_random(mut random) % 20
+        let before = g.motion.shown()
+        let step = i % 40
+        if step < GILDED_KEYS[card - 6].len() {
+            g.walk(key_dir(GILDED_KEYS[card - 6].byte(step)))
+        } else if pick < 14 {
+            g.walk((pick % 4).to_i32())
+        } else if pick < 19 {
+            g.undo()
+        } else {
+            g.reset()
+        }
+        if g.take_events() & BEAD_ROLL != 0 { rolls += 1 }
+        assert g.motion.goal == g.place.pose()
+        if step == 39 { g.reset() }
+        let pressed = g.motion.shown()
+        for b in 0..2u64 {
+            assert near(before.beads[b].col, pressed.beads[b].col) && near(before.beads[b].row, pressed.beads[b].row)
+        }
+        for _ in 0..(next_random(mut random) % 250 + 60) {
+            let last = g.motion.shown()
+            g.motion.tick(0.5)
+            let now = g.motion.shown()
+            for b in 0..2u64 {
+                assert now.beads[b].face == last.beads[b].face
+                assert std.f32.abs(now.beads[b].col - last.beads[b].col) < 0.5
+                assert std.f32.abs(now.beads[b].row - last.beads[b].row) < 0.5
+            }
+        }
+    }
+    assert rolls > 5
+}
+
+test "Human Stopper: in every reachable state, the door is open only while the pawn holds the bead up" {
+    let level = CARDS[7].level.clone()
+    let queue: Vec<Place> = [level.start()]
+    let seen = Map.new<u64, bool>()
+    seen.insert(queue[0].state_key(), true)
+    let here: u64 = 0
+    let open: u64 = 0
+    while here < queue.len() {
+        let at = queue[here]
+        here += 1
+        if level.doors_open(at.beads, false) {
+            open += 1
+            let bead = at.beads[0]
+            let dir = falling_dir(at, room_face(bead))
+            assert at.face == room_face(bead)
+            assert at.col == room_col(bead) + step_col(dir) && at.row == room_row(bead) + step_row(dir)
+        }
+        if at.won { continue }
+        for dir in 0..4i32 {
+            let .Some(to) = level.step(at, dir) else { continue }
+            if seen.contains(to.state_key()) { continue }
+            seen.insert(to.state_key(), true)
+            queue.push(to)
+        }
+    }
+    assert queue.len() == 66 && open > 0
+}
+
+// ---- Folding ----
+
+/// One shortest solution of each Creased card. `f` folds or unfolds, and `g` lays or lifts the glass.
+const CREASED_KEYS: [str; 6] = [
+    "dwddfasds",
+    "afdssdsfwawd",
+    "fasssddfdaas",
+    "aaasafdddswwdd",
+    "fddadsaafwawwddwa",
+    "sdfaawaadsddaaswswaadfdwdw",
+]
+
+fn press(mut g: Game, key: u8) {
+    if key == 'f' { g.toggle_fold() } else if key == 'g' { g.toggle_glass() } else { g.walk(key_dir(key)) }
+}
+
+/// Both faces open all over, with every notch cut.
+fn creased(crease: u8) -> Level {
+    let level = Level.parse(OPEN_FACE, OPEN_FACE)
+    level.crease = crease
+    for row in 0..SIZE {
+        if crease == LEFT_FLAP { level.edges[room_index(1, 4, row) * 4 + 1] = OPEN }
+        if crease == RIGHT_FLAP { level.edges[room_index(1, 0, row) * 4 + 3] = OPEN }
+    }
+    level
+}
+
+/// Every place the player can get to, by every kind of move the card has.
+fn reachable(level: Level) -> Vec<Place> {
+    let queue: Vec<Place> = [level.start()]
+    let seen = Map.new<u64, bool>()
+    seen.insert(queue[0].state_key(), true)
+    let here: u64 = 0
+    while here < queue.len() {
+        let at = queue[here]
+        here += 1
+        for choice in 0..level.choices() {
+            let .Some(to) = level.try_move(at, choice) else { continue }
+            if seen.contains(to.state_key()) { continue }
+            seen.insert(to.state_key(), true)
+            queue.push(to)
+        }
+    }
+    queue
+}
+
+test "unfolded or uncreased, every room shows its own paper" {
+    for crease in [NO_CREASE, LEFT_FLAP, RIGHT_FLAP] {
+        for face in 0..2i32 {
+            for row in 0..SIZE {
+                for col in 0..SIZE {
+                    assert visible_cell(face, col, row, crease, false) == .Some((face, col, row))
+                    assert visible_cell(face, col, row, NO_CREASE, true) == .Some((face, col, row))
+                }
+            }
+        }
+        assert visible_cell(0, -1, 0, crease, false) is .None
+        assert visible_cell(1, 5, 0, crease, true) is .None
+        assert visible_cell(0, 2, 5, crease, true) is .None
+    }
+}
+
+test "a folded left flap shows its back over columns 2 and 3" {
+    for row in 0..SIZE {
+        assert visible_cell(0, 0, row, LEFT_FLAP, true) is .None
+        assert visible_cell(0, 1, row, LEFT_FLAP, true) is .None
+        assert visible_cell(0, 2, row, LEFT_FLAP, true) == .Some((1, 3, row))
+        assert visible_cell(0, 3, row, LEFT_FLAP, true) == .Some((1, 4, row))
+        assert visible_cell(0, 4, row, LEFT_FLAP, true) == .Some((0, 4, row))
+        for col in 0..3i32 { assert visible_cell(1, col, row, LEFT_FLAP, true) == .Some((1, col, row)) }
+        assert visible_cell(1, 3, row, LEFT_FLAP, true) is .None
+        assert visible_cell(1, 4, row, LEFT_FLAP, true) is .None
+    }
+}
+
+test "a folded right flap shows its back over columns 1 and 2" {
+    for row in 0..SIZE {
+        assert visible_cell(0, 0, row, RIGHT_FLAP, true) == .Some((0, 0, row))
+        assert visible_cell(0, 1, row, RIGHT_FLAP, true) == .Some((1, 0, row))
+        assert visible_cell(0, 2, row, RIGHT_FLAP, true) == .Some((1, 1, row))
+        assert visible_cell(0, 3, row, RIGHT_FLAP, true) is .None
+        assert visible_cell(0, 4, row, RIGHT_FLAP, true) is .None
+        assert visible_cell(1, 0, row, RIGHT_FLAP, true) is .None
+        assert visible_cell(1, 1, row, RIGHT_FLAP, true) is .None
+        for col in 2..5i32 { assert visible_cell(1, col, row, RIGHT_FLAP, true) == .Some((1, col, row)) }
+    }
+}
+
+test "folding needs the flap and its landing zone clear of the pawn and every bead" {
+    for crease in [LEFT_FLAP, RIGHT_FLAP] {
+        let level = creased(crease)
+        for face in 0..2i32 {
+            for col in 0..SIZE {
+                // Front column 4 and back columns 0 to 2 for a left flap; the mirror image for a right one.
+                let clear = if crease == LEFT_FLAP {
+                    if face == 0 { col == 4 } else { col <= 2 }
+                } else {
+                    if face == 0 { col == 0 } else { col >= 2 }
+                }
+                assert (level.toggle_fold(Place { face, col, row: 1 }) is .Some(_)) == clear
+                // The same place, held by a bead while the pawn stands clear.
+                let at = Place { col: if crease == LEFT_FLAP { 4 } else { 0 }, row: 1 }
+                for i in 0..2u64 {
+                    let held = at
+                    held.beads[i] = room_index(face, col, 4).to_u8()
+                    assert (level.toggle_fold(held) is .Some(_)) == clear
+                }
+            }
+        }
+    }
+    assert Level.parse(OPEN_FACE, OPEN_FACE).toggle_fold(Place { col: 4 }) is .None
+    assert creased(LEFT_FLAP).toggle_fold(Place { col: 4, won: true }) is .None
+}
+
+test "a pawn or bead on the folded flap pins it down" {
+    for crease in [LEFT_FLAP, RIGHT_FLAP] {
+        let level = creased(crease)
+        let still = if crease == LEFT_FLAP { 4i32 } else { 0i32 }
+        for col in 1..4i32 {
+            if visible_cell(0, col, 0, crease, true) is .None { continue }
+            assert level.toggle_fold(Place { col, folded: true }) is .None
+            let at = Place { col: still, folded: true, beads: [NO_BEAD, room_index(0, col, 4).to_u8()] }
+            assert level.toggle_fold(at) is .None
+        }
+        let .Some(to) = level.toggle_fold(Place { col: still, folded: true, moves: 3 }) else { assert false; return }
+        assert to == Place { col: still, moves: 4 }
+        // The far side is never pinned, even with pieces on it.
+        let under = Place { face: 1, col: 4 - still, folded: true, beads: [room_index(1, 2, 4).to_u8(), NO_BEAD] }
+        assert level.toggle_fold(under) is .Some(_)
+    }
+}
+
+test "notches lead nowhere until the flap is folded, and then both edges must let the pawn by" {
+    let level = creased(LEFT_FLAP)
+    assert level.step(Place { face: 1, col: 4, row: 2 }, 1) is .None
+    let from = Place { col: 3, row: 2, folded: true }
+    let back = Place { col: 4, row: 2, folded: true }
+    let .Some(over) = level.step(from, 1) else { assert false; return }
+    assert over.col == 4 && over.face == 0
+    assert level.step(back, 3) is .Some(_)
+    // The hinge side has only the table beyond it.
+    assert level.step(Place { col: 2, row: 2, folded: true }, 3) is .None
+
+    let out = room_index(1, 4, 2) * 4 + 1
+    let into = room_index(0, 4, 2) * 4 + 3
+    let cases: [(u8, u8, bool, bool); 6] = [
+        (WALL, OPEN, false, false), (OPEN, WALL, false, false),
+        // A Sky-Gate lets the pawn out only while it points up, and never in.
+        (SKY_GATE, OPEN, false, false), (OPEN, SKY_GATE, false, false),
+        (GILDED_DOOR, OPEN, false, false), (OPEN, GILDED_DOOR, false, false),
+    ]
+    for case in cases {
+        let cut = level.clone()
+        cut.edges[out] = case.0
+        cut.edges[into] = case.1
+        assert (cut.step(from, 1) is .Some(_)) == case.2
+        assert (cut.step(back, 3) is .Some(_)) == case.3
+    }
+    // Turned so that the flap's gate points up, it opens outwards only.
+    let gated = level.clone()
+    gated.edges[out] = SKY_GATE
+    assert gated.step(Place { rot: 3, ..from }, 1) is .Some(_)
+    assert gated.step(Place { rot: 3, ..back }, 3) is .None
+    gated.edges[out] = OPEN
+    gated.edges[into] = SKY_GATE
+    assert gated.step(Place { rot: 1, ..back }, 3) is .Some(_)
+    assert gated.step(Place { rot: 1, ..from }, 1) is .None
+    // Gilded Doors on the seam open both ways once the plate is pressed.
+    let door = level.clone()
+    door.edges[out] = GILDED_DOOR
+    door.edges[into] = GILDED_DOOR
+    door.tiles[room_index(0, 4, 4)] = PLATE
+    let bead = [room_index(0, 4, 4).to_u8(), NO_BEAD]
+    assert door.step(Place { beads: bead, ..from }, 1) is .Some(_)
+    assert door.step(Place { beads: bead, ..back }, 3) is .Some(_)
+}
+
+test "a bead rolls across the folded seam onto a plate on the back of the flap" {
+    let level = creased(LEFT_FLAP)
+    level.tiles[room_index(1, 3, 4)] = PLATE
+    level.tiles[room_index(0, 4, 1)] = SPIN_CCW
+    level.tiles[room_index(0, 4, 0)] = START
+    // Counterclockwise makes east point up, so beads fall west: off column 4 and over the flap.
+    let at = Place { col: 4, folded: true, beads: [room_index(0, 4, 4).to_u8(), NO_BEAD] }
+    assert !level.doors_open(at.beads, true)
+    let .Some(to) = level.step(at, 2) else { assert false; return }
+    assert to.rot == 3
+    assert to.beads[0] == room_index(0, 2, 4).to_u8()
+    assert level.pressed_plate(to.beads[0], true) == .Some(room_index(1, 3, 4))
+    assert level.doors_open(to.beads, true) && level.toggle_fold(to) is .None
+    // A wall or Sky-Gate on either side of the seam stops it, and so does a locked door.
+    for edge in [WALL, SKY_GATE, GILDED_DOOR] {
+        for side in [room_index(1, 4, 4) * 4 + 1, room_index(0, 4, 4) * 4 + 3] {
+            let cut = level.clone()
+            cut.edges[side] = edge
+            let .Some(held) = cut.step(at, 2) else { assert false; return }
+            assert held.beads == at.beads
+        }
+    }
+}
+
+test "a plate hidden under the flap is not pressed by a bead on top of it" {
+    let level = creased(LEFT_FLAP)
+    level.tiles[room_index(0, 2, 4)] = PLATE
+    let bead = [room_index(0, 2, 4).to_u8(), NO_BEAD]
+    assert level.doors_open(bead, false) && !level.doors_open(bead, true)
+}
+
+test "folding settles the beads at once" {
+    // Sideways, a bead on the back leans on the flap's columns. Folding takes them away and it stays put;
+    // opening them out again lets it roll on.
+    let level = creased(LEFT_FLAP)
+    let at = Place { col: 4, rot: 1, folded: true, beads: [room_index(1, 2, 0).to_u8(), NO_BEAD] }
+    // The front lies clockwise, so on the back down is local west: it rolls away from the hinge.
+    assert falling_dir(at, 1) == 3
+    let turned = Place { rot: 3, ..at }
+    assert falling_dir(turned, 1) == 1
+    assert level.settle(turned) == turned
+    let .Some(open) = level.toggle_fold(turned) else { assert false; return }
+    assert !open.folded && open.beads[0] == room_index(1, 4, 0).to_u8()
+}
+
+test "folded, a pinhole works only where neither side is flap or covered" {
+    for crease in [LEFT_FLAP, RIGHT_FLAP] {
+        let level = creased(crease)
+        for i in 0..ROOMS { level.tiles[i] = PINHOLE }
+        for col in 0..SIZE {
+            for face in 0..2i32 {
+                if visible_cell(face, col, 1, crease, true) is .None { continue }
+                let through = if crease == LEFT_FLAP { col == if face == 0 { 4 } else { 0 } } else {
+                    col == if face == 0 { 0 } else { 4 }
+                }
+                let .Some(to) = level.step(Place { face, col, row: 0, folded: true }, 2) else { assert false; return }
+                assert (to.face != face) == through && to.folded
+            }
+        }
+    }
+}
+
+test "no piece is ever left on missing paper, and folding never moves the pawn" {
+    for i in 12..18u64 {
+        let folds: u64 = 0
+        for at in reachable(CARDS[i].level) {
+            assert CARDS[i].level.paper_at(at.pawn_room(), at.folded) is .Some(_)
+            for bead in at.beads {
+                assert bead == NO_BEAD || CARDS[i].level.paper_at(bead, at.folded) is .Some(_)
+            }
+            assert CARDS[i].level.settle(at) == at
+            let .Some(to) = CARDS[i].level.toggle_fold(at) else { continue }
+            folds += 1
+            assert to.pawn_room() == at.pawn_room() && to.rot == at.rot && to.folded != at.folded
+        }
+        assert folds > 0
+    }
+}
+
+test "Suit III teaches what it says" {
+    // The First Crease is only a crease.
+    for face in 0..2i32 {
+        for tile in [PINHOLE, SPIN_CW, SPIN_CCW, PLATE] { assert count_tiles(CARDS[12].level, face, tile) == 0 }
+    }
+    // Borrow the Back: the card turns only on the folded flap, and its Sky-Gate opens only onto the
+    // unfolded front, so the order has to be fold, spin, unfold, gate.
+    let turned = false
+    let passed = false
+    for at in reachable(CARDS[13].level) {
+        assert at.face == 0 && (!at.won || at.rot != 0)
+        for choice in 0..4i32 {
+            let .Some(to) = CARDS[13].level.step(at, choice) else { continue }
+            if to.rot != at.rot {
+                assert at.folded && on_folded_flap(to.face, to.col, RIGHT_FLAP)
+                turned = true
+            }
+            if CARDS[13].level.edges[at.pawn_room().to_u64() * 4 + choice.to_u64()] == SKY_GATE && !at.folded {
+                assert at.rot != 0
+                passed = true
+            }
+            if at.folded {
+                let .Some((out, into)) = CARDS[13].level.way(at.face, at.col, at.row, choice, at.cover(0)) else { continue }
+                assert out != SKY_GATE && into != SKY_GATE
+            }
+        }
+    }
+    assert turned && passed
+    // These exits lie under the fold or on the flap, so the card has to be opened out again.
+    for i in [13u64, 14, 16, 17] {
+        for at in reachable(CARDS[i].level) { if at.won { assert !at.folded } }
+    }
+    // The last three keep their only plate on the flap and their bead on the front. The door cannot open
+    // until the bead has crossed the seam and pinned the flap.
+    for i in 15..18u64 {
+        assert CARDS[i].level.plate_count() == 1
+        for at in reachable(CARDS[i].level) {
+            if CARDS[i].level.doors_open(at.beads, at.folded) {
+                assert at.folded && CARDS[i].level.toggle_fold(at) is .None
+            }
+        }
+    }
+    // They also need both spin directions.
+    for i in 15..18u64 {
+        assert !without_tile(CARDS[i].level, SPIN_CW).solve().solvable
+        assert !without_tile(CARDS[i].level, SPIN_CCW).solve().solvable
+    }
+}
+
+test "every Creased card is won at par, and undo restores the fold and beads exactly" {
+    for i in 0..6u64 {
+        let g = Game.new(12 + i)
+        let places: Vec<Place> = []
+        for k in 0..CREASED_KEYS[i].len() {
+            assert !g.place.won
+            places.push(g.place)
+            press(mut g, CREASED_KEYS[i].byte(k))
+            assert g.place.moves == (k + 1).to_u32()
+        }
+        assert g.place.won && g.place.moves == CARDS[12 + i].par
+        let end = g.place
+        let _ = g.take_events()
+        g.toggle_fold()
+        assert g.place == end && g.take_events() == 0
+        while places.len() > 0 {
+            let before = places.pop()?
+            g.undo()
+            assert g.place == before && g.motion.goal == before.pose()
+        }
+        for k in 0..CREASED_KEYS[i].len() { press(mut g, CREASED_KEYS[i].byte(k)) }
+        g.reset()
+        assert g.place == CARDS[12 + i].level.start()
+        run(mut g, 9000)
+        assert g.motion.count == 0 && g.motion.from == g.place.pose() && g.motion.shown().fold == 0.0
+    }
+}
+
+test "folding emits its own event, and a blocked fold is a bump that costs nothing" {
+    let g = Game.new(12)
+    g.toggle_fold()
+    assert g.take_events() == BUMP && g.place == CARDS[12].level.start() && g.count == 0
+    for k in 0..4u64 { press(mut g, CREASED_KEYS[0].byte(k)) }
+    let _ = g.take_events()
+    let flat = g.place
+    g.toggle_fold()
+    assert g.take_events() == FOLD
+    assert g.place == Place { folded: true, moves: 5, ..flat }
+    press(mut g, CREASED_KEYS[0].byte(5))
+    let _ = g.take_events()
+    // Now the pawn stands on the flap.
+    let pinned = g.place
+    g.toggle_fold()
+    assert g.take_events() == BUMP && g.place == pinned
+    g.undo()
+    g.undo()
+    assert g.take_events() == UNDO && g.place == flat
+    // Cards without a crease ignore it.
+    let plain = Game.new(0)
+    plain.toggle_fold()
+    assert plain.take_events() == 0 && plain.place == CARDS[0].level.start() && plain.motion.count == 0
+}
+
+test "Folded Gravity: the bead crosses the seam, lands on the plate and unlatches the door in one spin" {
+    let g = Game.new(15)
+    let crossed = false
+    for k in 0..CREASED_KEYS[3].len() {
+        let before = g.place
+        press(mut g, CREASED_KEYS[3].byte(k))
+        let events = g.take_events()
+        assert (events & BEAD_ROLL != 0) == (g.place.beads != before.beads)
+        if events & GILDED_LATCH != 0 && CARDS[15].level.doors_open(g.place.beads, true) {
+            assert events & (SPIN | BEAD_ROLL) == SPIN | BEAD_ROLL
+            assert CARDS[15].level.paper_at(g.place.beads[0], true) == .Some(room_index(1, 1, 1))
+            crossed = true
+        }
+    }
+    assert crossed
+}
+
+test "the flap folds smoothly over a quarter of a second, and the host can follow it" {
+    let handle = init(0)
+    defer { let _ = std.hot.try_box_take<Session>(handle) }
+    assert load_card(handle, 14) == 1
+    assert input(handle, 7)
+    assert take_events(handle) == FOLD
+    let s: [f32; 30] = [0.0; 30]
+    let last: f32 = 0.0
+    for i in 0..240u64 {
+        assert tick(handle, 1.0)
+        assert read_render_state(handle, mut s) == 30
+        assert s[25] == 1.0 && s[24] > last
+        if i == 120 { assert s[3] > 0.2 && s[24] > 0.8 && s[24] < 0.95 }
+        last = s[24]
+    }
+    assert s[24] == 1.0 && s[3] == 0.0
+    assert input(handle, 7)
+    for _ in 0..241u64 { assert tick(handle, 1.0) }
+    assert read_render_state(handle, mut s) == 30
+    assert s[24] == 0.0 && s[25] == 0.0 && s[10] == 2.0
+}
+
+test "folds, pawns and beads never jump on Creased cards, whatever is pressed" (seed: u64) {
+    let card = seed % 6
+    let g = Game.new(12 + card)
+    let random: u64 = seed * 7919 + 43
+    let folds: u64 = 0
+    for i in 0..400u64 {
+        let pick = next_random(mut random) % 24
+        let before = g.motion.shown()
+        let step = i % 40
+        if step < CREASED_KEYS[card].len() {
+            press(mut g, CREASED_KEYS[card].byte(step))
+        } else if pick < 14 {
+            g.walk((pick % 4).to_i32())
+        } else if pick < 18 {
+            g.toggle_fold()
+        } else if pick < 23 {
+            g.undo()
+        } else {
+            g.reset()
+        }
+        if g.take_events() & FOLD != 0 { folds += 1 }
+        assert g.motion.goal == g.place.pose()
+        if step == 39 { g.reset() }
+        assert near(g.motion.shown().fold, before.fold)
+        for _ in 0..(next_random(mut random) % 250 + 60) {
+            let last = g.motion.shown()
+            g.motion.tick(0.5)
+            let now = g.motion.shown()
+            assert now.fold >= 0.0 && now.fold <= 1.0 && std.f32.abs(now.fold - last.fold) < 0.25
+            let a = pawn_on_screen(last)
+            let b = pawn_on_screen(now)
+            assert std.f32.abs(a.0 - b.0) < 0.35 && std.f32.abs(a.1 - b.1) < 0.35
+            for n in 0..2u64 {
+                assert std.f32.abs(now.beads[n].col - last.beads[n].col) < 0.5
+                assert std.f32.abs(now.beads[n].row - last.beads[n].row) < 0.5
+            }
+        }
+    }
+    assert folds > 8
+}
+
+// ---- Glass ----
+
+/// One shortest solution of each Glass card.
+const GLASS_KEYS: [str; 6] = [
+    "gwwgdgsgs",
+    "gwgwsdswwgaga",
+    "wasgddwwdwwga",
+    "gdsdggdwwwwasaga",
+    "fgawwawgwdgdgfgaaa",
+    "gdgfgagawgaswgfwsdwawsssgd",
+]
+
+/// Both faces open all over, with the glass to hand.
+fn glazed() -> Level {
+    let level = Level.parse(OPEN_FACE, OPEN_FACE)
+    level.glass = true
+    level
+}
+
+/// Print one ink on both sides of an edge.
+fn ink(mut level: Level, face: i32, col: i32, row: i32, dir: i32, kind: u8) {
+    let edge = room_index(face, col, row) * 4 + dir.to_u64()
+    level.edges[edge] = kind
+    level.edges[other_side(edge)] = kind
+}
+
+/// The card with every edge of one kind, notches included, made another.
+fn reprinted(level: Level, kind: u8, to: u8) -> Level {
+    let plain = level.clone()
+    for i in 0..EDGES { if plain.edges[i] == kind { plain.edges[i] = to } }
+    plain
+}
+
+test "Amber ink is a wall until the glass covers it, and Moon ink is a wall only then" {
+    assert read_ink(AMBER, false) == WALL && read_ink(AMBER, true) == OPEN
+    assert read_ink(MOON, false) == OPEN && read_ink(MOON, true) == WALL
+    for edge in [OPEN, WALL, SKY_GATE, GILDED_DOOR] {
+        for on in [false, true] { assert read_ink(edge, on) == edge }
+    }
+    for face in 0..2i32 {
+        for dir in 0..4i32 {
+            for rot in 0..4i32 {
+                for kind in [AMBER, MOON] {
+                    let level = glazed()
+                    ink(mut level, face, 2, 2, dir, kind)
+                    let near_side = Place { face, col: 2, row: 2, rot }
+                    let far_side = Place { face, col: 2 + step_col(dir), row: 2 + step_row(dir), rot }
+                    for on in [false, true] {
+                        let passes = (kind == AMBER) == on
+                        assert (level.step(Place { glazed: on, ..near_side }, dir) is .Some(_)) == passes
+                        assert (level.step(Place { glazed: on, ..far_side }, (dir + 2) % 4) is .Some(_)) == passes
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "beads read the ink too, but only on the face the glass lies on" {
+    for kind in [AMBER, MOON] {
+        for face in 0..2i32 {
+            for active in 0..2i32 {
+                for on in [false, true] {
+                    let level = glazed()
+                    // Upright, beads fall south on both faces.
+                    ink(mut level, face, 2, 1, 2, kind)
+                    let at = Place { face: active, col: 0, row: 0, glazed: on, beads: [room_index(face, 2, 1).to_u8(), NO_BEAD] }
+                    let falls = (kind == AMBER) == (on && face == active)
+                    let rests = room_index(face, 2, if falls { 4 } else { 1 }).to_u8()
+                    assert level.settle(at).beads[0] == rests
+                }
+            }
+        }
+    }
+}
+
+test "laying or lifting the glass on one face never moves a bead on the other" {
+    let checked: u64 = 0
+    for i in 18..24u64 {
+        for at in reachable(CARDS[i].level) {
+            let .Some(to) = CARDS[i].level.toggle_glass(at) else { assert at.won; continue }
+            for n in 0..2u64 {
+                if at.beads[n] == NO_BEAD || room_face(at.beads[n]) == at.face { continue }
+                assert to.beads[n] == at.beads[n]
+                checked += 1
+            }
+        }
+    }
+    assert checked > 0
+}
+
+test "the glass seals pinholes when they are entered, and lifting it does not reopen them underfoot" {
+    let level = glazed()
+    level.tiles[room_index(0, 1, 2)] = PINHOLE
+    level.tiles[room_index(1, 3, 2)] = PINHOLE
+    let from = Place { col: 0, row: 2 }
+    let .Some(through) = level.step(from, 1) else { assert false; return }
+    assert through.face == 1 && through.col == 3
+    // Under glass the pawn stands on the hole. A bead below no longer plugs it either.
+    let plugged = Place { glazed: true, beads: [room_index(1, 3, 2).to_u8(), NO_BEAD], ..from }
+    level.edges[room_index(1, 3, 2) * 4 + 2] = WALL
+    let .Some(over) = level.step(plugged, 1) else { assert false; return }
+    assert over.face == 0 && over.col == 1 && over.glazed
+    let .Some(lifted) = level.toggle_glass(over) else { assert false; return }
+    assert !lifted.glazed && lifted.face == 0 && lifted.col == 1 && lifted.rot == over.rot
+    let .Some(on) = level.step(lifted, 1) else { assert false; return }
+    assert on.face == 0 && on.col == 2
+    // Stepping back on without the glass drops the pawn through, now that nothing is below.
+    let .Some(back) = level.step(Place { beads: [NO_BEAD; 2], ..on }, 3) else { assert false; return }
+    assert back.face == 1
+}
+
+test "the glass can always be laid and lifted, wherever the pieces are, but only on a card that has it" {
+    for i in 0..CARDS.len() {
+        for at in reachable(CARDS[i].level) {
+            let toggled = CARDS[i].level.toggle_glass(at)
+            assert (toggled is .Some(_)) == (((i >= 18 && i < 24) || i == 28 || i == 29 || i == 33 || i == 35 || i == 41) && !at.won)
+            let .Some(to) = toggled else { continue }
+            assert to.glazed != at.glazed && to.moves == at.moves + 1
+            // Only a skiff let go beneath the glass can carry the pawn.
+            assert to.pawn_room() == at.pawn_room() || (at.is_aboard() && to.is_aboard())
+            assert to.rot == at.rot && to.folded == at.folded
+            assert CARDS[i].level.settle(to) == to
+        }
+    }
+}
+
+test "dissolved Amber drops a bead at once, and solid Moon catches it on a plate" {
+    let level = glazed()
+    ink(mut level, 0, 2, 0, 2, AMBER)
+    ink(mut level, 0, 2, 2, 2, MOON)
+    level.tiles[room_index(0, 2, 2)] = PLATE
+    let at = level.settle(Place { beads: [room_index(0, 2, 0).to_u8(), NO_BEAD] })
+    assert at.beads[0] == room_index(0, 2, 0).to_u8() && !level.doors_open(at.beads, false)
+    let .Some(laid) = level.toggle_glass(at) else { assert false; return }
+    assert laid.beads[0] == room_index(0, 2, 2).to_u8() && level.doors_open(laid.beads, false)
+    // Lifting it lets the bead fall on through the Moon ink.
+    let .Some(lifted) = level.toggle_glass(laid) else { assert false; return }
+    assert lifted.beads[0] == room_index(0, 2, 4).to_u8()
+}
+
+test "spins, Sky-Gates, exits and plates work through the glass" {
+    let level = glazed()
+    level.tiles[room_index(0, 1, 0)] = SPIN_CW
+    level.tiles[room_index(0, 0, 1)] = EXIT
+    let at = Place { glazed: true }
+    let .Some(spun) = level.step(at, 1) else { assert false; return }
+    assert spun.rot == 1 && spun.glazed
+    let .Some(home) = level.step(at, 2) else { assert false; return }
+    assert home.won && level.toggle_glass(home) is .None
+    level.edges[room_index(0, 0, 0) * 4 + 1] = SKY_GATE
+    assert level.step(at, 1) is .None && level.step(Place { rot: 3, ..at }, 1) is .Some(_)
+}
+
+test "across a folded seam, both edges are read through the same glass" {
+    for crease in [LEFT_FLAP, RIGHT_FLAP] {
+        let base = creased(crease)
+        base.glass = true
+        let left = crease == LEFT_FLAP
+        let rim = if left { room_index(1, 4, 2) * 4 + 1 } else { room_index(1, 0, 2) * 4 + 3 }
+        let inner = if left { room_index(0, 4, 2) * 4 + 3 } else { room_index(0, 0, 2) * 4 + 1 }
+        let on_flap = Place { col: if left { 3 } else { 1 }, row: 2, folded: true }
+        let off_flap = Place { col: if left { 4 } else { 0 }, row: 2, folded: true }
+        let out = if left { 1i32 } else { 3i32 }
+        for a in [OPEN, WALL, AMBER, MOON] {
+            for b in [OPEN, WALL, AMBER, MOON] {
+                let level = base.clone()
+                level.edges[rim] = a
+                level.edges[inner] = b
+                for on in [false, true] {
+                    let passes = read_ink(a, on) == OPEN && read_ink(b, on) == OPEN
+                    assert (level.step(Place { glazed: on, ..on_flap }, out) is .Some(_)) == passes
+                    assert (level.step(Place { glazed: on, ..off_flap }, (out + 2) % 4) is .Some(_)) == passes
+                    // A bead falls outwards over the seam by the same rule.
+                    let ball = Place {
+                        col: off_flap.col, row: 0, rot: if left { 1 } else { 3 }, folded: true, glazed: on,
+                        beads: [on_flap.pawn_room(), NO_BEAD]
+                    }
+                    let settled = level.settle(ball)
+                    assert (settled.beads[0] == off_flap.pawn_room()) == passes
+                }
+            }
+        }
+    }
+}
+
+test "the glass must be lifted before the card folds or unfolds, but can be laid on a folded card" {
+    let level = creased(LEFT_FLAP)
+    level.glass = true
+    for folded in [false, true] {
+        let at = Place { col: 4, folded }
+        assert level.toggle_fold(at) is .Some(_)
+        let .Some(under) = level.toggle_glass(at) else { assert false; return }
+        assert under.glazed && under.folded == folded && level.toggle_fold(under) is .None
+    }
+    // In play a refused fold is a bump that costs nothing.
+    let g = Game.new(22)
+    g.toggle_glass()
+    assert g.take_events() == GLASS
+    let before = g.place
+    g.toggle_fold()
+    assert g.take_events() == BUMP && g.place == before && g.count == 1
+    // On a card with glass and no crease, folding does nothing at all.
+    let flat = Game.new(18)
+    flat.toggle_glass()
+    let _ = flat.take_events()
+    flat.toggle_fold()
+    assert flat.take_events() == 0 && flat.place.moves == 1
+}
+
+test "the glass is never laid while the card folds or turns over, in any reachable place" {
+    let turned: u64 = 0
+    for i in 18..24u64 {
+        for at in reachable(CARDS[i].level) {
+            for choice in 0..5i32 {
+                let .Some(to) = CARDS[i].level.try_move(at, choice) else { continue }
+                assert to.glazed == at.glazed
+                if to.face == at.face && to.folded == at.folded { continue }
+                assert !at.glazed
+                turned += 1
+            }
+        }
+    }
+    assert turned > 0
+}
+
+test "Suit IV teaches what it says" {
+    for i in 18..24u64 {
+        // Amber has to be opened, and Moon walls cost the player something.
+        assert !reprinted(CARDS[i].level, AMBER, WALL).solve().solvable
+        assert reprinted(CARDS[i].level, MOON, OPEN).solve().min_moves < CARDS[i].par
+        // The glass has to come off again.
+        assert !CARDS[i].level.explore(Allowed { lift: false }).solvable
+        assert CARDS[i].level.solve().dead_end_states == 0
+    }
+    // Red Filter is only ink.
+    for face in 0..2i32 {
+        for tile in [PINHOLE, SPIN_CW, SPIN_CCW, PLATE] { assert count_tiles(CARDS[18].level, face, tile) == 0 }
+    }
+    // Sealed Glass: a pinhole has to be crossed under glass, and one has to be dropped through without it.
+    assert !CARDS[19].level.explore(Allowed { cross_sealed: false }).solvable
+    assert !CARDS[19].level.solve_on_one_face().solvable
+    // Liquid Amber: the glass itself has to set the bead rolling.
+    assert !CARDS[21].level.explore(Allowed { drop_by_glass: false }).solvable
+    // Crease and Pane: the glass has to lie on the folded card, and the seam's own ink has to be crossed.
+    // Its exit is not in the one column that shows both ways, so the card must be opened out again.
+    for i in [22u64, 23] {
+        assert !CARDS[i].level.explore(Allowed { glaze_folded: false }).solvable
+        let sealed = CARDS[i].level.clone()
+        for row in 0..SIZE {
+            let rim = room_index(1, 4, row) * 4 + 1
+            let inner = room_index(0, 4, row) * 4 + 3
+            if sealed.edges[rim] == AMBER || sealed.edges[rim] == MOON { sealed.edges[rim] = WALL }
+            if sealed.edges[inner] == AMBER || sealed.edges[inner] == MOON {
+                sealed.edges[rim] = WALL
+            }
+        }
+        assert !sealed.solve().solvable
+        for at in reachable(CARDS[i].level) { if at.won { assert !at.folded } }
+    }
+    // The Glass Crown needs both spins, and the bead pins the flap to open the door.
+    assert !without_tile(CARDS[23].level, SPIN_CW).solve().solvable
+    assert !without_tile(CARDS[23].level, SPIN_CCW).solve().solvable
+    for at in reachable(CARDS[23].level) {
+        if CARDS[23].level.doors_open(at.beads, at.folded) {
+            assert at.folded && CARDS[23].level.toggle_fold(at) is .None
+        }
+    }
+}
+
+test "every Glass card is won at par, and undo restores the glass, fold and beads exactly" {
+    for i in 0..6u64 {
+        let g = Game.new(18 + i)
+        let places: Vec<Place> = []
+        for k in 0..GLASS_KEYS[i].len() {
+            assert !g.place.won
+            let before = g.place
+            places.push(before)
+            press(mut g, GLASS_KEYS[i].byte(k))
+            assert g.place.moves == (k + 1).to_u32()
+            let events = g.take_events()
+            assert (events & GLASS != 0) == (g.place.glazed != before.glazed)
+            assert (events & GLASS != 0) == (GLASS_KEYS[i].byte(k) == 'g')
+            if events & GLASS != 0 { assert events & (STEP | BUMP | FOLD | SPIN | FLIP) == 0 }
+            assert (events & BEAD_ROLL != 0) == (g.place.beads != before.beads)
+        }
+        assert g.place.won && g.place.moves == CARDS[18 + i].par
+        let end = g.place
+        g.toggle_glass()
+        assert g.place == end && g.take_events() == 0
+        while places.len() > 0 {
+            let before = places.pop()?
+            g.undo()
+            assert g.take_events() == UNDO
+            assert g.place == before && g.motion.goal == before.pose()
+        }
+        for k in 0..GLASS_KEYS[i].len() { press(mut g, GLASS_KEYS[i].byte(k)) }
+        g.reset()
+        assert g.place == CARDS[18 + i].level.start()
+        run(mut g, 9000)
+        assert g.motion.count == 0 && g.motion.from == g.place.pose()
+        assert g.motion.shown().glass == 0.0 && g.motion.shown().fold == 0.0
+    }
+}
+
+test "the glass settles smoothly in a fifth of a second, and the host can follow it" {
+    let handle = init(0)
+    defer { let _ = std.hot.try_box_take<Session>(handle) }
+    assert load_card(handle, 18) == 1
+    assert input(handle, 8)
+    assert take_events(handle) == GLASS
+    let s: [f32; 30] = [0.0; 30]
+    let last: f32 = 0.0
+    for _ in 0..200u64 {
+        assert tick(handle, 1.0)
+        assert read_render_state(handle, mut s) == 30
+        assert s[29] == 1.0 && s[28] > last && s[28] <= 1.0
+        last = s[28]
+    }
+    assert s[28] == 1.0 && s[10] == 1.0
+    assert input(handle, 8)
+    for _ in 0..201u64 { assert tick(handle, 1.0) }
+    assert read_render_state(handle, mut s) == 30
+    assert s[28] == 0.0 && s[29] == 0.0 && s[10] == 2.0
+    // Cards without glass ignore it.
+    assert load_card(handle, 4) == 1
+    assert input(handle, 8)
+    assert take_events(handle) == 0
+    assert read_render_state(handle, mut s) == 30
+    assert s[10] == 0.0 && s[28] == 0.0 && s[29] == 0.0
+}
+
+test "glass, folds, pawns and beads never jump on Glass cards, whatever is pressed" (seed: u64) {
+    let card = seed % 6
+    let g = Game.new(18 + card)
+    let random: u64 = seed * 6007 + 71
+    let glazings: u64 = 0
+    for i in 0..400u64 {
+        let pick = next_random(mut random) % 26
+        let step = i % 40
+        if step < GLASS_KEYS[card].len() {
+            press(mut g, GLASS_KEYS[card].byte(step))
+        } else if pick < 13 {
+            g.walk((pick % 4).to_i32())
+        } else if pick < 16 {
+            g.toggle_fold()
+        } else if pick < 20 {
+            g.toggle_glass()
+        } else if pick < 25 {
+            g.undo()
+        } else {
+            g.reset()
+        }
+        if g.take_events() & GLASS != 0 { glazings += 1 }
+        assert g.motion.goal == g.place.pose()
+        if step == 39 { g.reset() }
+        for _ in 0..(next_random(mut random) % 250 + 60) {
+            let last = g.motion.shown()
+            g.motion.tick(0.5)
+            let now = g.motion.shown()
+            assert now.glass >= 0.0 && now.glass <= 1.0 && std.f32.abs(now.glass - last.glass) < 0.25
+            assert std.f32.abs(now.fold - last.fold) < 0.25
+            // The glass is off whenever the card is turning over.
+            if now.scale_x < 0.999 { assert now.glass == 0.0 }
+            let a = pawn_on_screen(last)
+            let b = pawn_on_screen(now)
+            assert std.f32.abs(a.0 - b.0) < 0.35 && std.f32.abs(a.1 - b.1) < 0.35
+            for n in 0..2u64 {
+                assert std.f32.abs(now.beads[n].col - last.beads[n].col) < 0.5
+                assert std.f32.abs(now.beads[n].row - last.beads[n].row) < 0.5
+            }
+        }
+    }
+    assert glazings > 20
+}
+
+// ---- Suit V: spreads ----
+
+/// One shortest solution of each spread, numbered as `Spread.try_move` does: 0 to 3 walk, 4 to 6 turn a card, 7
+/// to 9 slide one.
+fn spread_solution(i: u64) -> Vec<i32> {
+    match i {
+        0 => [1i32, 1, 2, 3, 2, 4, 3, 0, 0, 0, 3]
+        1 => [2i32, 0, 3, 0, 1, 1, 1, 1, 2, 1, 1, 7, 1, 2]
+        2 => [1i32, 1, 2, 2, 1, 2, 4, 7, 1, 0, 1, 1, 2, 2, 1, 3]
+        3 => [5i32, 5, 0, 1, 0, 0, 3, 3, 2, 2, 2, 3, 2, 1, 2]
+        4 => [3i32, 3, 0, 3, 0, 3, 0, 3, 5, 5, 8, 3, 4, 1, 1, 3, 3, 8, 1]
+        _ => [2i32, 2, 2, 5, 7, 2, 4, 0, 3, 3, 0, 3, 2, 3, 3, 2, 3, 3, 2, 0, 1, 4, 4, 2]
+    }
+}
+
+fn play(mut g: SpreadGame, choice: i32) {
+    if choice < WALKS { g.walk(choice) } else if choice < WALKS + 3 { g.turn((choice - WALKS).to_u64()) } else {
+        g.slide((choice - WALKS - 3).to_u64())
+    }
+}
+
+fn run_spread(mut g: SpreadGame, ms: u64) {
+    for _ in 0..ms { g.motion.tick(1.0) }
+}
+
+/// A card with a bridge on every border edge and no walls.
+const ALL_BRIDGES: [str; 11] = [
+    "+#+#+#+#+#+",
+    "#. . . . .#",
+    "+ + + + + +",
+    "#. . . . .#",
+    "+ + + + + +",
+    "#. . . . .#",
+    "+ + + + + +",
+    "#. . . . .#",
+    "+ + + + + +",
+    "#. . . . .#",
+    "+#+#+#+#+#+",
+]
+
+/// Two cards of open bridges, side by side or one above the other.
+fn open_pair(cols: i32, rows: i32) -> Spread {
+    let below: u8 = if rows == 2 { 2 } else { 1 }
+    Spread.deal("Open", 0, cols, rows, 2, [
+        Dealt.loose(0, 0, ALL_BRIDGES, ALL_BRIDGES)
+        Dealt.loose(below, 0, ALL_BRIDGES, ALL_BRIDGES)
+        Dealt.blank()
+    ])
+}
+
+/// Two loose cards and, bottom right, one that is tacked down, with the bottom left slot empty.
+fn open_mat() -> Spread {
+    Spread.deal("Mat", 0, 2, 2, 3, [
+        Dealt.loose(0, 0, ALL_BRIDGES, ALL_BRIDGES)
+        Dealt.loose(1, 0, ALL_BRIDGES, ALL_BRIDGES)
+        Dealt.tacked(3, 0, ALL_BRIDGES, ALL_BRIDGES)
+    ])
+}
+
+fn set_tile(mut spread: Spread, card: u64, face: i32, col: i32, row: i32, tile: u8) {
+    spread.cards[card].level.tiles[room_index(face, col, row)] = tile
+}
+
+fn set_edge(mut spread: Spread, card: u64, room: u64, dir: u64, edge: u8) {
+    spread.cards[card].level.edges[room * 4 + dir] = edge
+}
+
+test "every spread of Suit V has its exact shortest solution as par, and it has no dead ends" {
+    let pars: [u32; 6] = [11, 14, 16, 15, 19, 24]
+    let states: [u64; 6] = [216, 776, 576, 184, 1292, 5858]
+    for i in 0..SOVEREIGNS.to_u64() {
+        let report = SPREADS[i].solve()
+        assert report.solvable
+        assert SPREADS[i].par == report.min_moves
+        assert report.min_moves == pars[i]
+        assert report.reachable_states == states[i]
+        assert report.dead_end_states == 0
+    }
+}
+
+/// Every spread's solution has to walk from card to card, and turn a card by hand unless `turns` is false.
+fn assert_needs(spread: Spread, turns: bool) {
+    assert !spread.can_win(Hands { cross: false })
+    assert spread.can_win(Hands { turn: [false; 3] }) != turns
+}
+
+test "Two Across needs its first card turned, its bridges and its gate, but no swap" {
+    assert_needs(SPREADS[0], true)
+    assert !SPREADS[0].can_win(Hands { turn: [false, true, true] })
+    assert !SPREADS[0].without_edge(SKY_GATE).can_win(Hands {})
+    // The gate starts shut, so it is a turn that opens it.
+    assert !SPREADS[0].has_open_gate(SPREADS[0].start(), 0)
+    let calm = SPREADS[0].explore(Hands { slide: [false; 3] }, true)
+    assert calm.solvable && calm.min_moves == SPREADS[0].par
+    // The pawn leaves its card and comes back to it for the exit.
+    let start = SPREADS[0].start()
+    assert start.card == 0
+    assert count_tiles(SPREADS[0].cards[0].level, 0, EXIT) == 1
+}
+
+test "The Brass Key needs a swap while the pawn carries the key" {
+    assert !SPREADS[1].can_win(Hands { cross: false })
+    assert !SPREADS[1].can_win(Hands { slide: [false; 3] })
+    assert !SPREADS[1].can_win(Hands { slide_with_key: false })
+}
+
+test "Mirror Table needs a flip, a swap, a turn, a gate and a bridge on the back" {
+    assert_needs(SPREADS[2], true)
+    assert !SPREADS[2].can_win(Hands { flip: false })
+    assert !SPREADS[2].can_win(Hands { slide: [false; 3] })
+    assert !SPREADS[2].can_win(Hands { cross_backs: false })
+    assert !SPREADS[2].without_edge(SKY_GATE).can_win(Hands {})
+}
+
+test "Falling Between needs the bead to fall from one card to the other" {
+    assert_needs(SPREADS[3], true)
+    assert !SPREADS[3].can_win(Hands { drop_across: false })
+    assert !SPREADS[3].without_edge(GILDED_DOOR).can_win(Hands {})
+    assert SPREADS[3].cols == 1 && SPREADS[3].rows == 2
+    assert SPREADS[3].start().bead_card == 0 && SPREADS[3].start().bead < 25
+    assert count_tiles(SPREADS[3].cards[1].level, 0, PLATE) == 1
+}
+
+test "The Three-Card Reading needs a slide, a turn, a flip, a gate and both loose cards" {
+    assert_needs(SPREADS[4], true)
+    assert !SPREADS[4].can_win(Hands { slide: [false; 3] })
+    assert !SPREADS[4].can_win(Hands { flip: false })
+    assert !SPREADS[4].without_edge(SKY_GATE).can_win(Hands {})
+    assert !SPREADS[4].can_win(Hands { visit: [false, true, true] })
+    assert !SPREADS[4].can_win(Hands { visit: [true, false, true] })
+}
+
+test "The Sovereign Crown needs everything in the suit" {
+    assert_needs(SPREADS[5], true)
+    assert !SPREADS[5].can_win(Hands { slide: [false; 3] })
+    assert !SPREADS[5].can_win(Hands { flip: false })
+    assert !SPREADS[5].can_win(Hands { cross_backs: false })
+    assert !SPREADS[5].can_win(Hands { drop_across: false })
+    assert !SPREADS[5].can_win(Hands { visit: [true, false, true] })
+    assert !SPREADS[5].without_edge(SKY_GATE).can_win(Hands {})
+    assert !SPREADS[5].without_edge(GILDED_DOOR).can_win(Hands {})
+}
+
+test "every key matters: the exit would be nearer without it" {
+    for i in [1u64, 2, 4, 5] {
+        assert SPREADS[i].needs_key()
+        assert SPREADS[i].without_tile(KEY).solve().min_moves < SPREADS[i].par
+    }
+    assert !SPREADS[0].needs_key() && !SPREADS[3].needs_key()
+}
+
+test "bridges are only on card borders, and everything else on a spread of Suit V is well formed" {
+    for i in 0..SOVEREIGNS.to_u64() {
+        assert SPREADS[i].count_tiles(START) == 1 && SPREADS[i].count_tiles(EXIT) == 1
+        assert SPREADS[i].count_tiles(KEY) <= 1 && SPREADS[i].count_tiles(PLATE) <= 1
+        let beads: u64 = 0
+        for k in 0..SPREADS[i].count {
+            let card = SPREADS[i].cards[k]
+            beads += card.level.bead_count.to_u64()
+            assert card.level.crease == NO_CREASE && !card.level.glass
+            for e in 0..EDGES {
+                let edge = card.level.edges[e]
+                assert edge != AMBER && edge != MOON
+                let room = (e / 4).to_u8()
+                let dir = (e % 4).to_i32()
+                if on_card(room_col(room) + step_col(dir), room_row(room) + step_row(dir)) {
+                    let far = card.level.edges[other_side(e)]
+                    assert edge != BRIDGE
+                    assert edge == far || (edge == SKY_GATE && far == WALL) || (edge == WALL && far == SKY_GATE)
+                } else {
+                    assert edge == WALL || edge == BRIDGE
+                }
+            }
+            for room in 0..ROOMS {
+                let tile = card.level.tiles[room]
+                if card.pinned { assert tile != PINHOLE && tile != SPIN_CW && tile != SPIN_CCW }
+                let there = room.to_u8()
+                let through = room_index(1 - room_face(there), 4 - room_col(there), room_row(there))
+                assert (tile == PINHOLE) == (card.level.tiles[through] == PINHOLE)
+            }
+        }
+        assert beads <= 1
+        // Nothing falls when the cards are dealt.
+        let start = SPREADS[i].start()
+        assert SPREADS[i].settle(start) == start
+    }
+    for i in 4..6u64 {
+        assert SPREADS[i].count == 3
+        assert !SPREADS[i].cards[0].pinned && !SPREADS[i].cards[1].pinned && SPREADS[i].cards[2].pinned
+    }
+}
+
+test "a bridge leads straight across to the nearest room, however both cards lie" {
+    let crossed: u64 = 0
+    for rows in 1..3i32 {
+        let spread = open_pair(3 - rows, rows)
+        for a in all_orientations() {
+            for b in all_orientations() {
+                let at = spread.start()
+                at.faces = [a.face.to_u8(), b.face.to_u8(), 0]
+                at.rots = [a.rot.to_u8(), b.rot.to_u8(), 0]
+                for i in 0..25u8 {
+                    let from = Spot { card: 0, col: room_col(i), row: room_row(i) }
+                    for dir in 0..4i32 {
+                        let .Some(to) = spread.across(at, from, dir) else { continue }
+                        crossed += 1
+                        assert to.card == 1 && dir == (if rows == 1 { 1i32 } else { 2i32 })
+                        let here = at.spot_on_mat(0, from.col, from.row)
+                        let there = at.spot_on_mat(1, to.col, to.row)
+                        assert near(there.0 - here.0, step_col(dir).to_f32() * (SLOT_PITCH - 4.0))
+                        assert near(there.1 - here.1, step_row(dir).to_f32() * (SLOT_PITCH - 4.0))
+                        // And the same way back.
+                        assert spread.across(at, to, (dir + 2) % 4) is .Some(back) && back == from
+                    }
+                }
+            }
+        }
+    }
+    assert crossed == 2 * 64 * 5
+}
+
+test "both sides of a seam have to be bridges, and a bridge to an empty slot or off the mat is shut" {
+    let spread = open_pair(2, 1)
+    let at = spread.start()
+    let east = Spot { card: 0, col: 4, row: 2 }
+    assert spread.across(at, east, 1) is .Some(_)
+    let blocked = spread.clone()
+    set_edge(mut blocked, 1, room_index(0, 0, 2), 3, WALL)
+    assert blocked.across(at, east, 1) is .None
+    let shut = spread.clone()
+    set_edge(mut shut, 0, room_index(0, 4, 2), 1, WALL)
+    assert shut.across(at, east, 1) is .None
+    assert spread.across(at, Spot { card: 0, col: 0, row: 2 }, 3) is .None
+    let mat = open_mat()
+    // The bottom left slot is empty.
+    assert mat.across(mat.start(), Spot { card: 0, col: 2, row: 4 }, 2) is .None
+    assert mat.across(mat.start(), Spot { card: 1, col: 2, row: 4 }, 2) is .Some(to) && to.card == 2
+}
+
+test "Sky-Gates on a spread open upwards only, and turn with their own card" {
+    let spread = open_pair(2, 1)
+    set_edge(mut spread, 0, room_index(0, 2, 2), 0, SKY_GATE)
+    set_edge(mut spread, 0, room_index(0, 2, 1), 2, WALL)
+    let at = spread.start()
+    at.col = 2
+    at.row = 2
+    assert spread.step(at, 0) is .Some(up) && up.row == 1
+    at.row = 1
+    assert spread.step(at, 2) is .None
+    at.row = 2
+    at.rots[0] = 1
+    // The gate now points right.
+    assert spread.step(at, 1) is .None
+    // Turning the other card changes nothing here.
+    at.rots = [0, 3, 0]
+    assert spread.step(at, 0) is .Some(_)
+    assert spread.has_open_gate(at, 0) && !spread.has_open_gate(at, 1)
+}
+
+test "a spin or pinhole acts on the entered card only" {
+    let spread = open_pair(2, 1)
+    set_tile(mut spread, 1, 0, 0, 2, SPIN_CW)
+    let at = spread.start()
+    at.col = 4
+    at.row = 2
+    let .Some(spun) = spread.step(at, 1) else { assert false; return }
+    assert spun.card == 1 && spun.rots == [0, 1, 0] && spun.faces == [0; 3]
+    set_tile(mut spread, 1, 0, 0, 2, PINHOLE)
+    set_tile(mut spread, 1, 1, 4, 2, PINHOLE)
+    at.rots[1] = 0
+    let .Some(over) = spread.step(at, 1) else { assert false; return }
+    assert over.card == 1 && over.faces == [0, 1, 0] && over.col == 4 && over.row == 2
+    // A bead on the far side plugs the hole.
+    at.bead_card = 1
+    at.bead = room_index(1, 4, 2).to_u8()
+    assert spread.step(at, 1) is .None
+}
+
+test "a card can not be turned under the pawn, when tacked down, or after winning" {
+    let mat = open_mat()
+    let at = mat.start()
+    assert mat.turn(at, 0) is .None && mat.turn(at, 2) is .None && mat.turn(at, 3) is .None
+    let .Some(turned) = mat.turn(at, 1) else { assert false; return }
+    assert turned.rots == [0, 1, 0] && turned.moves == 1 && turned.slots == at.slots
+    let done = at
+    done.won = true
+    for k in 0..3u64 { assert mat.turn(done, k) is .None && mat.slide(done, k) is .None }
+}
+
+test "a card slides only into the empty slot beside it, and a pair only swaps if neither is tacked down" {
+    let mat = open_mat()
+    let at = mat.start()
+    // Card 0 is above the empty slot; card 1 is diagonal to it, and card 2 is tacked down beside it.
+    assert mat.slide(at, 1) is .None && mat.slide(at, 2) is .None
+    let .Some(slid) = mat.slide(at, 0) else { assert false; return }
+    assert slid.slots == [2, 1, 3] && slid.moves == 1
+    assert mat.slide(slid, 1) is .Some(next) && next.slots == [2, 0, 3]
+    let pair = open_pair(2, 1)
+    assert pair.slide(pair.start(), 0) is .Some(a) && a.slots == [1, 0, NO_SLOT]
+    assert pair.slide(pair.start(), 1) is .Some(b) && b.slots == [1, 0, NO_SLOT]
+    let tacked = pair.clone()
+    tacked.cards[1].pinned = true
+    assert tacked.slide(pair.start(), 0) is .None && tacked.slide(pair.start(), 1) is .None
+}
+
+test "a swap carries the pawn and bead, and can drop the bead over the new seam" {
+    let spread = open_pair(1, 2)
+    let at = spread.start()
+    // The bead waits on the lower card's floor, at the edge of the table. The pawn is on the upper card.
+    at.bead_card = 1
+    at.bead = room_index(0, 3, 4).to_u8()
+    at.col = 1
+    at.row = 0
+    assert spread.settle(at) == at
+    let .Some(swapped) = spread.slide(at, 0) else { assert false; return }
+    assert swapped.slots == [2, 0, NO_SLOT]
+    assert swapped.card == 0 && swapped.col == 1 && swapped.row == 0
+    // Its card is on top now, so it rolls down onto the other one, right to the floor.
+    assert swapped.bead_card == 0 && swapped.bead == room_index(0, 3, 4).to_u8()
+    // With the pawn beneath the seam, it is held up.
+    at.col = 3
+    let .Some(held) = spread.slide(at, 0) else { assert false; return }
+    assert held.bead_card == 1 && held.bead == room_index(0, 3, 4).to_u8()
+}
+
+test "a bead falls over a seam between any two orientations, but never from a hidden face" {
+    let spread = open_pair(1, 2)
+    for a in all_orientations() {
+        for b in all_orientations() {
+            let at = spread.start()
+            at.faces = [a.face.to_u8(), b.face.to_u8(), 0]
+            at.rots = [a.rot.to_u8(), b.rot.to_u8(), 0]
+            at.card = 1
+            let pawn = from_screen(0, 0, b.rot)
+            at.col = pawn.0.to_u8()
+            at.row = pawn.1.to_u8()
+            at.bead_card = 0
+            let top = from_screen(3, 0, a.rot)
+            at.bead = room_index(a.face, top.0, top.1).to_u8()
+            let fallen = spread.settle(at)
+            let floor = from_screen(3, 4, b.rot)
+            assert fallen.bead_card == 1 && fallen.bead == room_index(b.face, floor.0, floor.1).to_u8()
+            // Hidden, it rolls to the lower border of its own card and stays there.
+            at.bead = room_index(1 - a.face, 2, 2).to_u8()
+            let kept = spread.settle(at)
+            assert kept.bead_card == 0 && room_face(kept.bead) == 1 - a.face
+            assert kept.bead != at.bead
+        }
+    }
+}
+
+test "the exit is locked until the pawn has the key" {
+    let spread = open_pair(2, 1)
+    set_tile(mut spread, 0, 0, 1, 0, EXIT)
+    let at = spread.start()
+    assert spread.step(at, 1) is .Some(free) && free.won
+    set_tile(mut spread, 0, 0, 2, 0, KEY)
+    let .Some(locked) = spread.step(at, 1) else { assert false; return }
+    assert !locked.won && locked.moves == 1
+    let .Some(taken) = spread.step(locked, 1) else { assert false; return }
+    assert taken.has_key && !taken.won
+    let .Some(back) = spread.step(taken, 3) else { assert false; return }
+    assert back.won && back.has_key
+    assert spread.step(back, 1) is .None
+}
+
+test "every spread of Suit V is won at par, and undo and reset restore every card, piece and key exactly" {
+    for i in 0..SOVEREIGNS.to_u64() {
+        let g = SpreadGame.new(i)
+        let trail: Vec<Table> = [g.table]
+        for choice in spread_solution(i) {
+            assert !g.table.won
+            play(mut g, choice)
+            assert g.motion.goal.looks_like(g.table)
+            trail.push(g.table)
+        }
+        assert g.table.won && g.table.moves == SPREADS[i].par
+        let left = trail.len() - 1
+        while left > 0 {
+            left -= 1
+            g.undo()
+            assert g.table == trail[left]
+            assert g.motion.goal.looks_like(g.table)
+        }
+        assert g.count == 0
+        for step in 0..trail.len() {
+            for n in 0..step { play(mut g, spread_solution(i)[n]) }
+            g.reset()
+            assert g.table == trail[0] && g.count == 0
+            assert g.motion.goal.looks_like(g.table)
+        }
+    }
+}
+
+test "spreads emit their own events: a slide, a turn, the key and refusals" {
+    let keys: u64 = 0
+    let slides: u64 = 0
+    let drops: u64 = 0
+    for i in 0..SOVEREIGNS.to_u64() {
+        let g = SpreadGame.new(i)
+        for choice in spread_solution(i) {
+            let before = g.table
+            play(mut g, choice)
+            let events = g.take_events()
+            assert (events & STEP != 0) == (choice < WALKS)
+            assert (events & TABLE_SLIDE != 0) == (choice >= WALKS + 3)
+            assert (events & KEY_PICKUP != 0) == (g.table.has_key && !before.has_key)
+            assert (events & WIN != 0) == g.table.won
+            assert events & BUMP == 0
+            if choice >= WALKS && choice < WALKS + 3 { assert events & SPIN != 0 }
+            if events & KEY_PICKUP != 0 { keys += 1 }
+            if events & TABLE_SLIDE != 0 { slides += 1 }
+            if g.table.bead_card != before.bead_card {
+                assert events & BEAD_ROLL != 0
+                drops += 1
+            }
+        }
+        // After a win, the hand is refused and nothing is counted.
+        let moves = g.table.moves
+        g.turn(0)
+        assert g.take_events() == BUMP
+        g.slide(0)
+        assert g.take_events() == BUMP && g.table.moves == moves
+        g.undo()
+        assert g.take_events() == UNDO
+    }
+    assert keys == 4 && slides > 3 && drops == 2
+}
+
+test "a refused turn or slide is a bump that costs nothing and leaves nothing to undo" {
+    let g = SpreadGame.new(5)
+    let start = g.table
+    // Under the pawn, tacked down, and tacked down again.
+    g.turn(0)
+    assert g.take_events() == BUMP
+    g.turn(2)
+    assert g.take_events() == BUMP
+    g.slide(2)
+    assert g.take_events() == BUMP
+    assert g.table == start && g.count == 0
+    // A pair has no third card.
+    let pair = SpreadGame.new(0)
+    pair.turn(2)
+    pair.slide(2)
+    assert pair.take_events() == 0
+}
+
+test "a full history on a spread forgets only the oldest tables" {
+    let g = SpreadGame.new(0)
+    for _ in 0..300u64 { g.slide(0) }
+    assert g.table.moves == 300 && g.count == HISTORY
+    for _ in 0..300u64 { g.undo() }
+    assert g.table.moves == 300 - HISTORY.to_u32() && g.count == 0
+}
+
+/// Where a piece is on the mat, in rooms, whichever way it is described.
+fn on_mat(shown: ShownTable, piece: ShownPiece) -> (f32, f32) {
+    if piece.card < 0 { return (piece.col, piece.row) }
+    let card = shown.cards[piece.card.to_u64()]
+    let x = piece.col - 2.0f32
+    let y = piece.row - 2.0f32
+    let cos = std.f32.cos(card.angle)
+    let sin = std.f32.sin(card.angle)
+    (card.x * SLOT_PITCH + x * cos * card.scale_x - y * sin * card.scale_x,
+        card.y * SLOT_PITCH + x * sin + y * cos)
+}
+
+test "nothing on a spread ever jumps, whatever is pressed" (seed: u64) {
+    let i = seed % 6
+    let g = SpreadGame.new(i)
+    let random: u64 = seed * 7919 + 17
+    let solution = spread_solution(i)
+    let moved: u64 = 0
+    for n in 0..300u64 {
+        let pick = next_random(mut random) % 24
+        let last = g.motion.shown()
+        if n % 50 < solution.len() && seed % 2 == 0 {
+            play(mut g, solution[n % 50])
+        } else if pick < 12 {
+            g.walk((pick % 4).to_i32())
+        } else if pick < 15 {
+            g.turn(pick - 12)
+        } else if pick < 18 {
+            g.slide(pick - 15)
+        } else if pick < 23 {
+            g.undo()
+        } else {
+            g.reset()
+        }
+        if n % 50 == 49 { g.reset() }
+        assert g.motion.goal.looks_like(g.table)
+        for _ in 0..(next_random(mut random) % 200 + 40) {
+            g.motion.tick(0.5)
+            let now = g.motion.shown()
+            for k in 0..SPREADS[i].count {
+                assert std.f32.abs(now.cards[k].x - last.cards[k].x) < 0.06
+                assert std.f32.abs(now.cards[k].y - last.cards[k].y) < 0.06
+                assert std.f32.abs(now.cards[k].lift - last.cards[k].lift) < 0.1
+                assert std.f32.abs(now.cards[k].scale_x - last.cards[k].scale_x) < 0.1
+                // A face changes only while the card is edge-on.
+                if now.cards[k].face != last.cards[k].face { assert now.cards[k].scale_x < 0.1 }
+            }
+            let here = on_mat(now, now.pawn)
+            let there = on_mat(last, last.pawn)
+            assert std.f32.abs(here.0 - there.0) < 0.6 && std.f32.abs(here.1 - there.1) < 0.6
+            if now.bead.visible && last.bead.visible {
+                let bead = on_mat(now, now.bead)
+                let was = on_mat(last, last.bead)
+                assert std.f32.abs(bead.0 - was.0) < 0.6 && std.f32.abs(bead.1 - was.1) < 0.6
+            }
+            moved += 1
+            last = now
+        }
+    }
+    assert moved > 300
+    run_spread(mut g, 4000)
+    assert g.motion.count == 0 && g.motion.from.looks_like(g.table)
+}
+
+test "a slide takes a fifth of a second, and bridges light only when two meet and rest" {
+    let g = SpreadGame.new(0)
+    // Two Across is dealt with one pair of bridges touching.
+    let dealt = g.motion.shown()
+    assert SPREADS[0].lit_bridges(dealt, 0) != 0 && SPREADS[0].lit_bridges(dealt, 1) != 0
+    g.slide(0)
+    run_spread(mut g, 100)
+    let halfway = g.motion.shown()
+    assert halfway.cards[0].x > 0.0 && halfway.cards[0].x < 1.0
+    assert halfway.cards[0].moving && SPREADS[0].lit_bridges(halfway, 0) == 0
+    run_spread(mut g, 101)
+    let done = g.motion.shown()
+    assert done.cards[0].x == 1.0 && done.cards[1].x == 0.0 && !done.cards[0].moving
+}
+
+test "the host can read a spread, and hand moves mean nothing to a single card" {
+    let handle = init(0)
+    defer { let _ = std.hot.try_box_take<Session>(handle) }
+    let s: [f32; 63] = [0.0; 63]
+    let info: [f32; 6] = [0.0; 6]
+    let layout: [u8; 250] = [0; 250]
+    assert spread_info(0, mut info) == 0 && spread_info(30, mut info) == 0
+    assert read_spread_state(handle, mut s) == 0
+    for action in [10i32, 11, 12, 20, 21, 22] { assert input(handle, action) }
+    assert take_events(handle) == 0
+    assert load_card(handle, 29) == 1
+    assert spread_info(29, mut info) == 6
+    assert info == [3.0, 2.0, 2.0, 1.0, 1.0, SLOT_PITCH]
+    assert read_spread_layout(29, 2, mut layout) == 250 && read_spread_layout(29, 3, mut layout) == 0
+    assert read_spread_layout(24, 2, mut layout) == 0 && read_spread_layout(23, 0, mut layout) == 0
+    // The single-card readers have nothing to say about a spread.
+    let single: [f32; 30] = [0.0; 30]
+    assert read_render_state(handle, mut single) == 0 && read_card_layout(handle, mut layout) == 0
+    // Folding and glass do nothing here.
+    assert input(handle, 7) && input(handle, 8)
+    assert take_events(handle) == 0
+    assert read_spread_state(handle, mut s) == 63
+    assert s[0] == 0.0 && s[1] == 0.0 && s[2] == 0.0 && s[4] == 1.0 && s[7] == 1.0 && s[62] == 1.0
+    // The last card is tacked down; the pawn's own card can not turn.
+    assert s[20 + 28 + 6] == 1.0 && s[20 + 28 + 9] == 0.0 && s[20 + 28 + 10] == -1.0
+    assert s[20 + 9] == 0.0 && s[20 + 14 + 9] == 1.0
+    // And back to a single card.
+    assert load_card(handle, 3) == 1
+    assert read_render_state(handle, mut single) == 30 && read_spread_state(handle, mut s) == 0
+}
+
+test "flip progress tells the two halves of a flip apart, on a card and on a spread" {
+    let halves: [u64; 2] = [0; 2]
+    let single = Motion.at(Pose {})
+    assert single.flip_progress() == 0.0
+    let over = Pose {}.after(.Flip)
+    single.step(Place { face: over.face, rot: over.rot, col: over.col, row: over.row })
+    let last: f32 = 0.0
+    for _ in 0..400u64 {
+        single.tick(1.0)
+        let t = single.flip_progress()
+        let shown = single.shown()
+        if t == 0.0 { continue }
+        assert t > last && t < 1.0
+        assert (shown.face == 1) == (t >= 0.5)
+        assert near(shown.scale_x, std.f32.abs(std.f32.cos(std.f32.PI * t)))
+        halves[if t < 0.5 { 0u64 } else { 1u64 }] += 1
+        last = t
+    }
+    assert halves[0] > 50 && halves[1] > 50
+    assert single.flip_progress() == 0.0
+    // Mirror Table turns a card over in its solution.
+    let g = SpreadGame.new(2)
+    let turned: u64 = 0
+    for choice in spread_solution(2) {
+        play(mut g, choice)
+        for _ in 0..1200u64 {
+            g.motion.tick(1.0)
+            let t = g.motion.flip_progress()
+            if t == 0.0 { continue }
+            turned += 1
+            assert g.motion.shown().cards[0].scale_x < 1.0 || g.motion.shown().cards[1].scale_x < 1.0
+        }
+        assert g.motion.flip_progress() == 0.0
+    }
+    assert turned > 100
+    assert flip_progress(0) == 0.0
+}

@@ -1,0 +1,23 @@
+/// The eight ways a square, two-sided card can lie on the table (dihedral group D4).
+namespace cardbound
+
+/// `face` is 0 (front) or 1 (back). `rot` is quarter turns clockwise on screen, 0 to 3.
+/// The back's own upright artwork is the horizontal mirror of the front.
+@derive(Copy, Eq)
+pub struct Orientation {
+    face: i32 = 0
+    rot: i32 = 0
+}
+
+pub fn Orientation.spin_cw(o: Orientation) -> Orientation {
+    Orientation { face: o.face, rot: (o.rot + 1) % 4 }
+}
+
+pub fn Orientation.spin_ccw(o: Orientation) -> Orientation {
+    Orientation { face: o.face, rot: (o.rot + 3) % 4 }
+}
+
+/// Turn the card over around the vertical screen axis.
+pub fn Orientation.flip(o: Orientation) -> Orientation {
+    Orientation { face: 1 - o.face, rot: (4 - o.rot) % 4 }
+}

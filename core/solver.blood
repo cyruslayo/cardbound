@@ -1,0 +1,371 @@
+/// Exhaustive breadth-first solver for any card. Used to prove cards, and later by a level editor.
+namespace cardbound
+
+@derive(Copy, Eq)
+pub struct Report {
+    solvable: bool = false
+    /// Par: the length of the shortest solution, or 0 if there is none.
+    min_moves: u32 = 0
+    /// How many different solutions are that short.
+    shortest_ways: u64 = 0
+    reachable_states: u64 = 0
+    /// Reachable states from which the exit can no longer be reached.
+    dead_end_states: u64 = 0
+}
+
+/// Which parts of the tide a card cannot be solved without.
+@derive(Copy, Eq)
+pub struct TideNeeds {
+    skiff: bool = false
+    /// The moon's pull.
+    tide: bool = false
+    /// Standing on a sunken bead, and a sunken bead that stops the skiff.
+    sunk_bead: bool = false
+    shoal: bool = false
+    /// Amber ink that lets the skiff by beneath the glass, and Moon ink that holds it there.
+    amber_lock: bool = false
+    moon_lock: bool = false
+    /// Riding: a skiff that moves with the pawn aboard.
+    ride: bool = false
+    skiff_shadow: bool = false
+}
+
+/// Which parts of the Looking-Glass Realm a card cannot be solved without.
+@derive(Copy, Eq)
+pub struct GlassNeeds {
+    /// Portals that anything goes through, then each kind of thing alone.
+    portals: bool = false
+    walker_warp: bool = false
+    wraith_warp: bool = false
+    bead_warp: bool = false
+    light_warp: bool = false
+    /// Standing on a portal whose partner is plugged.
+    plug: bool = false
+    /// The wraith, that it moves, that it crosses open water, and unlit mist.
+    wraith: bool = false
+    wraith_moves: bool = false
+    wade: bool = false
+    mist_walk: bool = false
+}
+
+/// Which mechanics a card cannot be solved without.
+@derive(Copy, Eq)
+pub struct Needs {
+    back: bool = false
+    gates: bool = false
+    spins: bool = false
+    doors: bool = false
+    beads: bool = false
+    folds: bool = false
+    glass: bool = false
+    /// Walking over a pinhole that the glass has sealed.
+    seals: bool = false
+    /// The lantern's light, the mirrors that turn it, and the Umbral Doors.
+    light: bool = false
+    mirrors: bool = false
+    umbra: bool = false
+    /// The shadow of the pawn, and of a bead.
+    pawn_shadow: bool = false
+    bead_shadow: bool = false
+    /// Light through Amber ink beneath the glass, and a shadow behind Moon ink there.
+    amber_light: bool = false
+    moon_shadow: bool = false
+}
+
+/// Moves a solution may use. Taking one away shows whether a card can be solved without it.
+@derive(Copy)
+pub struct Allowed {
+    /// Leaving the face the card starts on.
+    flip: bool = true
+    /// Entering a pinhole while the glass seals it.
+    cross_sealed: bool = true
+    /// Lifting the glass once it is down.
+    lift: bool = true
+    /// Glass lying on a folded card.
+    glaze_folded: bool = true
+    /// Laying or lifting the glass when that sets a bead rolling.
+    drop_by_glass: bool = true
+    /// Moving the wraith.
+    move_wraith: bool = true
+}
+
+pub fn Level.solve(level: Level) -> Report { level.explore(Allowed {}) }
+
+/// Solve using only the face the card starts on.
+pub fn Level.solve_on_one_face(level: Level) -> Report { level.explore(Allowed { flip: false }) }
+
+pub fn Level.needs(level: Level) -> Needs {
+    Needs {
+        back: !level.solve_on_one_face().solvable
+        gates: !level.without_gates(0).without_gates(1).solve().solvable
+        spins: !level.without_spins(0).without_spins(1).solve().solvable
+        doors: !level.with_doors_locked().solve().solvable
+        beads: !level.without_beads().solve().solvable
+        folds: !level.without_crease().solve().solvable
+        glass: !level.without_glass().solve().solvable
+        seals: !level.explore(Allowed { cross_sealed: false }).solvable
+        light: !level.without_lantern().solve().solvable
+        mirrors: !level.without_mirrors().solve().solvable
+        umbra: !level.with_umbra_locked().solve().solvable
+        pawn_shadow: !level.with_optics(Optics { pawn_shades: false }).solve().solvable
+        bead_shadow: !level.with_optics(Optics { beads_shade: false }).solve().solvable
+        amber_light: !level.with_optics(Optics { amber_clears: false }).solve().solvable
+        moon_shadow: !level.with_optics(Optics { moon_blocks: false }).solve().solvable
+    }
+}
+
+/// All false for a card without the tide.
+pub fn Level.tide_needs(level: Level) -> TideNeeds {
+    if !level.has_tide { return TideNeeds {} }
+    TideNeeds {
+        skiff: !level.without_skiff().solve().solvable
+        tide: !level.without_tide().solve().solvable
+        sunk_bead: !level.with_currents(Currents { beads_bear: false }).solve().solvable
+        shoal: !level.with_currents(Currents { beads_shoal: false }).solve().solvable
+        amber_lock: !level.with_currents(Currents { amber_opens: false }).solve().solvable
+        moon_lock: !level.with_currents(Currents { moon_holds: false }).solve().solvable
+        ride: !level.with_currents(Currents { carries: false }).solve().solvable
+        skiff_shadow: !level.with_optics(Optics { skiff_shades: false }).solve().solvable
+    }
+}
+
+/// All false for a card without portals or the wraith.
+pub fn Level.glass_needs(level: Level) -> GlassNeeds {
+    let needs = GlassNeeds {}
+    if level.find_on_view(PORTAL_A, false) is .Some(_) {
+        needs.portals = !level.without_portals().solve().solvable
+        needs.walker_warp = !level.with_glasswork(Glasswork { walker_warps: false }).solve().solvable
+        needs.wraith_warp = !level.with_glasswork(Glasswork { wraith_warps: false }).solve().solvable
+        needs.bead_warp = !level.with_glasswork(Glasswork { beads_warp: false }).solve().solvable
+        needs.light_warp = !level.with_glasswork(Glasswork { light_warps: false }).solve().solvable
+        needs.plug = !level.with_glasswork(Glasswork { plugs_bear: false }).solve().solvable
+    }
+    if level.has_wraith {
+        needs.wraith = !level.without_wraith().solve().solvable
+        needs.wraith_moves = !level.explore(Allowed { move_wraith: false }).solvable
+        needs.wade = !level.with_glasswork(Glasswork { wraith_wades: false }).solve().solvable
+        needs.mist_walk = !level.with_glasswork(Glasswork { wraith_mists: false }).solve().solvable
+    }
+    needs
+}
+
+/// The same card with its portals made empty rooms.
+pub fn Level.without_portals(level: Level) -> Level {
+    let plain = level.clone()
+    for i in 0..ROOMS { if is_portal(plain.tiles[i]) { plain.tiles[i] = EMPTY } }
+    plain
+}
+
+/// The same card with only the walker on it.
+pub fn Level.without_wraith(level: Level) -> Level {
+    let plain = level.clone()
+    plain.has_wraith = false
+    plain
+}
+
+/// The same card in a world where portals and the wraith do not do everything.
+pub fn Level.with_glasswork(level: Level, glasswork: Glasswork) -> Level {
+    let plain = level.clone()
+    plain.glasswork = glasswork
+    plain
+}
+
+/// The same card with its skiff taken away. The canals stay.
+pub fn Level.without_skiff(level: Level) -> Level {
+    let plain = level.clone()
+    plain.has_skiff = false
+    plain
+}
+
+/// The same card in still water.
+pub fn Level.without_tide(level: Level) -> Level {
+    let plain = level.clone()
+    plain.has_tide = false
+    plain
+}
+
+/// The same card in a world where water does not do everything.
+pub fn Level.with_currents(level: Level, currents: Currents) -> Level {
+    let plain = level.clone()
+    plain.currents = currents
+    plain
+}
+
+/// The same card with the lantern put out.
+pub fn Level.without_lantern(level: Level) -> Level {
+    let plain = level.clone()
+    plain.lantern = false
+    plain
+}
+
+/// The same card with its mirrors made empty rooms.
+pub fn Level.without_mirrors(level: Level) -> Level {
+    let plain = level.clone()
+    for i in 0..ROOMS {
+        if plain.tiles[i] == MIRROR_SLASH || plain.tiles[i] == MIRROR_BACK { plain.tiles[i] = EMPTY }
+    }
+    plain
+}
+
+/// The same card with its Umbral Doors made walls.
+pub fn Level.with_umbra_locked(level: Level) -> Level {
+    let plain = level.clone()
+    for i in 0..EDGES { if plain.edges[i] == UMBRA_DOOR { plain.edges[i] = WALL } }
+    plain
+}
+
+/// The same card in a world where light does not take notice of everything.
+pub fn Level.with_optics(level: Level, optics: Optics) -> Level {
+    let plain = level.clone()
+    plain.optics = optics
+    plain
+}
+
+/// The same card with every Sky-Gate on one face made a wall.
+pub fn Level.without_gates(level: Level, face: i32) -> Level {
+    let plain = level.clone()
+    let begin = room_index(face, 0, 0) * 4
+    for i in begin..begin + EDGES / 2 { if plain.edges[i] == SKY_GATE { plain.edges[i] = WALL } }
+    plain
+}
+
+/// The same card with its Gilded Doors made walls.
+pub fn Level.with_doors_locked(level: Level) -> Level {
+    let plain = level.clone()
+    for i in 0..EDGES { if plain.edges[i] == GILDED_DOOR { plain.edges[i] = WALL } }
+    plain
+}
+
+pub fn Level.without_beads(level: Level) -> Level {
+    let plain = level.clone()
+    plain.bead_count = 0
+    plain.beads = [NO_BEAD; 2]
+    plain
+}
+
+/// The same card on paper that cannot be folded.
+pub fn Level.without_crease(level: Level) -> Level {
+    let plain = level.clone()
+    plain.crease = NO_CREASE
+    plain
+}
+
+/// The same card with its glass taken away.
+pub fn Level.without_glass(level: Level) -> Level {
+    let plain = level.clone()
+    plain.glass = false
+    plain
+}
+
+/// The same card with every spin tile on one face made an empty room.
+pub fn Level.without_spins(level: Level, face: i32) -> Level {
+    let plain = level.clone()
+    let begin = room_index(face, 0, 0)
+    for i in begin..begin + ROOMS / 2 {
+        if plain.tiles[i] == SPIN_CW || plain.tiles[i] == SPIN_CCW { plain.tiles[i] = EMPTY }
+    }
+    plain
+}
+
+/// Everything about a place that matters to what can happen next. Two beads are interchangeable, so
+/// swapping them gives the same state. Who has the next move does not matter, because handing it over is free: only
+/// which travellers are on the side facing up does, and that follows from where they are.
+pub fn Place.state_key(p: Place) -> u64 {
+    let low = std.num.min(p.beads[0], p.beads[1]).to_u64()
+    let high = std.num.max(p.beads[0], p.beads[1]).to_u64()
+    let lie = p.rot.to_u64() * 4 + if p.folded { 2u64 } else { 0u64 } + if p.glazed { 1u64 } else { 0u64 }
+    // 0 without a skiff, so that other cards keep the keys they always had.
+    let skiff = if p.skiff == NO_SKIFF { 0u64 } else { p.skiff.to_u64() }
+    // So is this without the wraith. The pawn's room only tells which side is up along with `away`.
+    let wraith = if p.wraith == NO_WRAITH { 0u64 } else { p.wraith.to_u64() * 2 + if p.away { 1u64 } else { 0u64 } }
+    ((((wraith * 50 + skiff) * 50 + p.pawn_room().to_u64()) * 16 + lie) * 51 + low) * 51 + high
+}
+
+/// Counting stops here, so that a huge card cannot overflow it.
+priv const MANY_WAYS: u64 = 1000000
+
+priv fn Allowed.permits(allowed: Allowed, level: Level, from: Place, to: Place) -> bool {
+    if to.face != from.face && !allowed.flip { return false }
+    if to.wraith != from.wraith && !allowed.move_wraith { return false }
+    if to.glazed && to.folded && !allowed.glaze_folded { return false }
+    if to.glazed != from.glazed {
+        return (allowed.lift || to.glazed) && (allowed.drop_by_glass || to.beads == from.beads)
+    }
+    let entered = to.col != from.col || to.row != from.row
+    let sealed = entered && to.glazed && level.feature_at(to.face, to.col, to.row, Cover { folded: to.folded }) == PINHOLE
+    allowed.cross_sealed || !sealed
+}
+
+/// How many kinds of move a card has: four ways to walk, then folding, then the glass, then four ways for the wraith.
+pub fn Level.choices(level: Level) -> i32 { if level.has_wraith { 10 } else { 6 } }
+
+/// One kind of move, or `.None` if it is refused.
+pub fn Level.try_move(level: Level, at: Place, choice: i32) -> Option<Place> {
+    if choice < 4 { return level.step(at, choice) }
+    if choice == 4 { return level.toggle_fold(at) }
+    if choice == 5 { return level.toggle_glass(at) }
+    let .Some(done) = level.stride(at, WRAITH, choice - 6) else { return .None }
+    .Some(done.place)
+}
+
+pub fn Level.explore(level: Level, allowed: Allowed) -> Report {
+    let start = level.start()
+    // A state's number is its position in `queue`, `distance` and `ways`.
+    let known = Map.new<u64, u64>()
+    let queue: Vec<Place> = [start]
+    let distance: Vec<u32> = [0]
+    let ways: Vec<u64> = [1]
+    known.insert(start.state_key(), 0)
+    let report = Report {}
+    let links: Vec<(u64, u64)> = []
+    let here: u64 = 0
+    while here < queue.len() {
+        let at = queue[here]
+        if at.won {
+            // States come out nearest first, so the first exit found sets the par.
+            if !report.solvable {
+                report.solvable = true
+                report.min_moves = distance[here]
+            }
+            if distance[here] == report.min_moves { report.shortest_ways += ways[here] }
+            here += 1
+            continue
+        }
+        for choice in 0..level.choices() {
+            let .Some(to) = level.try_move(at, choice) else { continue }
+            if !allowed.permits(level, at, to) { continue }
+            let key = to.state_key()
+            let there = known.lookup(key) ?? queue.len()
+            if there == queue.len() {
+                known.insert(key, there)
+                queue.push(to)
+                distance.push(distance[here] + 1)
+                ways.push(0)
+            }
+            links.push((here, there))
+            if distance[there] == distance[here] + 1 {
+                ways[there] = std.num.min(ways[there] + ways[here], MANY_WAYS)
+            }
+        }
+        here += 1
+    }
+    // Spread hope backwards from the exit. Whatever it never reaches is a dead end.
+    let hopeful: Vec<bool> = []
+    for p in queue { hopeful.push(p.won) }
+    let changed = true
+    while changed {
+        changed = false
+        let left = links.len()
+        while left > 0 {
+            left -= 1
+            let link = links[left]
+            if hopeful[link.1] && !hopeful[link.0] {
+                hopeful[link.0] = true
+                changed = true
+            }
+        }
+    }
+    report.reachable_states = queue.len()
+    for hope in hopeful { if !hope { report.dead_end_states += 1 } }
+    report
+}

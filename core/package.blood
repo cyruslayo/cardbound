@@ -1,0 +1,15 @@
+Package {
+    name: "cardbound"
+    version: "0.1.0"
+    toolchain: "0.0.22"
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "init", "input", "tick", "read_render_state", "read_card_layout",
+            "card_count", "card_par", "card_suit", "card_crease", "card_has_glass",
+            "read_card_title", "load_card", "take_events",
+            "card_has_lantern", "read_lantern_state", "read_tidal_state", "read_looking_glass_state",
+            "spread_info", "read_spread_layout", "read_spread_state", "flip_progress", "read_spread_elements",
+        ]
+    }
+}

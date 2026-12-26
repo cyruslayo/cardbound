@@ -1,0 +1,625 @@
+/// Suit VI: the lantern's light, Dense Mist, mirrors, shadows and Umbral Doors.
+namespace cardbound
+
+/// Where Suit VI begins in `CARDS`. Its card ids are 6 higher.
+const LANTERNS: u64 = 24
+
+/// One shortest solution of each lantern card, as screen moves.
+const LANTERN_KEYS: [str; 6] = [
+    "sdsdsssaa",
+    "waswawawwwds",
+    "dwddwwawawaas",
+    "sadwdawdwdwaaa",
+    "wgagssdsdsdsaawagss",
+    "gagfgddwwaassgfgwgdwwwdwdw",
+]
+
+/// Both faces open all over, with the lantern lit and no windows yet.
+fn lamplit() -> Level {
+    let level = Level.parse(OPEN_FACE, OPEN_FACE)
+    level.lantern = true
+    level
+}
+
+fn cut_window(mut level: Level, face: i32, col: i32, row: i32, dir: i32) {
+    level.edges[room_index(face, col, row) * 4 + dir.to_u64()] = WINDOW
+}
+
+fn lay_tile(mut level: Level, face: i32, col: i32, row: i32, tile: u8) { level.tiles[room_index(face, col, row)] = tile }
+
+/// Whether exactly these rooms of the front, as columns and rows, are lit.
+fn lights_only(light: Light, rooms: Vec<(i32, i32)>) -> bool {
+    let wanted: u64 = 0
+    for room in rooms { wanted |= 1u64 << room_index(0, room.0, room.1) }
+    light.lit == wanted
+}
+
+// ---- Every lantern card, proven by the solver ----
+
+test "every lantern card's par is its exact shortest solution, and it has no dead ends" {
+    let pars: [u32; 6] = [9, 12, 13, 14, 19, 26]
+    let states: [u64; 6] = [43, 55, 54, 103, 224, 256]
+    assert CARDS.len() >= LANTERNS + 6
+    for i in 0..6u64 {
+        let report = CARDS[LANTERNS + i].level.solve()
+        assert report.solvable && report.min_moves == pars[i] && CARDS[LANTERNS + i].par == pars[i]
+        assert report.reachable_states == states[i]
+        assert report.dead_end_states == 0
+        assert report.shortest_ways <= 2
+    }
+}
+
+test "every lantern card needs exactly the mechanics it teaches" {
+    assert CARDS[24].level.needs() == Needs { spins: true, light: true }
+    assert CARDS[25].level.needs() == Needs { spins: true, light: true, mirrors: true }
+    assert CARDS[26].level.needs() == Needs { spins: true, light: true, umbra: true, pawn_shadow: true }
+    assert CARDS[27].level.needs() == Needs {
+        back: true, spins: true, doors: true, beads: true, light: true, mirrors: true, umbra: true, bead_shadow: true
+    }
+    assert CARDS[28].level.needs() == Needs {
+        back: true, spins: true, glass: true, light: true, mirrors: true, umbra: true, amber_light: true, moon_shadow: true
+    }
+    assert CARDS[29].level.needs() == Needs {
+        back: true, gates: true, spins: true, doors: true, beads: true, folds: true, glass: true, light: true
+        mirrors: true, umbra: true, amber_light: true
+    }
+}
+
+test "Suit VI teaches what it says" {
+    // First Light has nothing but mist and a way to turn. It starts dark.
+    for tile in [SHADOW_SEAL, MIRROR_SLASH, MIRROR_BACK, PINHOLE] { assert count_tiles(CARDS[24].level, 0, tile) == 0 }
+    for i in 24..26u64 { assert CARDS[i].level.trace_lantern(CARDS[i].level.start()).lit == 0 }
+    // Angled Brass needs both kinds of mirror.
+    assert !without_tile(CARDS[25].level, MIRROR_SLASH).solve().solvable
+    assert !without_tile(CARDS[25].level, MIRROR_BACK).solve().solvable
+    // Your Own Shadow starts with its seal lit and its door shut. Every time the pawn goes through, only its own
+    // shadow holds the door.
+    let start = CARDS[26].level.start()
+    assert CARDS[26].level.seals_lit(CARDS[26].level.trace_lantern(start)) == 1 && !CARDS[26].level.umbra_open(start)
+    let ghost = CARDS[26].level.with_optics(Optics { pawn_shades: false })
+    let passes: u64 = 0
+    for at in reachable(CARDS[26].level) {
+        for dir in 0..4i32 {
+            if CARDS[26].level.step(at, dir) is .None { continue }
+            if CARDS[26].level.edges[at.pawn_room().to_u64() * 4 + dir.to_u64()] != UMBRA_DOOR { continue }
+            passes += 1
+            assert !ghost.umbra_open(at)
+        }
+    }
+    assert passes > 0
+    // Mist costs moves: without it there would be a shorter way. (Your Own Shadow is about the seal.)
+    for i in [24u64, 25, 27, 28, 29] { assert without_tile(CARDS[i].level, MIST).solve().min_moves < CARDS[i].par }
+}
+
+/// Plays a card's solution and counts the steps into mist that would be dark, and the steps through Umbral Doors that
+/// would be shut, if light behaved as `optics` says.
+fn relied_on(card: u64, optics: Optics) -> (u64, u64) {
+    let changed = CARDS[card].level.with_optics(optics)
+    let g = Game.new(card)
+    let mist: u64 = 0
+    let doors: u64 = 0
+    for k in 0..LANTERN_KEYS[card - LANTERNS].len() {
+        let before = g.place
+        let key = LANTERN_KEYS[card - LANTERNS].byte(k)
+        press(mut g, key)
+        if key == 'f' || key == 'g' { continue }
+        let after = g.place
+        let entered = room_index(after.face, after.col, after.row)
+        if !after.folded && CARDS[card].level.tiles[entered] == MIST && !changed.trace_lantern(before).reaches(entered) {
+            mist += 1
+        }
+        let edge = CARDS[card].level.edges[before.pawn_room().to_u64() * 4 + local_dir(key_dir(key), before.rot).to_u64()]
+        if edge == UMBRA_DOOR && !changed.umbra_open(before) { doors += 1 }
+    }
+    (mist, doors)
+}
+
+test "Eclipse and Gold: a bead at rest in the beam holds the Umbral Door open" {
+    assert relied_on(27, Optics { beads_shade: false }).1 > 0
+    assert relied_on(27, Optics {}).1 == 0
+}
+
+test "Amber Prism: the beam goes through amber to part the mist, and moon ink stops it to shade the seal" {
+    assert relied_on(28, Optics { amber_clears: false }).0 > 0
+    assert relied_on(28, Optics { moon_blocks: false }).1 > 0
+}
+
+test "The Lantern Crown: fold, glass, bead, beam and mist all meet" {
+    // The glass has to be laid on the folded card.
+    assert !CARDS[29].level.explore(Allowed { glaze_folded: false }).solvable
+    // On the way there is a place where the card is folded under the glass, with the bead, a beam and mist in view.
+    let g = Game.new(29)
+    let met: u64 = 0
+    let crossed: u64 = 0
+    for k in 0..LANTERN_KEYS[5].len() {
+        press(mut g, LANTERN_KEYS[5].byte(k))
+        let at = g.place
+        let .Some(under) = CARDS[29].level.paper_at(at.pawn_room(), at.folded) else { assert false; return }
+        if CARDS[29].level.tiles[under] == MIST { crossed += 1 }
+        // The bead lies on the paper in view, not under it.
+        if at.beads[0].to_i32() / 25 != at.face { continue }
+        if !at.folded || !at.glazed || CARDS[29].level.trace_lantern(at).count == 0 { continue }
+        for col in 0..SIZE {
+            for row in 0..SIZE {
+                let room = room_index(at.face, col, row).to_u8()
+                let .Some(paper) = CARDS[29].level.paper_at(room, at.folded) else { continue }
+                if CARDS[29].level.tiles[paper] == MIST { met += 1 }
+            }
+        }
+    }
+    assert met > 0 && crossed > 0
+}
+
+test "Umbral Doors never flicker, light agrees with them, and beams fit their buffer in every reachable place" {
+    let checked: u64 = 0
+    for i in 0..CARDS.len() {
+        for at in reachable(CARDS[i].level) {
+            assert !CARDS[i].level.umbra_flickers(at)
+            let light = CARDS[i].level.trace_lantern(at)
+            if i < LANTERNS { assert light.lit == 0 && !CARDS[i].level.umbra_open(at) }
+            // The doors stand as the light they let through says they should.
+            let shaded = CARDS[i].level.seal_count() > 0 && CARDS[i].level.seals_lit(light) == 0
+            assert CARDS[i].level.umbra_open(at) == shaded
+            assert light.count < MAX_BEAMS && light.shadow_count < MAX_SHADOWS
+            assert CARDS[i].level.settle(at) == at
+            checked += 1
+        }
+    }
+    assert checked > 5000
+}
+
+test "Suits I to V contain nothing of the lantern's" {
+    for i in 0..LANTERNS {
+        assert !CARDS[i].level.lantern
+        for edge in CARDS[i].level.edges { assert edge < WINDOW }
+        for tile in CARDS[i].level.tiles { assert tile < MIST }
+    }
+    for i in 0..SOVEREIGNS.to_u64() {
+        for k in 0..SPREADS[i].count {
+            for edge in SPREADS[i].cards[k].level.edges { assert edge < WINDOW }
+            for tile in SPREADS[i].cards[k].level.tiles { assert tile < MIST }
+        }
+    }
+    for card in CARDS { assert card.level.optics == Optics {} }
+}
+
+// ---- Light ----
+
+test "light comes in from the left of the screen only, through windows that face it, however the card lies" {
+    for face in 0..2i32 {
+        for side in 0..4i32 {
+            for i in 0..SIZE {
+                let level = lamplit()
+                let col = match side { 1 => 4, 3 => 0, _ => i }
+                let row = match side { 0 => 0, 2 => 4, _ => i }
+                cut_window(mut level, face, col, row, side)
+                for rot in 0..4i32 {
+                    // The pawn stands out of the way, on a room of another line.
+                    let away = (i + 1) % SIZE
+                    let at = if side % 2 == 1 { Place { face, rot, col: 2, row: away } } else { Place { face, rot, col: away, row: 2 } }
+                    let light = level.trace_lantern(at)
+                    // Screen directions are local ones turned by `rot`.
+                    if (side + rot) % 4 != 3 {
+                        assert light.lit == 0 && light.count == 0
+                        continue
+                    }
+                    let wanted: u64 = 0
+                    for k in 0..SIZE {
+                        let room = if side % 2 == 1 { room_index(face, k, i) } else { room_index(face, i, k) }
+                        wanted |= 1u64 << room
+                    }
+                    assert light.lit == wanted && light.count == 1
+                    // Seen from the other side of the card, the window is out of the light.
+                    assert level.trace_lantern(Place { face: 1 - face, ..at }).lit == 0
+                }
+            }
+        }
+    }
+}
+
+test "a window is a wall to pawn and beads" {
+    let level = lamplit()
+    for i in 0..SIZE {
+        cut_window(mut level, 0, 0, i, 3)
+        cut_window(mut level, 0, i, 4, 2)
+    }
+    assert level.step(Place { col: 0, row: 2 }, 3) is .None
+    assert level.step(Place { col: 2, row: 4 }, 2) is .None
+    let bead = Place { col: 4, row: 0, beads: [room_index(0, 1, 4).to_u8(), NO_BEAD] }
+    assert level.settle(bead) == bead
+}
+
+test "a slash turns light between north and east and between south and west, and a backslash the other way" {
+    assert [reflect(MIRROR_SLASH, 0), reflect(MIRROR_SLASH, 1), reflect(MIRROR_SLASH, 2), reflect(MIRROR_SLASH, 3)] == [1i32, 0, 3, 2]
+    assert [reflect(MIRROR_BACK, 0), reflect(MIRROR_BACK, 1), reflect(MIRROR_BACK, 2), reflect(MIRROR_BACK, 3)] == [3i32, 2, 1, 0]
+    for tile in [EMPTY, MIST, SHADOW_SEAL, EXIT] { for dir in 0..4i32 { assert reflect(tile, dir) == dir } }
+    // Light heading right goes up at a slash and down at a backslash.
+    let level = lamplit()
+    cut_window(mut level, 0, 0, 2, 3)
+    let at = Place { col: 4, row: 4 }
+    lay_tile(mut level, 0, 2, 2, MIRROR_SLASH)
+    let up = level.trace_lantern(at)
+    assert lights_only(up, [(0, 2), (1, 2), (2, 2), (2, 1), (2, 0)])
+    assert up.count == 2
+    assert up.beams[0] == Beam { from_col: -0.5, from_row: 2.0, to_col: 2.0, to_row: 2.0 }
+    assert up.beams[1] == Beam { from_col: 2.0, from_row: 2.0, to_col: 2.0, to_row: -0.5 }
+    lay_tile(mut level, 0, 2, 2, MIRROR_BACK)
+    assert lights_only(level.trace_lantern(at), [(0, 2), (1, 2), (2, 2), (2, 3), (2, 4)])
+    // Four mirrors send it round and across itself.
+    lay_tile(mut level, 0, 2, 2, EMPTY)
+    lay_tile(mut level, 0, 3, 2, MIRROR_SLASH)
+    lay_tile(mut level, 0, 3, 0, MIRROR_BACK)
+    lay_tile(mut level, 0, 1, 0, MIRROR_SLASH)
+    let round = level.trace_lantern(at)
+    assert lights_only(round, [(0, 2), (1, 2), (2, 2), (3, 2), (3, 1), (3, 0), (2, 0), (1, 0), (1, 1), (1, 3), (1, 4)])
+    assert round.count == 4
+}
+
+test "light always comes to an end, whatever mirrors it meets" (seed: u64) {
+    let random: u64 = seed * 7717 + 5
+    let turned: u64 = 0
+    for _ in 0..200u64 {
+        let level = lamplit()
+        for i in 0..SIZE {
+            cut_window(mut level, 0, 0, i, 3)
+            cut_window(mut level, 0, i, 0, 0)
+        }
+        for k in 0..25u64 {
+            level.tiles[k] = [EMPTY, MIRROR_SLASH, MIRROR_BACK][next_random(mut random) % 3]
+        }
+        let at = Place { col: (next_random(mut random) % 5).to_i32(), row: 2, rot: (next_random(mut random) % 4).to_i32() }
+        let light = level.trace_lantern(at)
+        assert light.count <= MAX_BEAMS && light.shadow_count <= MAX_SHADOWS
+        assert (light.lit == 0) == (at.rot > 0 && at.rot != 3)
+        if light.count > 5 { turned += 1 }
+    }
+    assert turned > 0
+}
+
+test "the pawn and beads stop a beam, are lit themselves, and hide a mirror beneath them" {
+    let level = lamplit()
+    cut_window(mut level, 0, 0, 2, 3)
+    lay_tile(mut level, 0, 2, 2, MIRROR_SLASH)
+    let bead = room_index(0, 2, 2).to_u8()
+    let on_mirror = [Place { col: 2, row: 2 }, Place { col: 4, row: 4, beads: [bead, NO_BEAD] }, Place { col: 4, row: 4, beads: [NO_BEAD, bead] }]
+    for at in on_mirror {
+        let light = level.trace_lantern(at)
+        assert lights_only(light, [(0, 2), (1, 2), (2, 2)])
+        assert light.count == 1 && light.beams[0].to_col == 2.0
+        // The shadow lies where the light would have gone: up from the mirror.
+        assert light.shadow_count == 1
+        assert light.shadows[0] == Beam { from_col: 2.0, from_row: 2.0, to_col: 2.0, to_row: -0.5 }
+    }
+    // A bead on the hidden face, at the same column and row, does not.
+    let under = Place { col: 4, row: 4, beads: [room_index(1, 2, 2).to_u8(), NO_BEAD] }
+    assert lights_only(level.trace_lantern(under), [(0, 2), (1, 2), (2, 2), (2, 1), (2, 0)])
+    // The solver can take a shadow away.
+    assert level.with_optics(Optics { pawn_shades: false }).trace_lantern(on_mirror[0]).shadow_count == 0
+    assert level.with_optics(Optics { beads_shade: false }).trace_lantern(on_mirror[1]).shadow_count == 0
+}
+
+test "light passes what is open and stops at what is shut, from either side" {
+    // A beam runs from left to right along row 2, across the edge between columns 1 and 2, in every orientation.
+    let checked: u64 = 0
+    for rot in 0..4i32 {
+        let east = local_dir(1, rot)
+        let west = (east + 2) % 4
+        let near_col = 2 + step_col(west)
+        let near_row = 2 + step_row(west)
+        let first = room_index(0, 2 + 2 * step_col(west), 2 + 2 * step_row(west))
+        let far = room_index(0, 2, 2)
+        let away = Place { rot, col: 2 + step_col((east + 1) % 4), row: 2 + step_row((east + 1) % 4) }
+        for case in [(OPEN, false, true), (OPEN, true, true), (WALL, false, false), (WALL, true, false), (WINDOW, false, false),
+            (AMBER, false, false), (AMBER, true, true), (MOON, false, true), (MOON, true, false), (GILDED_DOOR, false, false),
+            (UMBRA_DOOR, false, false)] {
+            let level = lamplit()
+            level.glass = true
+            level.edges[first * 4 + west.to_u64()] = WINDOW
+            ink(mut level, 0, near_col, near_row, east, case.0)
+            let light = level.trace_lantern(Place { glazed: case.1, ..away })
+            assert light.reaches(first) && light.reaches(far) == case.2
+            checked += 1
+        }
+        // A Gilded Door lets light by once its plate is weighed down.
+        let gilded = lamplit()
+        gilded.edges[first * 4 + west.to_u64()] = WINDOW
+        ink(mut gilded, 0, near_col, near_row, east, GILDED_DOOR)
+        gilded.tiles[room_index(1, 0, 0)] = PLATE
+        assert gilded.trace_lantern(Place { beads: [room_index(1, 0, 0).to_u8(), NO_BEAD], ..away }).reaches(far)
+        assert !gilded.trace_lantern(Place { beads: [room_index(1, 1, 0).to_u8(), NO_BEAD], ..away }).reaches(far)
+    }
+    assert checked == 44
+    // Sky-Gates open up the screen, so only a beam that a mirror has sent up or down can meet an open one.
+    for tile in [MIRROR_SLASH, MIRROR_BACK] {
+        for rot in 0..4i32 {
+            for leads_on in [false, true] {
+                let level = lamplit()
+                let side = lantern_side(rot)
+                let east = (side + 2) % 4
+                level.edges[room_index(0, 2 + 2 * step_col(side), 2 + 2 * step_row(side)) * 4 + side.to_u64()] = WINDOW
+                lay_tile(mut level, 0, 2, 2, tile)
+                let way = reflect(tile, east)
+                let edge = room_index(0, 2, 2) * 4 + way.to_u64()
+                level.edges[edge] = if leads_on { SKY_GATE } else { WALL }
+                level.edges[other_side(edge)] = if leads_on { WALL } else { SKY_GATE }
+                let gate_dir = if leads_on { way } else { (way + 2) % 4 }
+                let at = Place { rot, col: 2 + step_col(east), row: 2 + step_row(east) }
+                assert level.trace_lantern(at).reaches(room_index(0, 2 + step_col(way), 2 + step_row(way))) == points_up(gate_dir, rot)
+            }
+        }
+    }
+}
+
+test "light crosses a folded seam only if both sheets let it, and folded-away windows are gone" {
+    let level = creased(LEFT_FLAP)
+    level.lantern = true
+    // Folded, the flap's columns 3 and 4 of the back lie over columns 2 and 3 of the front, and 0 and 1 are gone.
+    cut_window(mut level, 0, 0, 2, 3)
+    let at = Place { col: 4, row: 0 }
+    assert lights_only(level.trace_lantern(at), [(0, 2), (1, 2), (2, 2), (3, 2), (4, 2)])
+    assert level.trace_lantern(Place { folded: true, ..at }).lit == 0
+    // From above, along the flap's edge: a window at the top of the back's column 3 shows at front column 2.
+    let turned = Place { col: 4, row: 4, rot: 3, folded: true }
+    cut_window(mut level, 1, 3, 0, 0)
+    lay_tile(mut level, 1, 3, 2, MIRROR_BACK)
+    let light = level.trace_lantern(turned)
+    // Down column 2, right at the mirror, over the seam at the flap's tip and onto the front's column 4.
+    for room in [(1i32, 3i32, 0i32), (1, 3, 1), (1, 3, 2), (1, 4, 2), (0, 4, 2)] { assert light.reaches(room_index(room.0, room.1, room.2)) }
+    assert light.count == 2 && light.beams[1] == Beam { from_col: 2.0, from_row: 2.0, to_col: 4.5, to_row: 2.0 }
+    // Either edge can stop it.
+    let tip = room_index(1, 4, 2) * 4 + 1
+    let inner = room_index(0, 4, 2) * 4 + 3
+    for edge in [tip, inner] {
+        let shut = level.clone()
+        shut.edges[edge] = WALL
+        assert shut.trace_lantern(turned).reaches(room_index(1, 4, 2)) && !shut.trace_lantern(turned).reaches(room_index(0, 4, 2))
+    }
+    // An Umbral Door may stand in a notch, and needs its seal in the dark.
+    let door = level.clone()
+    door.edges[tip] = UMBRA_DOOR
+    lay_tile(mut door, 1, 0, 0, SHADOW_SEAL)
+    assert door.umbra_open(turned) && door.trace_lantern(turned).reaches(room_index(0, 4, 2))
+    assert door.step(Place { col: 3, row: 2, folded: true }, 1) is .Some(_)
+    lay_tile(mut door, 1, 0, 0, EMPTY)
+    lay_tile(mut door, 1, 3, 1, SHADOW_SEAL)
+    assert !door.umbra_open(turned) && !door.trace_lantern(turned).reaches(room_index(0, 4, 2))
+}
+
+// ---- Mist ----
+
+test "Dense Mist keeps the pawn out unless it is lit, lets it out always, and does nothing to beads" {
+    let level = lamplit()
+    cut_window(mut level, 0, 0, 2, 3)
+    lay_tile(mut level, 0, 2, 2, MIST)
+    lay_tile(mut level, 0, 2, 1, MIST)
+    // Lit, from above, from below and from the right, towards the lantern.
+    assert level.step(Place { col: 2, row: 3 }, 0) is .Some(_)
+    assert level.step(Place { col: 3, row: 2 }, 3) is .Some(_)
+    // In the pawn's own shadow.
+    assert level.step(Place { col: 1, row: 2 }, 1) is .None
+    // Turned away from the lantern, or never lit at all.
+    for rot in 1..4i32 { assert level.step(Place { col: 2, row: 3, rot }, 0) is .None }
+    for from in [(1i32, 1i32, 1i32), (3, 1, 3), (2, 0, 2)] { assert level.step(Place { col: from.0, row: from.1 }, from.2) is .None }
+    // Standing in it when the light goes out, the pawn can leave, but not into more mist.
+    let inside = Place { col: 2, row: 2, rot: 2 }
+    assert level.trace_lantern(inside).lit == 0
+    for dir in [1i32, 2, 3] { assert level.step(inside, dir) is .Some(_) }
+    assert level.step(inside, 0) is .None
+    // A bead rolls straight down through both.
+    let bead = level.settle(Place { col: 4, row: 4, rot: 0, beads: [room_index(0, 2, 0).to_u8(), NO_BEAD] })
+    assert bead.beads[0] == room_index(0, 2, 4).to_u8()
+}
+
+test "a pawn whose light goes out under the glass is not trapped, and mist it can not enter is a bump that costs nothing" {
+    // Moon ink lets the beam by until the glass comes down.
+    let level = lamplit()
+    level.glass = true
+    cut_window(mut level, 0, 0, 2, 3)
+    ink(mut level, 0, 0, 2, 1, MOON)
+    lay_tile(mut level, 0, 2, 2, MIST)
+    let .Some(inside) = level.step(Place { col: 2, row: 3 }, 0) else { assert false; return }
+    let .Some(dark) = level.toggle_glass(inside) else { assert false; return }
+    assert level.trace_lantern(inside).reaches(12) && !level.trace_lantern(dark).reaches(12)
+    for dir in 0..4i32 { assert level.step(dark, dir) is .Some(_) }
+    // Walk First Light up to its first mist while it is dark. The spin is not taken, so nothing lights it.
+    let g = Game.new(LANTERNS)
+    for k in 0..3u64 { press(mut g, "dwd".byte(k)) }
+    let before = g.place
+    let _ = g.take_events()
+    press(mut g, "d".byte(0))
+    assert g.place == before && g.take_events() == BUMP && g.count == 3
+}
+
+// ---- Shadow Seals and Umbral Doors ----
+
+test "Umbral Doors open while every seal on either face is in shadow, for pawn, beads and light" {
+    let level = lamplit()
+    cut_window(mut level, 0, 0, 2, 3)
+    lay_tile(mut level, 0, 3, 2, SHADOW_SEAL)
+    lay_tile(mut level, 1, 3, 2, SHADOW_SEAL)
+    ink(mut level, 0, 1, 1, 1, UMBRA_DOOR)
+    ink(mut level, 0, 4, 1, 2, UMBRA_DOOR)
+    assert level.seal_count() == 2
+    let lit = Place { col: 1, row: 1 }
+    assert level.seals_lit(level.trace_lantern(lit)) == 1 && !level.umbra_open(lit)
+    assert level.step(lit, 1) is .None && level.step(Place { col: 2, row: 1 }, 3) is .None
+    // The pawn's shadow, a bead's shadow, or turning the card opens them, both ways.
+    let shaded = [Place { col: 1, row: 1, beads: [room_index(0, 0, 2).to_u8(), NO_BEAD] }, Place { col: 1, row: 1, rot: 1 }]
+    for at in shaded {
+        assert level.umbra_open(at) && level.can_leave(at, 1)
+        assert level.can_leave(Place { col: 2, ..at }, 3)
+    }
+    assert level.umbra_open(Place { col: 1, row: 2 }) && level.umbra_open(Place { col: 2, row: 2 })
+    // Standing on the seal does not shade it.
+    assert !level.umbra_open(Place { col: 3, row: 2 })
+    // On the back, the back's seal matters and the front's is dark.
+    assert level.umbra_open(Place { face: 1, col: 0, row: 0 })
+    // A bead is held up by a shut door, and falls through an open one.
+    let above = Place { col: 1, row: 0, beads: [room_index(0, 4, 0).to_u8(), NO_BEAD] }
+    assert level.settle(above).beads[0] == room_index(0, 4, 1).to_u8()
+    assert level.settle(Place { col: 1, row: 2, ..above }).beads[0] == room_index(0, 4, 4).to_u8()
+    // Without a seal they stay shut.
+    let none = level.clone()
+    lay_tile(mut none, 0, 3, 2, EMPTY)
+    lay_tile(mut none, 1, 3, 2, EMPTY)
+    assert !none.umbra_open(shaded[0])
+}
+
+test "a door that would light its own seal stays shut, and is reported" {
+    let level = lamplit()
+    cut_window(mut level, 0, 0, 2, 3)
+    ink(mut level, 0, 1, 2, 1, UMBRA_DOOR)
+    lay_tile(mut level, 0, 3, 2, SHADOW_SEAL)
+    let at = Place { col: 4, row: 4 }
+    assert level.umbra_flickers(at) && !level.umbra_open(at)
+    assert !level.umbra_flickers(Place { col: 1, row: 2 }) && level.umbra_open(Place { col: 1, row: 2 })
+}
+
+// ---- Playing them ----
+
+test "every lantern card is won at par, and undo and reset restore the light and doors exactly" {
+    for i in 0..6u64 {
+        let card = LANTERNS + i
+        let g = Game.new(card)
+        let places: Vec<Place> = []
+        let parted: u64 = 0
+        let latched: u64 = 0
+        for k in 0..LANTERN_KEYS[i].len() {
+            assert !g.place.won
+            let before = g.place
+            places.push(before)
+            press(mut g, LANTERN_KEYS[i].byte(k))
+            assert g.place.moves == (k + 1).to_u32()
+            let events = g.take_events()
+            assert events & BUMP == 0
+            let was = CARDS[card].level.trace_lantern(before)
+            let now = CARDS[card].level.trace_lantern(g.place)
+            assert (events & MIST_PART != 0) == CARDS[card].level.mist_parts(was, now)
+            assert (events & UMBRA_LATCH != 0) == (CARDS[card].level.umbra_open(before) != CARDS[card].level.umbra_open(g.place))
+            if events & MIST_PART != 0 { parted += 1 }
+            if events & UMBRA_LATCH != 0 { latched += 1 }
+        }
+        assert g.place.won && g.place.moves == CARDS[card].par
+        assert parted > 0 && (latched > 0) == (i >= 2)
+        while places.len() > 0 {
+            let before = places.pop()?
+            g.undo()
+            assert g.take_events() == UNDO
+            assert g.place == before && g.motion.goal == before.pose()
+            assert CARDS[card].level.umbra_open(g.place) == CARDS[card].level.umbra_open(before)
+        }
+        for k in 0..LANTERN_KEYS[i].len() { press(mut g, LANTERN_KEYS[i].byte(k)) }
+        g.reset()
+        assert g.place == CARDS[card].level.start()
+        for _ in 0..9000u64 { g.motion.tick(1.0) }
+        for _ in 0..200u64 { g.tick(1.0) }
+        assert g.motion.count == 0 && g.motion.from == g.place.pose()
+        assert g.glow == CARDS[card].level.glow_of(g.place) && g.beam == 1.0
+    }
+}
+
+test "mist parting and doors latching have their own events" {
+    // First Light: the spin lets the light in. Walking back through it afterwards parts nothing new.
+    let g = Game.new(LANTERNS)
+    press(mut g, "s".byte(0))
+    assert g.take_events() == STEP | SPIN | MIST_PART
+    g.undo()
+    assert g.take_events() == UNDO
+    // Your Own Shadow: a plain step can unlatch the door, or latch it again. Taking it back tells of neither.
+    let h = Game.new(26)
+    let steps: u64 = 0
+    for k in 0..LANTERN_KEYS[2].len() {
+        press(mut h, LANTERN_KEYS[2].byte(k))
+        if h.take_events() != STEP | UMBRA_LATCH { continue }
+        steps += 1
+        h.undo()
+        assert h.take_events() == UNDO
+        press(mut h, LANTERN_KEYS[2].byte(k))
+        assert h.take_events() == STEP | UMBRA_LATCH
+    }
+    assert steps > 0
+    // Cards without a lantern never set either.
+    let old = Game.new(23)
+    for k in 0..26u64 {
+        press(mut old, GLASS_KEYS[5].byte(k))
+        assert old.take_events() & (MIST_PART | UMBRA_LATCH) == 0
+    }
+    assert old.place.won
+}
+
+test "the host can read the light, and it is all zeros without a lantern" {
+    let handle = init(0)
+    defer { let _ = std.hot.try_box_take<Session>(handle) }
+    let s: [f32; 272] = [9.0; 272]
+    let short: [f32; 271] = [0.0; 271]
+    assert LANTERN_SNAPSHOT_LEN == 272
+    assert read_lantern_state(handle, mut s) == 272
+    for n in s { assert n == 0.0 }
+    assert read_lantern_state(handle, mut short) == 0 && read_lantern_state(0, mut s) == 0
+    assert load_card(handle, 25) == 1 && read_lantern_state(handle, mut s) == 0
+    // Your Own Shadow, as dealt: one beam over the seal, along row 2.
+    assert load_card(handle, 32) == 1
+    assert read_lantern_state(handle, mut s) == 272
+    assert s[0] == 1.0 && s[1] == 0.0 && s[2] == 0.0 && s[3] == 1.0 && s[4] == 1.0 && s[5] == 1.0 && s[6] == 0.0
+    for i in 0..25u64 { assert s[7 + i] == if i >= 10 && i < 13 { 1.0f32 } else { 0.0f32 } }
+    assert s[32] == -0.5 && s[33] == 2.0 && s[34] == 2.5 && s[35] == 2.0
+    // Step into it. The beam is cut halfway through the step, and the rooms beyond fade.
+    assert input(handle, 3)
+    for _ in 0..400u64 { assert tick(handle, 1.0) }
+    assert read_lantern_state(handle, mut s) == 272
+    assert s[1] == 1.0 || s[1] == 0.0
+    assert s[6] == 1.0 && s[5] == 1.0 && s[34] == 1.0 && s[192] == 1.0 && s[193] == 2.0
+    assert s[7 + 11] == 1.0 && s[7 + 12] == 0.0
+}
+
+test "beams go out while the card turns, light eases, and everything comes to rest where the rules say" (seed: u64) {
+    let i = seed % 6
+    let g = Game.new(LANTERNS + i)
+    let random: u64 = seed * 4513 + 17
+    let turns: u64 = 0
+    let changes: u64 = 0
+    for n in 0..160u64 {
+        let pick = next_random(mut random) % 26
+        let step = n % 40
+        if step < LANTERN_KEYS[i].len() {
+            press(mut g, LANTERN_KEYS[i].byte(step))
+        } else if pick < 14 {
+            g.walk((pick % 4).to_i32())
+        } else if pick < 17 {
+            g.toggle_fold()
+        } else if pick < 21 {
+            g.toggle_glass()
+        } else if pick < 25 {
+            g.undo()
+        } else {
+            g.reset()
+        }
+        let _ = g.take_events()
+        assert g.motion.goal == g.place.pose()
+        if step == 39 { g.reset() }
+        for _ in 0..(next_random(mut random) % 200 + 60) {
+            let last = g.motion.shown()
+            let beam = g.beam
+            let glow = g.glow
+            g.tick(2.0)
+            let now = g.motion.shown()
+            let a = pawn_on_screen(last)
+            let b = pawn_on_screen(now)
+            assert std.f32.abs(a.0 - b.0) < 0.6 && std.f32.abs(a.1 - b.1) < 0.6
+            assert g.beam >= 0.0 && g.beam <= 1.0 && std.f32.abs(g.beam - beam) < 0.03
+            if !g.motion.lies_still() {
+                turns += 1
+                assert g.beam <= beam
+            }
+            for k in 0..25u64 {
+                assert g.glow[k] >= 0.0 && g.glow[k] <= 1.0
+                if g.glow[k] != glow[k] { changes += 1 }
+                if now.face == last.face { assert std.f32.abs(g.glow[k] - glow[k]) < 0.02 }
+            }
+        }
+    }
+    assert turns > 0 && changes > 0
+    for _ in 0..9000u64 { g.motion.tick(1.0) }
+    for _ in 0..200u64 { g.tick(1.0) }
+    assert g.beam == 1.0 && g.glow == CARDS[LANTERNS + i].level.glow_of(g.place)
+}

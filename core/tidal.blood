@@ -1,0 +1,141 @@
+/// Flooded canals, sunken beads and the wooden skiff. A silver moon stands beyond the right of the screen and
+/// pulls the skiff that way for as long as there is open water, on whichever side of the card it floats.
+///
+/// The pawn can not swim. It crosses a canal on the skiff, or on a Gilded Bead that has rolled into the water.
+namespace cardbound
+
+/// Stands for the room of a skiff that a card does not have.
+pub const NO_SKIFF: u8 = 50
+
+/// What the water does. In play it is everything. The solver turns one off to prove that a card needs it.
+@derive(Copy, Eq)
+pub struct Currents {
+    /// The pawn can stand on a sunken bead.
+    beads_bear: bool = true
+    /// A sunken bead stops the skiff.
+    beads_shoal: bool = true
+    /// The skiff passes Amber ink beneath the glass, and is held by Moon ink there.
+    amber_opens: bool = true
+    moon_holds: bool = true
+    /// The skiff drifts on with the pawn aboard.
+    carries: bool = true
+}
+
+/// The local direction in which the skiff drifts on `face`. Each side is pulled to the right of the screen as it
+/// lies when it is the side facing up.
+pub fn tide_dir(at: Place, face: i32) -> i32 {
+    if face == at.face { (5 - at.rot) % 4 } else { (1 + at.rot) % 4 }
+}
+
+/// Whether the paper on view here is a canal.
+pub fn Level.is_water(level: Level, view: u8, folded: bool) -> bool {
+    let .Some(paper) = level.paper_at(view, folded) else { return false }
+    level.tiles[paper] == WATER
+}
+
+/// Whether the pawn stands on the skiff.
+pub fn Place.is_aboard(at: Place) -> bool { at.skiff != NO_SKIFF && at.skiff == at.pawn_room() }
+
+/// Whether water, or a bead on dry floor, keeps the pawn out of a room on its own side of the card.
+pub fn Level.floor_blocks(level: Level, at: Place, col: i32, row: i32) -> bool {
+    let bead = at.has_bead(at.face, col, row)
+    let room = room_index(at.face, col, row).to_u8()
+    if !level.is_water(room, at.folded) { return bead }
+    at.skiff != room && !(bead && level.currents.beads_bear)
+}
+
+/// Whether a step in a local direction is stopped by nothing but open water.
+pub fn Level.falls_in(level: Level, at: Place, dir: i32) -> bool {
+    if at.won || !level.can_leave(at, dir) { return false }
+    let col = at.col + step_col(dir)
+    let row = at.row + step_row(dir)
+    level.is_water(room_index(at.face, col, row).to_u8(), at.folded) && level.floor_blocks(at, col, row)
+}
+
+/// The room the skiff drifts into next, if it can.
+pub fn Level.drift(level: Level, at: Place, open: Doorways) -> Option<u8> {
+    if !level.has_tide || at.skiff == NO_SKIFF { return .None }
+    if at.is_aboard() && !level.currents.carries { return .None }
+    let face = room_face(at.skiff)
+    let col = room_col(at.skiff)
+    let row = room_row(at.skiff)
+    let dir = tide_dir(at, face)
+    let to_col = col + step_col(dir)
+    let to_row = row + step_row(dir)
+    let .Some(a) = visible_cell(face, col, row, level.crease, at.folded) else { return .None }
+    let .Some(b) = visible_cell(face, to_col, to_row, level.crease, at.folded) else { return .None }
+    if level.tile(b.0, b.1, b.2) != WATER { return .None }
+    let glazed = at.cover(face).glazed
+    if !level.lets_skiff(level.edge(a.0, a.1, a.2, dir), glazed, open) { return .None }
+    // On one sheet only the way out counts, as for everything else.
+    if a.0 != b.0 && !level.lets_skiff(level.edge(b.0, b.1, b.2, (dir + 2) % 4), glazed, open) { return .None }
+    let room = room_index(face, to_col, to_row).to_u8()
+    if level.currents.beads_shoal && at.has_bead(face, to_col, to_row) || room == at.wraith { return .None }
+    .Some(room)
+}
+
+priv fn Level.lets_skiff(level: Level, edge: u8, glazed: bool, open: Doorways) -> bool {
+    match edge {
+        AMBER => glazed && level.currents.amber_opens
+        MOON => !(glazed && level.currents.moon_holds)
+        _ => lets_bead(edge, open)
+    }
+}
+
+/// Whether a bead rolled from dry floor into water on its way between two places. Beads roll in straight lines.
+pub fn Level.splashes(level: Level, before: Place, after: Place) -> bool { level.splashes_in(before, Stride { place: after }) }
+
+/// The same for a move in which beads may have gone through portals.
+pub fn Level.splashes_in(level: Level, before: Place, done: Stride) -> bool {
+    for i in 0..2u64 {
+        let from = before.beads[i]
+        if done.falls[i] != NO_PORTAL {
+            if level.rolls_in(from, done.falls[i], done.place.folded) { return true }
+            from = done.exits[i]
+        }
+        if level.rolls_in(from, done.place.beads[i], done.place.folded) { return true }
+    }
+    false
+}
+
+priv fn Level.rolls_in(level: Level, from: u8, to: u8, folded: bool) -> bool {
+    let room = from
+    for _ in 0..SIZE {
+        if room == to { break }
+        let next = toward(room, to)
+        if !level.is_water(room, folded) && level.is_water(next, folded) { return true }
+        room = next
+    }
+    false
+}
+
+/// The next room on the straight way from one room to another on the same side of the card.
+priv fn toward(room: u8, goal: u8) -> u8 {
+    let col = room_col(room)
+    let row = room_row(room)
+    if room_col(goal) != col { col += if room_col(goal) > col { 1i32 } else { -1i32 } }
+    if room_row(goal) != row { row += if room_row(goal) > row { 1i32 } else { -1i32 } }
+    room_index(room_face(room), col, row).to_u8()
+}
+
+/// Whether a piece going straight from one room to another comes to `room` after it has left.
+priv fn passes(from: u8, to: u8, room: u8) -> bool {
+    if from == to || room >= NO_BEAD || room_face(from) != room_face(room) { return false }
+    let here = from
+    for _ in 0..SIZE {
+        if here == to { return false }
+        here = toward(here, to)
+        if here == room { return true }
+    }
+    false
+}
+
+/// Whether, on screen, the skiff has to drift out of the way before the beads roll. Otherwise they roll first.
+pub fn skiff_goes_first(from: Pose, beads: [u8; 2], skiff: u8) -> bool {
+    if from.skiff == NO_SKIFF || skiff == from.skiff { return false }
+    for i in 0..2u64 {
+        if from.beads[i] == NO_BEAD || from.beads[i] == beads[i] { continue }
+        if passes(from.beads[i], beads[i], from.skiff) || passes(from.skiff, skiff, beads[i]) { return true }
+    }
+    false
+}

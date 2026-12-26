@@ -1,0 +1,166 @@
+/// A maze card: two 5 by 5 faces. Each face uses its own upright coordinates, viewed from that side.
+namespace cardbound
+
+pub const SIZE: i32 = 5
+pub const ROOMS: u64 = 50
+pub const EDGES: u64 = 200
+
+/// Local directions: 0 north, 1 east, 2 south, 3 west.
+pub const OPEN: u8 = 0
+pub const WALL: u8 = 1
+/// Opens one way, for the pawn only, while it points up the screen.
+pub const SKY_GATE: u8 = 2
+/// A two-way door, open to pawn and beads while every plate on the card is weighed down.
+pub const GILDED_DOOR: u8 = 3
+/// Red ink: a wall, except beneath the glass, where it vanishes.
+pub const AMBER: u8 = 4
+/// Blue ink: open, except beneath the glass, where it turns solid.
+pub const MOON: u8 = 5
+/// A gap in a card's outer border. It leads onto the next card on the table if that has one facing it.
+pub const BRIDGE: u8 = 6
+/// A slit in a card's outer border. A wall to everything but the lantern's light.
+pub const WINDOW: u8 = 7
+/// A two-way door, open to pawn, beads and light while every Shadow Seal on the card is in shadow.
+pub const UMBRA_DOOR: u8 = 8
+
+pub const EMPTY: u8 = 0
+pub const START: u8 = 1
+pub const EXIT: u8 = 2
+pub const SPIN_CW: u8 = 3
+pub const SPIN_CCW: u8 = 4
+pub const PINHOLE: u8 = 5
+pub const PLATE: u8 = 6
+/// The Brass Key, which unlocks the exit of a spread.
+pub const KEY: u8 = 7
+/// Dense Mist. The pawn can not enter it unless it is lit. Beads can, and the pawn can always leave.
+pub const MIST: u8 = 8
+/// Shut the Umbral Doors by being lit.
+pub const SHADOW_SEAL: u8 = 9
+/// Brass mirrors that light turns at. `/` joins north to east and south to west, `\` north to west.
+pub const MIRROR_SLASH: u8 = 10
+pub const MIRROR_BACK: u8 = 11
+/// A flooded canal. Only the skiff and beads can be in it, and the pawn only on top of one of them.
+pub const WATER: u8 = 12
+/// The two Looking-Glass Portals. A card has neither, or one of each.
+pub const PORTAL_A: u8 = 13
+pub const PORTAL_B: u8 = 14
+
+/// Stands for the room of a bead that a card does not have.
+pub const NO_BEAD: u8 = 50
+
+/// `edges` holds four directions per room and `tiles` one feature per room, both ordered by face,
+/// row, then column. Beads are stored by room, in the same order.
+pub struct Level {
+    edges: [u8; 200]
+    tiles: [u8; 50]
+    bead_count: u8 = 0
+    beads: [u8; 2] = [NO_BEAD; 2]
+    /// Which side folds over: `NO_CREASE`, `LEFT_FLAP` or `RIGHT_FLAP`.
+    crease: u8 = NO_CREASE
+    /// Whether the card comes with the amber glass pane.
+    glass: bool = false
+    /// Whether the brass lantern stands beside the card.
+    lantern: bool = false
+    optics: Optics = Optics {}
+    /// Whether the silver moon stands beside the card and pulls the skiff.
+    has_tide: bool = false
+    /// Whether there is a skiff, and the face, column and row of the canal it starts in.
+    has_skiff: bool = false
+    skiff_start: [i32; 3] = [0; 3]
+    currents: Currents = Currents {}
+    /// Whether the Glass Wraith travels here too, and the face, column and row it starts in.
+    has_wraith: bool = false
+    wraith_start: [i32; 3] = [0; 3]
+    glasswork: Glasswork = Glasswork {}
+}
+
+pub fn room_index(face: i32, col: i32, row: i32) -> u64 { ((face * SIZE + row) * SIZE + col).to_u64() }
+
+pub fn on_card(col: i32, row: i32) -> bool { col >= 0 && col < SIZE && row >= 0 && row < SIZE }
+
+pub fn step_col(dir: i32) -> i32 { if dir == 1 { 1 } else if dir == 3 { -1 } else { 0 } }
+
+pub fn step_row(dir: i32) -> i32 { if dir == 2 { 1 } else if dir == 0 { -1 } else { 0 } }
+
+pub fn Level.edge(level: Level, face: i32, col: i32, row: i32, dir: i32) -> u8 {
+    level.edges[room_index(face, col, row) * 4 + dir.to_u64()]
+}
+
+pub fn Level.tile(level: Level, face: i32, col: i32, row: i32) -> u8 {
+    level.tiles[room_index(face, col, row)]
+}
+
+pub fn Level.parse(front: [str; 11], back: [str; 11]) -> Level {
+    let level = Level { edges: [WALL; 200], tiles: [EMPTY; 50] }
+    for face in 0..2i32 {
+        for row in 0..SIZE {
+            for col in 0..SIZE {
+                let room = room_index(face, col, row)
+                let y = (row * 2 + 1).to_u64()
+                let x = (col * 2 + 1).to_u64()
+                let feature = if face == 0 { front[y].byte(x) } else { back[y].byte(x) }
+                level.tiles[room] = tile_glyph(feature)
+                if feature == 'B' && level.bead_count < 2 {
+                    level.beads[level.bead_count.to_u64()] = room.to_u8()
+                    level.bead_count += 1
+                }
+                if feature == 'V' {
+                    level.has_skiff = true
+                    level.skiff_start = [face, col, row]
+                }
+                if feature == 'G' {
+                    level.has_wraith = true
+                    level.wraith_start = [face, col, row]
+                }
+                for dir in 0..4i32 {
+                    let ey = (row * 2 + 1 + step_row(dir)).to_u64()
+                    let ex = (col * 2 + 1 + step_col(dir)).to_u64()
+                    let glyph = if face == 0 { front[ey].byte(ex) } else { back[ey].byte(ex) }
+                    level.edges[room * 4 + dir.to_u64()] = edge_glyph(glyph, dir)
+                }
+            }
+        }
+    }
+    level
+}
+
+priv fn tile_glyph(glyph: u8) -> u8 {
+    match glyph {
+        'S' => START
+        'X' => EXIT
+        'R' => SPIN_CW
+        'L' => SPIN_CCW
+        'O' => PINHOLE
+        'P' => PLATE
+        'K' => KEY
+        'M' => MIST
+        'C' => SHADOW_SEAL
+        '/' => MIRROR_SLASH
+        'N' => MIRROR_BACK
+        'W' | 'V' => WATER
+        '1' => PORTAL_A
+        '2' => PORTAL_B
+        _ => EMPTY
+    }
+}
+
+/// A Sky-Gate belongs only to the room it leads out of. From the far side it is a wall. The other kinds
+/// are the same from both sides.
+priv fn edge_glyph(glyph: u8, dir: i32) -> u8 {
+    let gate: u8 = match dir {
+        0 => '^'
+        1 => '>'
+        2 => 'v'
+        _ => '<'
+    }
+    match glyph {
+        ' ' => OPEN
+        '=' => GILDED_DOOR
+        'a' => AMBER
+        'm' => MOON
+        '#' => BRIDGE
+        '*' => WINDOW
+        'u' => UMBRA_DOOR
+        _ => if glyph == gate { SKY_GATE } else { WALL }
+    }
+}

@@ -1,0 +1,40 @@
+/// The amber glass pane. It lies on whichever side of the card is face up, and changes how the two inks
+/// on that side are read. The paper shields the other side.
+namespace cardbound
+
+/// What an edge amounts to: Amber and Moon ink become a wall or a gap, and everything else is itself.
+pub fn read_ink(edge: u8, glazed: bool) -> u8 {
+    match edge {
+        AMBER => if glazed { OPEN } else { WALL }
+        MOON => if glazed { WALL } else { OPEN }
+        _ => edge
+    }
+}
+
+/// How one side of the card is seen: with the flap folded over, and through the glass.
+@derive(Copy, Eq)
+pub struct Cover {
+    folded: bool = false
+    glazed: bool = false
+}
+
+/// How this side of the card is seen. The glass lies only on the active face.
+pub fn Place.cover(at: Place, view_face: i32) -> Cover {
+    Cover { folded: at.folded, glazed: at.glazed && view_face == at.face }
+}
+
+/// Lay the glass down or lift it off, and let the beads settle. Nothing can block it. `.None` if the card
+/// has no glass or is already won. The pawn stays put: a pinhole acts only when it is entered.
+pub fn Level.toggle_glass(level: Level, from: Place) -> Option<Place> {
+    let .Some(stride) = level.shift_glass(from) else { return .None }
+    .Some(stride.place)
+}
+
+/// The same, and which portals the beads fell through.
+pub fn Level.shift_glass(level: Level, from: Place) -> Option<Stride> {
+    if from.won || !level.glass { return .None }
+    let to = from
+    to.glazed = !from.glazed
+    if to.moves < std.u32.MAX { to.moves += 1 }
+    .Some(level.settle_through(to))
+}

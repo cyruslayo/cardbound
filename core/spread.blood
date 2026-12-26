@@ -1,0 +1,429 @@
+/// Two or three cards side by side on the table: how they fit together and the rules for playing them.
+/// Pure logic: nothing here knows about time or drawing.
+namespace cardbound
+
+pub const MAX_CARDS: u64 = 3
+/// Slots are numbered `y * 2 + x`, whatever the shape of the mat.
+pub const NO_SLOT: u8 = 9
+/// Stands for the card of a bead that a spread does not have.
+pub const NO_CARD: u8 = 3
+/// More than a bead can ever fall, or the skiff drift, before the other has its turn: two cards of five rooms, and
+/// two more beyond a portal.
+pub const FALL_PASSES: u64 = 24
+/// How often the bead and the skiff can take turns. The tests check that no spread comes near it.
+pub const SETTLE_ROUNDS: u64 = 8
+
+/// One card as it is dealt onto the table.
+pub struct Dealt {
+    level: Level
+    slot: u8
+    face: u8 = 0
+    rot: u8 = 0
+    /// Tacked to the table: it can not be turned, slid or swapped by hand.
+    pinned: bool = false
+}
+
+/// A puzzle of two or three cards. The pawn starts on the one card with a `START`, and the bead, if there
+/// is one, where a drawing has a `B`.
+pub struct Spread {
+    title: str
+    /// The fewest possible moves. The tests check it against the solver.
+    par: u32
+    cols: i32
+    rows: i32
+    /// How many of `cards` are used. The rest are blank.
+    count: u64
+    cards: [Dealt; 3]
+    /// Whether the brass lantern stands to the left of the mat, and the silver moon to its right.
+    lantern: bool = false
+    tide: bool = false
+    laws: Laws = Laws {}
+}
+
+/// What the realms do on a spread. In play it is everything. The solver turns one off to prove that a spread needs it.
+@derive(Copy, Eq)
+pub struct Laws {
+    /// Travellers, light, beads and the skiff going over a Margin Bridge.
+    walks_cross: bool = true
+    light_crosses: bool = true
+    beads_cross: bool = true
+    skiff_crosses: bool = true
+    /// What casts a shadow.
+    pawn_shades: bool = true
+    beads_shade: bool = true
+    skiff_shades: bool = true
+    /// The pawn can stand on a sunken bead, a sunken bead stops the skiff, and the skiff carries the pawn.
+    beads_bear: bool = true
+    beads_shoal: bool = true
+    carries: bool = true
+    /// What a portal lets through, and whether one can stand on a plugged one.
+    walker_warps: bool = true
+    wraith_warps: bool = true
+    beads_warp: bool = true
+    light_warps: bool = true
+    plugs_bear: bool = true
+    /// The wraith crosses open water, and unlit mist.
+    wraith_wades: bool = true
+    wraith_mists: bool = true
+}
+
+/// Everything that decides what can happen next on a spread.
+@derive(Copy, Eq)
+pub struct Table {
+    slots: [u8; 3] = [NO_SLOT; 3]
+    faces: [u8; 3] = [0; 3]
+    rots: [u8; 3] = [0; 3]
+    /// Which card the pawn is on. It is on the face that is up unless it is `away`.
+    card: u8 = 0
+    col: u8 = 0
+    row: u8 = 0
+    bead_card: u8 = NO_CARD
+    /// The bead's room on its card, or `NO_BEAD`.
+    bead: u8 = NO_BEAD
+    has_key: bool = false
+    won: bool = false
+    moves: u32 = 0
+    /// Whether the pawn is on the side of its card that is face down. Only the wraith can leave it there.
+    away: bool = false
+    /// The Glass Wraith's card and room, or `NO_CARD` and `NO_WRAITH`.
+    wraith_card: u8 = NO_CARD
+    wraith: u8 = NO_WRAITH
+    /// The skiff's card and room, or `NO_CARD` and `NO_SKIFF`.
+    skiff_card: u8 = NO_CARD
+    skiff: u8 = NO_SKIFF
+    /// Who moves next: `WALKER` or `WRAITH`. Always one that is on a side facing up.
+    active: u8 = WALKER
+    /// Whether the Umbral Doors stand open. It follows from the rest, and is worked out as everything comes to rest.
+    umbra: bool = false
+}
+
+/// A room on the face-up side of a card.
+@derive(Copy, Eq)
+pub struct Spot {
+    card: u64
+    col: i32
+    row: i32
+}
+
+/// Turn a card's own column and row into those the player sees, for a card turned `rot` times clockwise.
+pub fn to_screen(col: i32, row: i32, rot: i32) -> (i32, i32) {
+    match rot {
+        0 => (col, row)
+        1 => (SIZE - 1 - row, col)
+        2 => (SIZE - 1 - col, SIZE - 1 - row)
+        _ => (row, SIZE - 1 - col)
+    }
+}
+
+/// The reverse of `to_screen`.
+pub fn from_screen(col: i32, row: i32, rot: i32) -> (i32, i32) { to_screen(col, row, (4 - rot) % 4) }
+
+pub fn Table.lying(at: Table, card: u64) -> Orientation {
+    Orientation { face: at.faces[card].to_i32(), rot: at.rots[card].to_i32() }
+}
+
+priv fn Table.lay(mut at: Table, card: u64, lying: Orientation) {
+    at.faces[card] = lying.face.to_u8()
+    at.rots[card] = lying.rot.to_u8()
+}
+
+pub fn Table.pawn(at: Table) -> Spot { Spot { card: at.card.to_u64(), col: at.col.to_i32(), row: at.row.to_i32() } }
+
+pub fn Table.has_bead_at(at: Table, spot: Spot) -> bool {
+    at.bead_card.to_u64() == spot.card && at.bead == room_index(at.faces[spot.card].to_i32(), spot.col, spot.row).to_u8()
+}
+
+pub fn Spread.start(spread: Spread) -> Table {
+    let at = Table {}
+    for k in 0..spread.count {
+        at.slots[k] = spread.cards[k].slot
+        at.faces[k] = spread.cards[k].face
+        at.rots[k] = spread.cards[k].rot
+        for room in 0..ROOMS {
+            if spread.cards[k].level.tiles[room] != START { continue }
+            at.card = k.to_u8()
+            at.col = room_col(room.to_u8()).to_u8()
+            at.row = room_row(room.to_u8()).to_u8()
+        }
+        if spread.cards[k].level.bead_count > 0 {
+            at.bead_card = k.to_u8()
+            at.bead = spread.cards[k].level.beads[0]
+        }
+        if spread.cards[k].level.has_wraith {
+            at.wraith_card = k.to_u8()
+            at.wraith = spread.cards[k].level.wraith_room()
+        }
+        if spread.cards[k].level.has_skiff {
+            at.skiff_card = k.to_u8()
+            at.skiff = spread.cards[k].level.skiff_room()
+        }
+    }
+    at.umbra = spread.umbra_open(at)
+    at
+}
+
+pub fn Spread.count_tiles(spread: Spread, tile: u8) -> u32 {
+    let found: u32 = 0
+    for k in 0..spread.count {
+        for here in spread.cards[k].level.tiles { if here == tile { found += 1 } }
+    }
+    found
+}
+
+pub fn Spread.needs_key(spread: Spread) -> bool { spread.count_tiles(KEY) > 0 }
+
+/// Whether a bead in this room weighs down a plate.
+pub fn Spread.on_plate(spread: Spread, card: u8, room: u8) -> bool {
+    room != NO_BEAD && spread.cards[card.to_u64()].level.tiles[room.to_u64()] == PLATE
+}
+
+/// Every plate on every card has to be weighed down, which opens the Gilded Doors on all of them.
+pub fn Spread.doors_open(spread: Spread, card: u8, room: u8) -> bool {
+    spread.on_plate(card, room) && spread.count_tiles(PLATE) == 1
+}
+
+/// The slot next to `slot` in a screen direction, if it is on the mat.
+pub fn Spread.next_slot(spread: Spread, slot: u8, screen_dir: i32) -> Option<u8> {
+    let x = slot.to_i32() % 2 + step_col(screen_dir)
+    let y = slot.to_i32() / 2 + step_row(screen_dir)
+    if x < 0 || y < 0 || x >= spread.cols || y >= spread.rows { return .None }
+    .Some((y * 2 + x).to_u8())
+}
+
+pub fn Spread.card_in(spread: Spread, at: Table, slot: u8) -> Option<u64> {
+    for k in 0..spread.count { if at.slots[k] == slot { return .Some(k) } }
+    .None
+}
+
+/// Where a Margin Bridge leads: off the edge of one card in a screen direction, and onto the facing edge of
+/// the next. `.None` unless both edges are bridges.
+pub fn Spread.across(spread: Spread, at: Table, from: Spot, screen_dir: i32) -> Option<Spot> {
+    let lying = at.lying(from.card)
+    if spread.cards[from.card].level.edge(lying.face, from.col, from.row, local_dir(screen_dir, lying.rot)) != BRIDGE {
+        return .None
+    }
+    let .Some(slot) = spread.next_slot(at.slots[from.card], screen_dir) else { return .None }
+    let .Some(card) = spread.card_in(at, slot) else { return .None }
+    let seen = to_screen(from.col, from.row, lying.rot)
+    // Straight on, to the opposite end of the next card.
+    let entry = match screen_dir {
+        0 => (seen.0, SIZE - 1)
+        1 => (0i32, seen.1)
+        2 => (seen.0, 0i32)
+        _ => (SIZE - 1, seen.1)
+    }
+    let next = at.lying(card)
+    let room = from_screen(entry.0, entry.1, next.rot)
+    let back = local_dir((screen_dir + 2) % 4, next.rot)
+    if spread.cards[card].level.edge(next.face, room.0, room.1, back) != BRIDGE { return .None }
+    .Some(Spot { card, col: room.0, row: room.1 })
+}
+
+/// Where a traveller gets to by walking in a screen direction, if no edge is in the way.
+pub fn Spread.ahead(spread: Spread, at: Table, from: Spot, screen_dir: i32) -> Option<Spot> {
+    let lying = at.lying(from.card)
+    let dir = local_dir(screen_dir, lying.rot)
+    let to = Spot { card: from.card, col: from.col + step_col(dir), row: from.row + step_row(dir) }
+    if !on_card(to.col, to.row) { return if spread.laws.walks_cross { spread.across(at, from, screen_dir) } else { .None } }
+    let out = spread.cards[from.card].level.edge(lying.face, from.col, from.row, dir)
+    // Both sides of an edge agree, except that a Sky-Gate is a wall from its far side.
+    if spread.lets_through(at, out) || (out == SKY_GATE && screen_dir == 0) { .Some(to) } else { .None }
+}
+
+/// Whether an edge lets travellers, the bead and the skiff by, for as long as no Sky-Gate is concerned.
+pub fn Spread.lets_through(spread: Spread, at: Table, edge: u8) -> bool {
+    match edge {
+        OPEN => true
+        GILDED_DOOR => spread.doors_open(at.bead_card, at.bead)
+        UMBRA_DOOR => spread.umbra_open(at)
+        _ => false
+    }
+}
+
+/// The pawn's step in a screen direction, once everything has settled. `.None` if something is in the way.
+pub fn Spread.step(spread: Spread, from: Table, screen_dir: i32) -> Option<Table> {
+    let .Some(done) = spread.stride(from, WALKER, screen_dir) else { return .None }
+    .Some(done.table)
+}
+
+/// One step of a traveller in a screen direction: off one card and onto the next if a bridge leads there. The entered
+/// room's feature acts once, on its own card only, and then everything settles. `.None` if the traveller lies face
+/// down, or an edge, a piece, open water or Dense Mist is in its way.
+pub fn Spread.stride(spread: Spread, from: Table, who: u8, screen_dir: i32) -> Option<Passage> {
+    if from.won || !from.on_top(who) { return .None }
+    let .Some(spot) = spread.ahead(from, from.spot_of(who), screen_dir) else { return .None }
+    if spread.keeps_out(from, who, spot) { return .None }
+    let to = from.counted()
+    to.active = who
+    let lying = from.lying(spot.card)
+    let room = from.room_at(spot)
+    let end = Perch { card: spot.card.to_u8(), room }
+    let through = NOWHERE
+    match spread.cards[spot.card].level.tile(lying.face, spot.col, spot.row) {
+        SPIN_CW => { to.lay(spot.card, lying.spin_cw()) }
+        SPIN_CCW => { to.lay(spot.card, lying.spin_ccw()) }
+        PINHOLE => {
+            // It drops through the paper, unless something on the far side plugs the hole. Whoever else is on this card
+            // stays in its room.
+            end.room = room_index(1 - lying.face, SIZE - 1 - spot.col, spot.row).to_u8()
+            if from.is_taken(end, who) { return .None }
+            to.lay(spot.card, lying.flip())
+            if from.card == end.card && who == WRAITH { to.away = !from.away }
+        }
+        KEY => { if who == WALKER { to.has_key = true } }
+        EXIT => { to.won = who == WALKER && (from.has_key || !spread.needs_key()) }
+        PORTAL_A | PORTAL_B => {
+            let warps = if who == WALKER { spread.laws.walker_warps } else { spread.laws.wraith_warps }
+            if spread.partner(from, end) is .Some(exit) && !from.is_taken(exit, who) {
+                if warps {
+                    // It has come out already, so the far portal does not act again.
+                    through = end
+                    end = exit
+                }
+            } else if !spread.laws.plugs_bear { return .None }
+        }
+        _ => {}
+    }
+    to.put(who, end)
+    let done = spread.come_to_rest(to)
+    done.through = through
+    .Some(done)
+}
+
+/// Whether the player's hand may turn a card: not one that is tacked down, or that either traveller is on, on
+/// whichever side.
+pub fn Spread.can_turn(spread: Spread, at: Table, card: u64) -> bool {
+    !at.won && card < spread.count && !spread.cards[card].pinned && at.card.to_u64() != card
+        && at.wraith_card.to_u64() != card
+}
+
+/// Turn a card a quarter clockwise by hand.
+pub fn Spread.turn(spread: Spread, from: Table, card: u64) -> Option<Table> {
+    let .Some(done) = spread.turning(from, card) else { return .None }
+    .Some(done.table)
+}
+
+pub fn Spread.turning(spread: Spread, from: Table, card: u64) -> Option<Passage> {
+    if !spread.can_turn(from, card) { return .None }
+    let to = from.counted()
+    to.lay(card, from.lying(card).spin_cw())
+    .Some(spread.come_to_rest(to))
+}
+
+/// The screen direction in which the player's hand may move a card: into the empty slot beside it, or to
+/// change places with the only other card.
+pub fn Spread.slide_dir(spread: Spread, at: Table, card: u64) -> Option<i32> {
+    if at.won || card >= spread.count || spread.cards[card].pinned { return .None }
+    for dir in 0..4i32 {
+        let .Some(slot) = spread.next_slot(at.slots[card], dir) else { continue }
+        match spread.card_in(at, slot) {
+            .None => { return .Some(dir) }
+            .Some(other) => { if spread.count == 2 && !spread.cards[other].pinned { return .Some(dir) } }
+        }
+    }
+    .None
+}
+
+/// Slide a card into the empty slot, or swap two cards. Whatever is on them rides along.
+pub fn Spread.slide(spread: Spread, from: Table, card: u64) -> Option<Table> {
+    let .Some(done) = spread.sliding(from, card) else { return .None }
+    .Some(done.table)
+}
+
+pub fn Spread.sliding(spread: Spread, from: Table, card: u64) -> Option<Passage> {
+    let .Some(dir) = spread.slide_dir(from, card) else { return .None }
+    let .Some(slot) = spread.next_slot(from.slots[card], dir) else { return .None }
+    let to = from.counted()
+    if spread.card_in(from, slot) is .Some(other) { to.slots[other] = from.slots[card] }
+    to.slots[card] = slot
+    .Some(spread.come_to_rest(to))
+}
+
+priv fn Table.counted(from: Table) -> Table {
+    let to = from
+    if to.moves < std.u32.MAX { to.moves += 1 }
+    to
+}
+
+/// Whether any Sky-Gate on the side of this card that is up points up the screen.
+pub fn Spread.has_open_gate(spread: Spread, at: Table, card: u64) -> bool {
+    let lying = at.lying(card)
+    for row in 0..SIZE {
+        for col in 0..SIZE {
+            if spread.cards[card].level.edge(lying.face, col, row, local_dir(0, lying.rot)) == SKY_GATE { return true }
+        }
+    }
+    false
+}
+
+/// Let the bead roll and the skiff drift until nothing moves them.
+pub fn Spread.settle(spread: Spread, at: Table) -> Table { spread.come_to_rest(at).table }
+
+/// The same, and how everything got there. The bead rolls as far as it can, then the skiff drifts as far as it can, and
+/// so on, taking turns. Nothing goes on for ever: the one only goes down and the other only to the right, but for the one
+/// time that a bead may go through a portal.
+pub fn Spread.come_to_rest(spread: Spread, landed: Table) -> Passage {
+    let done = Passage { table: landed, landed }
+    let now = landed
+    if now.bead != NO_BEAD || now.skiff != NO_SKIFF {
+        let warped = false
+        for _ in 0..SETTLE_ROUNDS {
+            let begun = now
+            for _ in 0..FALL_PASSES {
+                let .Some(next) = spread.fall(now) else { break }
+                if !spread.is_water(now.bead_card, now.bead) && spread.is_water(next.card, next.room) { done.splashed = true }
+                now.bead_card = next.card
+                now.bead = next.room
+                if warped { continue }
+                let .Some(exit) = spread.bead_exit(now) else { continue }
+                done.add(ROLL_LEG, next)
+                done.add(HOP_LEG, exit)
+                now.bead_card = exit.card
+                now.bead = exit.room
+                warped = true
+                begun = now
+            }
+            let rolled = now.bead != begun.bead || now.bead_card != begun.bead_card
+            if rolled { done.add(ROLL_LEG, Perch { card: now.bead_card, room: now.bead }) }
+            let drifted = false
+            for _ in 0..FALL_PASSES {
+                let .Some(next) = spread.drift(now) else { break }
+                if now.is_aboard() { now.put(WALKER, next) }
+                now.skiff_card = next.card
+                now.skiff = next.room
+                drifted = true
+            }
+            if drifted { done.add(DRIFT_LEG, Perch { card: now.skiff_card, room: now.skiff }) }
+            // Only the skiff's going can let the bead go on.
+            if !drifted { break }
+        }
+    }
+    now.umbra = spread.umbra_open(now)
+    done.table = now
+    done
+}
+
+/// The card and room one step below the bead, if it can roll there. It falls down the screen, and over a Margin Bridge
+/// onto the card below. On the hidden side of a card it stays on that card.
+priv fn Spread.fall(spread: Spread, at: Table) -> Option<Perch> {
+    if at.bead == NO_BEAD { return .None }
+    let card = at.bead_card.to_u64()
+    // A pawn that stands on a sunken bead pins it down.
+    if at.bead_card == at.card && at.bead == at.pawn_room() { return .None }
+    let face = room_face(at.bead)
+    let lying = at.lying(card)
+    let showing = face == lying.face
+    let dir = if showing { local_dir(2, lying.rot) } else { (2 + lying.rot) % 4 }
+    let from = Spot { card, col: room_col(at.bead), row: room_row(at.bead) }
+    let to = Spot { card, col: from.col + step_col(dir), row: from.row + step_row(dir) }
+    if on_card(to.col, to.row) {
+        if !spread.lets_through(at, spread.cards[card].level.edge(face, from.col, from.row, dir)) { return .None }
+    } else {
+        if !showing || !spread.laws.beads_cross { return .None }
+        let .Some(over) = spread.across(at, from, 2) else { return .None }
+        to = over
+    }
+    let landing = if showing { at.faces[to.card].to_i32() } else { face }
+    let below = Perch { card: to.card.to_u8(), room: room_index(landing, to.col, to.row).to_u8() }
+    if at.is_held(below, HELD_BY_SKIFF) { .None } else { .Some(below) }
+}

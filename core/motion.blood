@@ -1,0 +1,546 @@
+/// What the player sees. Logic runs ahead; this plays its consequences back in order, so the pawn
+/// reaches a room before the card turns, and never cuts through a wall.
+namespace cardbound
+
+pub const GLIDE_MS: f32 = 110.0
+pub const SPIN_MS: f32 = 200.0
+pub const FLIP_MS: f32 = 240.0
+pub const BUMP_MS: f32 = 120.0
+pub const FOLD_MS: f32 = 240.0
+pub const GLASS_MS: f32 = 200.0
+pub const RESET_GLIDE_MS: f32 = 220.0
+/// A roll takes this long, plus a little for every room crossed.
+pub const ROLL_MS: f32 = 130.0
+pub const ROLL_ROOM_MS: f32 = 12.0
+/// So does a drift.
+pub const DRIFT_MS: f32 = 140.0
+pub const DRIFT_ROOM_MS: f32 = 12.0
+pub const MAX_TICK_MS: f32 = 50.0
+pub const SPIN_LIFT: f32 = 0.35
+pub const BUMP_REACH: f32 = 0.3
+pub const FOLD_LIFT: f32 = 0.25
+/// How far a flap that is held down lifts before it falls back.
+pub const STRAIN_REACH: f32 = 0.12
+pub const QUEUE: u64 = 64
+/// How long whatever goes into a portal is gone, and how long both rims ripple once it has come out.
+pub const WARP_MS: f32 = 50.0
+pub const RIPPLE_MS: f32 = 420.0
+
+/// A card, travellers, beads and skiff at rest.
+@derive(Copy, Eq)
+pub struct Pose {
+    face: i32 = 0
+    rot: i32 = 0
+    col: i32 = 0
+    row: i32 = 0
+    beads: [u8; 2] = [NO_BEAD; 2]
+    folded: bool = false
+    glazed: bool = false
+    skiff: u8 = NO_SKIFF
+    /// Whether the pawn is on the side that is face down.
+    away: bool = false
+    wraith: u8 = NO_WRAITH
+}
+
+@derive(Copy)
+pub enum Act {
+    Glide { col: i32, row: i32, ms: f32 }
+    /// The wraith glides to this room on its own side.
+    Float { wraith: u8, ms: f32 }
+    /// Quarter turns, clockwise if positive.
+    Turn { quarters: i32 }
+    /// The card turns over, and the pawn drops through a pinhole so that it stays on top.
+    Flip
+    /// The card turns over with the pawn left where it is. The wraith drops through a pinhole, or stays too.
+    TurnOver { drops: bool }
+    /// Into one portal and out of the other: a traveller, or beads, is in another room at once.
+    Warp { who: u8, room: u8 }
+    Hop { beads: [u8; 2] }
+    /// A traveller taps against a blocked edge, in a local direction.
+    Bump { who: u8, dir: i32 }
+    /// Beads roll to these rooms, each in a straight line on its own face.
+    Roll { beads: [u8; 2], ms: f32 }
+    /// The skiff drifts to this room, with the pawn if it is aboard.
+    Drift { skiff: u8, ms: f32 }
+    /// The flap folds over, or opens out.
+    Fold
+    /// The flap tries to move, but something holds it.
+    Strain
+    /// The glass comes down, or lifts off.
+    Glass
+}
+
+pub struct Motion {
+    /// Where the first act in the queue begins, or the resting pose if the queue is empty.
+    from: Pose
+    /// Where the last act in the queue ends.
+    goal: Pose
+    /// A ring. The act at `first` is playing.
+    acts: [Act; 64]
+    first: u64 = 0
+    count: u64 = 0
+    /// How many acts the latest input added. Older ones are a backlog, which plays faster.
+    latest: u64 = 0
+    elapsed: f32 = 0.0
+    /// 1 when something has just come out of a portal, and 0 once the ripple is over.
+    ripple: f32 = 0.0
+}
+
+@derive(Copy)
+pub struct ShownBead {
+    face: i32 = 0
+    col: f32 = 0.0
+    row: f32 = 0.0
+}
+
+/// What the host paints. Positions are in rooms: each on the side of the card that the piece is on.
+pub struct Shown {
+    face: i32
+    angle: f32
+    scale_x: f32 = 1.0
+    lift: f32 = 0.0
+    /// Quarter turns that decide which gates on the displayed face look open.
+    gate_rot: i32
+    col: f32
+    row: f32
+    bump_x: f32 = 0.0
+    bump_y: f32 = 0.0
+    beads: [ShownBead; 2]
+    /// 0 with the flap open, 1 with it folded over.
+    fold: f32
+    folded: bool
+    /// 0 with the glass away, 1 with it lying on the card.
+    glass: f32
+    /// Beads that are not rolling, by room. Only these weigh down plates on screen.
+    resting: [u8; 2]
+    /// The skiff on its own face, or all zeros without one.
+    skiff: ShownBead
+    away: bool
+    /// The wraith on its own face, or all zeros without one, and how far it leans into a wall.
+    wraith: ShownBead
+    wraith_bump_x: f32 = 0.0
+    wraith_bump_y: f32 = 0.0
+}
+
+pub fn Place.pose(p: Place) -> Pose {
+    Pose {
+        face: p.face, rot: p.rot, col: p.col, row: p.row, beads: p.beads, folded: p.folded, glazed: p.glazed, skiff: p.skiff
+        away: p.away, wraith: p.wraith
+    }
+}
+
+priv fn Pose.pawn_face(pose: Pose) -> i32 { if pose.away { 1 - pose.face } else { pose.face } }
+
+/// Whether the pawn stands on the skiff.
+priv fn Pose.is_aboard(pose: Pose) -> bool {
+    pose.skiff != NO_SKIFF && pose.skiff == room_index(pose.pawn_face(), pose.col, pose.row).to_u8()
+}
+
+pub fn Motion.at(pose: Pose) -> Motion { Motion { from: pose, goal: pose, acts: [Act.Flip; 64] } }
+
+priv fn Act.ms(act: Act) -> f32 {
+    match act {
+        .Glide { ms, .. } => ms
+        .Turn { .. } => SPIN_MS
+        .Float { ms, .. } => ms
+        .Flip | .TurnOver { .. } => FLIP_MS
+        .Warp { .. } | .Hop { .. } => WARP_MS
+        .Bump { .. } => BUMP_MS
+        .Roll { ms, .. } => ms
+        .Drift { ms, .. } => ms
+        .Fold => FOLD_MS
+        .Strain => BUMP_MS
+        .Glass => GLASS_MS
+    }
+}
+
+pub fn Pose.after(pose: Pose, act: Act) -> Pose {
+    match act {
+        .Glide { col, row, .. } => Pose { col, row, ..pose }
+        .Turn { quarters } => Pose { rot: (pose.rot + quarters + 4) % 4, ..pose }
+        .Flip => {
+            let turned = Orientation { face: pose.face, rot: pose.rot }.flip()
+            Pose { face: turned.face, rot: turned.rot, col: SIZE - 1 - pose.col, ..pose }
+        }
+        .TurnOver { drops } => {
+            let turned = Orientation { face: pose.face, rot: pose.rot }.flip()
+            let wraith = if drops {
+                room_index(turned.face, SIZE - 1 - room_col(pose.wraith), room_row(pose.wraith)).to_u8()
+            } else { pose.wraith }
+            Pose { face: turned.face, rot: turned.rot, away: !pose.away, wraith, ..pose }
+        }
+        .Float { wraith, .. } => Pose { wraith, ..pose }
+        .Warp { who, room } => {
+            if who == WRAITH { Pose { wraith: room, ..pose } }
+            else { Pose { col: room_col(room), row: room_row(room), away: room_face(room) != pose.face, ..pose } }
+        }
+        .Hop { beads } => Pose { beads, ..pose }
+        .Bump { .. } | .Strain => pose
+        .Fold => Pose { folded: !pose.folded, ..pose }
+        .Glass => Pose { glazed: !pose.glazed, ..pose }
+        .Roll { beads, .. } => Pose { beads, ..pose }
+        .Drift { skiff, .. } => {
+            if pose.is_aboard() { Pose { skiff, col: room_col(skiff), row: room_row(skiff), ..pose } } else { Pose { skiff, ..pose } }
+        }
+    }
+}
+
+/// Shortest way from one rotation to another: -1, 0, 1 or 2 quarter turns.
+pub fn shortest_turn(from: i32, to: i32) -> i32 {
+    let right = (to - from + 4) % 4
+    if right == 3 { -1 } else { right }
+}
+
+priv fn Motion.push(mut m: Motion, act: Act) {
+    if m.count == QUEUE {
+        // Hopelessly behind: jump to the present instead of dropping anything that happened.
+        m.from = m.goal
+        m.count = 0
+        m.elapsed = 0.0
+    }
+    m.acts[(m.first + m.count) % QUEUE] = act
+    m.count += 1
+    m.latest += 1
+    m.goal = m.goal.after(act)
+}
+
+/// Show a legal step: walk into the room, let its feature act, then let the beads roll and the skiff drift.
+pub fn Motion.step(mut m: Motion, to: Place) { m.stride(Stride { place: to }) }
+
+/// The same for either traveller, through whatever portals it and the beads take.
+pub fn Motion.stride(mut m: Motion, done: Stride) {
+    let to = done.place
+    let who = to.active
+    m.latest = 0
+    if done.through != NO_PORTAL {
+        m.walk_to(who, done.through)
+        m.push(.Warp { who, room: to.room_of(who) })
+        if to.face != m.goal.face { m.turn_over() }
+        m.settle_as(done)
+        return
+    }
+    if who == WRAITH {
+        let flips = to.face != m.goal.face
+        m.walk_to(who, if flips { room_index(1 - to.face, SIZE - 1 - room_col(to.wraith), room_row(to.wraith)).to_u8() } else { to.wraith })
+        if flips { m.push(.TurnOver { drops: true }) } else { m.turn_to(to.rot) }
+        m.settle_as(done)
+        return
+    }
+    if to.face != m.goal.face {
+        m.push(.Glide { col: SIZE - 1 - to.col, row: to.row, ms: GLIDE_MS })
+        m.push(.Flip)
+    } else {
+        // Aboard a skiff that drifted, the pawn boarded it where it lay before.
+        let rode = to.skiff != m.goal.skiff && to.is_aboard()
+        let col = if rode { room_col(m.goal.skiff) } else { to.col }
+        let row = if rode { room_row(m.goal.skiff) } else { to.row }
+        m.push(.Glide { col, row, ms: GLIDE_MS })
+        m.turn_to(to.rot)
+    }
+    m.settle_as(done)
+}
+
+/// A traveller goes to a room next to it, on the side facing up.
+priv fn Motion.walk_to(mut m: Motion, who: u8, room: u8) {
+    if who == WRAITH { m.push(.Float { wraith: room, ms: GLIDE_MS }) }
+    else { m.push(.Glide { col: room_col(room), row: room_row(room), ms: GLIDE_MS }) }
+}
+
+/// The card turns over with everyone left in place. The glass can not stay on it: it is lifted, and laid down again.
+priv fn Motion.turn_over(mut m: Motion) {
+    let glazed = m.goal.glazed
+    m.glaze_to(false)
+    m.push(.TurnOver { drops: false })
+    m.glaze_to(glazed)
+}
+
+/// Show the flap folding or opening, either way round.
+pub fn Motion.fold(mut m: Motion, to: Place) { m.fold_as(Stride { place: to }) }
+
+pub fn Motion.fold_as(mut m: Motion, done: Stride) {
+    m.latest = 0
+    m.fold_to(done.place.folded)
+    m.settle_as(done)
+}
+
+/// Show the glass coming down or lifting off.
+pub fn Motion.glaze(mut m: Motion, to: Place) { m.glaze_as(Stride { place: to }) }
+
+pub fn Motion.glaze_as(mut m: Motion, done: Stride) {
+    m.latest = 0
+    m.glaze_to(done.place.glazed)
+    m.settle_as(done)
+}
+
+priv fn Motion.glaze_to(mut m: Motion, glazed: bool) { if m.goal.glazed != glazed { m.push(.Glass) } }
+
+priv fn Motion.fold_to(mut m: Motion, folded: bool) { if m.goal.folded != folded { m.push(.Fold) } }
+
+/// Show the reverse of a step: send the beads and the skiff back, undo the feature, then walk back.
+pub fn Motion.step_back(mut m: Motion, to: Place) { m.unwind(to, Leap {}) }
+
+/// The same for a move in which the traveller, or a bead, went through a portal. Those go back at once.
+pub fn Motion.unwind(mut m: Motion, to: Place, leap: Leap) {
+    m.latest = 0
+    if leap.bead && to.beads != m.goal.beads { m.push(.Hop { beads: to.beads }) }
+    m.settle_to(to)
+    if to.folded != m.goal.folded {
+        m.push(.Fold)
+        return
+    }
+    if to.glazed != m.goal.glazed {
+        m.push(.Glass)
+        return
+    }
+    // Whoever has the next move in a place was the one that left it.
+    let who = to.active
+    if leap.traveller {
+        if to.face != m.goal.face { m.turn_over() }
+        m.push(.Warp { who, room: to.room_of(who) })
+        return
+    }
+    if to.face != m.goal.face { m.push(if who == WRAITH { .TurnOver { drops: true } } else { .Flip }) }
+    m.turn_to(to.rot)
+    m.walk_to(who, to.room_of(who))
+}
+
+/// Finish the act in progress, forget the rest and go straight to `to`.
+pub fn Motion.reset(mut m: Motion, to: Place) {
+    m.latest = 0
+    if m.count > 0 {
+        m.count = 1
+        m.goal = m.from.after(m.acts[m.first])
+    }
+    // The glass has to come off before the card can turn over or unfold.
+    m.glaze_to(to.glazed)
+    if to.face != m.goal.face { m.push(if m.goal.away { .TurnOver { drops: false } } else { .Flip }) }
+    m.turn_to(to.rot)
+    m.fold_to(to.folded)
+    if m.goal.away != to.away { m.push(.Warp { who: WALKER, room: to.pawn_room() }) }
+    if m.goal.wraith != to.wraith {
+        if room_face(m.goal.wraith) == room_face(to.wraith) { m.push(.Float { wraith: to.wraith, ms: RESET_GLIDE_MS }) }
+        else { m.push(.Warp { who: WRAITH, room: to.wraith }) }
+    }
+    m.settle_to(to)
+    if to.pose() != m.goal { m.push(.Glide { col: to.col, row: to.row, ms: RESET_GLIDE_MS }) }
+}
+
+pub fn Motion.bump(mut m: Motion, dir: i32) { m.bump_as(WALKER, dir) }
+
+pub fn Motion.bump_as(mut m: Motion, who: u8, dir: i32) { m.refuse(.Bump { who, dir }) }
+
+pub fn Motion.strain(mut m: Motion) { m.refuse(.Strain) }
+
+priv fn Motion.refuse(mut m: Motion, act: Act) {
+    // One tap at a time, however fast the key is pressed.
+    if m.count > 0 && m.acts[(m.first + m.count - 1) % QUEUE] is .Bump { .. } | .Strain { return }
+    m.latest = 0
+    m.push(act)
+}
+
+priv fn Motion.turn_to(mut m: Motion, rot: i32) {
+    let quarters = shortest_turn(m.goal.rot, rot)
+    if quarters != 0 { m.push(.Turn { quarters }) }
+}
+
+/// The beads roll and the skiff drifts, and beads that fell through a portal come out of the other and roll on.
+priv fn Motion.settle_as(mut m: Motion, done: Stride) {
+    if done.warps_bead() {
+        let into = done.place.beads
+        let out = done.place.beads
+        for i in 0..2u64 {
+            if done.falls[i] == NO_PORTAL { continue }
+            into[i] = done.falls[i]
+            out[i] = done.exits[i]
+        }
+        m.roll_to(into)
+        m.push(.Hop { beads: out })
+    }
+    m.settle_to(done.place)
+}
+
+/// The beads roll and the skiff drifts, in an order in which neither runs through the other.
+priv fn Motion.settle_to(mut m: Motion, to: Place) {
+    let first = skiff_goes_first(m.goal, to.beads, to.skiff)
+    if first { m.drift_to(to.skiff) }
+    m.roll_to(to.beads)
+    if !first { m.drift_to(to.skiff) }
+}
+
+priv fn Motion.drift_to(mut m: Motion, skiff: u8) {
+    if skiff == m.goal.skiff { return }
+    m.push(.Drift { skiff, ms: DRIFT_MS + DRIFT_ROOM_MS * rooms_between(m.goal.skiff, skiff).to_f32() })
+}
+
+/// How far apart two rooms are, along the longer way.
+priv fn rooms_between(a: u8, b: u8) -> i32 {
+    let across = std.num.max(room_col(b) - room_col(a), room_col(a) - room_col(b))
+    let along = std.num.max(room_row(b) - room_row(a), room_row(a) - room_row(b))
+    std.num.max(across, along)
+}
+
+priv fn Motion.roll_to(mut m: Motion, beads: [u8; 2]) {
+    if beads == m.goal.beads { return }
+    let rooms: i32 = 0
+    for i in 0..2u64 {
+        // Only a portal takes a bead to the other side, and only a reset brings it back from there.
+        if room_face(beads[i]) != room_face(m.goal.beads[i]) {
+            m.push(.Hop { beads })
+            return
+        }
+    }
+    for i in 0..2u64 { rooms = std.num.max(rooms, rooms_between(m.goal.beads[i], beads[i])) }
+    m.push(.Roll { beads, ms: ROLL_MS + ROLL_ROOM_MS * rooms.to_f32() })
+}
+
+pub fn Motion.tick(mut m: Motion, dt_ms: f32) {
+    let dt = if std.f32.is_finite(dt_ms) { std.f32.clamp(dt_ms, 0.0, MAX_TICK_MS) } else { 0.0f32 }
+    let backlog = if m.count > m.latest { m.count - m.latest } else { 0u64 }
+    let left = dt * (1 + backlog).to_f32()
+    m.ripple = std.f32.max(m.ripple - dt / RIPPLE_MS, 0.0)
+    while m.count > 0 {
+        let act = m.acts[m.first]
+        let needed = act.ms() - m.elapsed
+        if left < needed {
+            m.elapsed += left
+            return
+        }
+        left -= needed
+        m.from = m.from.after(act)
+        if act is .Warp { .. } | .Hop { .. } { m.ripple = 1.0 }
+        m.first = (m.first + 1) % QUEUE
+        m.count -= 1
+        m.elapsed = 0.0
+    }
+}
+
+/// How far through turning over the card is, from 0 to 1, or 0 if it is not. `Shown.scale_x` alone can not tell
+/// the two halves of a flip apart, and a picture in depth needs to.
+pub fn Motion.flip_progress(m: Motion) -> f32 {
+    if m.count == 0 { return 0.0 }
+    if m.acts[m.first] is .Flip | .TurnOver { .. } { m.elapsed / FLIP_MS } else { 0.0f32 }
+}
+
+/// Whether the card is neither turning, turning over, nor folding.
+pub fn Motion.lies_still(m: Motion) -> bool {
+    m.count == 0 || !(m.acts[m.first] is .Turn { .. } | .Flip | .TurnOver { .. } | .Fold)
+}
+
+pub fn Motion.shown(m: Motion) -> Shown {
+    let from = m.from
+    let rest = Shown {
+        face: from.face
+        angle: quarter_angle(from.rot)
+        gate_rot: from.rot
+        col: from.col.to_f32()
+        row: from.row.to_f32()
+        beads: [bead_at(from.beads[0]), bead_at(from.beads[1])]
+        resting: from.beads
+        fold: if from.folded { 1.0 } else { 0.0 }
+        folded: from.folded
+        glass: if from.glazed { 1.0 } else { 0.0 }
+        skiff: if from.skiff == NO_SKIFF { ShownBead {} } else { bead_at(from.skiff) }
+        away: from.away
+        wraith: if from.wraith == NO_WRAITH { ShownBead {} } else { bead_at(from.wraith) }
+    }
+    if m.count == 0 { return rest }
+    let act = m.acts[m.first]
+    let t = m.elapsed / act.ms()
+    match act {
+        .Glide { col, row, .. } => {
+            let along = ease_out_cubic(t)
+            rest.col += (col - from.col).to_f32() * along
+            rest.row += (row - from.row).to_f32() * along
+        }
+        .Turn { quarters } => {
+            rest.angle += quarter_angle(quarters) * ease_out_cubic(t)
+            rest.gate_rot = from.after(act).rot
+            rest.lift = SPIN_LIFT * std.f32.sin(std.f32.PI * t)
+        }
+        .Float { wraith, .. } => {
+            let along = ease_out_cubic(t)
+            let to = bead_at(wraith)
+            rest.wraith.col += (to.col - rest.wraith.col) * along
+            rest.wraith.row += (to.row - rest.wraith.row) * along
+        }
+        // Nothing is in between two portals.
+        .Warp { .. } | .Hop { .. } => {}
+        .Flip | .TurnOver { .. } => {
+            // The pinhole is one hole through the paper: at the midpoint, edge-on, everything
+            // changes to the far face's coordinates and nothing moves on screen.
+            if t >= 0.5 {
+                let far = from.after(act)
+                rest.face = far.face
+                rest.angle = quarter_angle(far.rot)
+                rest.gate_rot = far.rot
+                rest.col = far.col.to_f32()
+                rest.away = far.away
+                if far.wraith != NO_WRAITH { rest.wraith = bead_at(far.wraith) }
+            }
+            rest.scale_x = std.f32.abs(std.f32.cos(std.f32.PI * t))
+            rest.lift = std.f32.sin(std.f32.PI * t)
+        }
+        .Bump { who, dir } => {
+            let push = BUMP_REACH * std.f32.sin(std.f32.PI * t) * (1.0f32 - t)
+            if who == WRAITH {
+                rest.wraith_bump_x = step_col(dir).to_f32() * push
+                rest.wraith_bump_y = step_row(dir).to_f32() * push
+            } else {
+                rest.bump_x = step_col(dir).to_f32() * push
+                rest.bump_y = step_row(dir).to_f32() * push
+            }
+        }
+        .Roll { beads, .. } => {
+            // Heavy things start slowly and arrive fast.
+            let along = t * t
+            for i in 0..2u64 {
+                if beads[i] == from.beads[i] { continue }
+                let to = bead_at(beads[i])
+                rest.beads[i].col += (to.col - rest.beads[i].col) * along
+                rest.beads[i].row += (to.row - rest.beads[i].row) * along
+                rest.resting[i] = NO_BEAD
+            }
+        }
+        .Drift { skiff, .. } => {
+            // Water lets go gently and takes hold gently.
+            let along = t * t * (3.0f32 - 2.0f32 * t)
+            let to = bead_at(skiff)
+            rest.skiff.col += (to.col - rest.skiff.col) * along
+            rest.skiff.row += (to.row - rest.skiff.row) * along
+            if from.is_aboard() {
+                rest.col = rest.skiff.col
+                rest.row = rest.skiff.row
+            }
+        }
+        .Fold => {
+            let along = ease_out_cubic(t)
+            rest.fold = if from.folded { 1.0f32 - along } else { along }
+            rest.lift = FOLD_LIFT * std.f32.sin(std.f32.PI * t)
+        }
+        .Glass => {
+            let along = ease_out_cubic(t)
+            rest.glass = if from.glazed { 1.0f32 - along } else { along }
+        }
+        .Strain => {
+            let pull = STRAIN_REACH * std.f32.sin(std.f32.PI * t) * (1.0f32 - t)
+            rest.fold = if from.folded { 1.0f32 - pull } else { pull }
+        }
+    }
+    rest
+}
+
+/// The room that a piece is in, or closest to.
+pub fn ShownBead.nearest_room(piece: ShownBead) -> u8 {
+    room_index(piece.face, std.f32.round(piece.col).to_i32(), std.f32.round(piece.row).to_i32()).to_u8()
+}
+
+priv fn bead_at(room: u8) -> ShownBead {
+    ShownBead { face: room_face(room), col: room_col(room).to_f32(), row: room_row(room).to_f32() }
+}
+
+pub fn quarter_angle(quarters: i32) -> f32 { quarters.to_f32() * std.f32.HALF_PI }
+
+pub fn ease_out_cubic(t: f32) -> f32 {
+    let left = 1.0f32 - t
+    1.0f32 - left * left * left
+}

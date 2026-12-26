@@ -1,0 +1,577 @@
+/// What the player sees of a spread. As with a single card, logic runs ahead and this plays its consequences
+/// back in order.
+namespace cardbound
+
+/// From the centre of one card to the centre of the next, in rooms. A card is a little over 5.5 rooms wide,
+/// so this leaves a narrow gap.
+pub const SLOT_PITCH: f32 = 5.75
+pub const CROSS_MS: f32 = 170.0
+pub const SLIDE_MS: f32 = 200.0
+pub const DEAL_MS: f32 = 260.0
+pub const SLIDE_LIFT: f32 = 0.3
+/// In a swap one card is carried over the other.
+pub const SWAP_LIFT: f32 = 1.0
+/// How far a card that can not be moved twists, in radians.
+pub const REFUSE_REACH: f32 = 0.06
+
+@derive(Copy)
+pub enum Show {
+    /// A traveller walks within a card, or over a bridge.
+    Walk
+    Turn { card: u64, quarters: i32 }
+    Flip { card: u64 }
+    /// One card slides, or two swap.
+    Slide
+    Roll
+    /// The skiff drifts, with the pawn if it is aboard.
+    Drift
+    /// Into one portal and out of the other: a traveller or the bead is in another room at once.
+    Warp
+    /// Everything goes home at once, for a reset.
+    Deal
+    /// A traveller taps a blocked edge, in its card's own direction.
+    Tap { who: u8, dir: i32 }
+    /// A card twists but stays where it is.
+    Refuse { card: u64 }
+}
+
+@derive(Copy)
+pub struct Scene {
+    show: Show
+    /// The table once this is over.
+    to: Table
+    ms: f32
+}
+
+pub struct SpreadMotion {
+    /// Where the first scene in the queue begins, or the resting table if the queue is empty.
+    from: Table
+    /// Where the last scene in the queue ends.
+    goal: Table
+    /// A ring. The scene at `first` is playing.
+    scenes: [Scene; 64]
+    first: u64 = 0
+    count: u64 = 0
+    /// How many scenes the latest input added. Older ones are a backlog, which plays faster.
+    latest: u64 = 0
+    elapsed: f32 = 0.0
+    /// 1 when something has just come out of a portal, and 0 once the ripple is over.
+    ripple: f32 = 0.0
+}
+
+/// What undo needs to know about a move that the two tables do not tell.
+@derive(Copy)
+pub struct SpreadLeap {
+    /// The traveller, or the bead, went through a portal.
+    traveller: bool = false
+    bead: bool = false
+    /// The skiff was the last to come to rest.
+    skiff_last: bool = false
+}
+
+pub fn Passage.leap(done: Passage) -> SpreadLeap {
+    SpreadLeap {
+        traveller: done.through != NOWHERE
+        bead: done.warps_bead()
+        skiff_last: done.leg_count > 0 && done.legs[done.leg_count - 1].kind == DRIFT_LEG
+    }
+}
+
+@derive(Copy)
+pub struct ShownCard {
+    /// In slots from the top left one.
+    x: f32 = 0.0
+    y: f32 = 0.0
+    face: i32 = 0
+    angle: f32 = 0.0
+    scale_x: f32 = 1.0
+    lift: f32 = 0.0
+    /// Quarter turns that decide which gates on the displayed face look open.
+    gate_rot: i32 = 0
+    /// Away from its place, so none of its bridges touch.
+    moving: bool = false
+}
+
+/// A traveller, bead or skiff. If `card` is -1 it is between cards, and `col` and `row` are rooms from the centre of
+/// the top left slot. Otherwise it is on that card, in the card's own columns and rows.
+@derive(Copy)
+pub struct ShownPiece {
+    card: i32 = -1
+    col: f32 = 0.0
+    row: f32 = 0.0
+    visible: bool = false
+}
+
+pub struct ShownTable {
+    cards: [ShownCard; 3]
+    pawn: ShownPiece
+    bead: ShownPiece
+    wraith: ShownPiece
+    skiff: ShownPiece
+    bump_x: f32 = 0.0
+    bump_y: f32 = 0.0
+    wraith_bump_x: f32 = 0.0
+    wraith_bump_y: f32 = 0.0
+    /// The table as it lies at this moment, before the scene that is playing.
+    table: Table
+    /// A bead that is rolling weighs nothing.
+    bead_rests: bool = true
+}
+
+pub fn SpreadMotion.at(table: Table) -> SpreadMotion {
+    SpreadMotion { from: table, goal: table, scenes: [Scene { show: .Walk, to: table, ms: 0.0 }; 64] }
+}
+
+/// Whether two tables look alike once everything is still.
+pub fn Table.looks_like(a: Table, b: Table) -> bool {
+    a.slots == b.slots && a.faces == b.faces && a.rots == b.rots && a.has_key == b.has_key
+        && a.card == b.card && a.col == b.col && a.row == b.row && a.bead_card == b.bead_card && a.bead == b.bead
+        && a.away == b.away && a.wraith_card == b.wraith_card && a.wraith == b.wraith
+        && a.skiff_card == b.skiff_card && a.skiff == b.skiff
+}
+
+/// The centre of a room, in rooms from the centre of the top left slot.
+pub fn Table.spot_on_mat(at: Table, card: u64, col: i32, row: i32) -> (f32, f32) {
+    let seen = to_screen(col, row, at.rots[card].to_i32())
+    let x = slot_x(at.slots[card]) * SLOT_PITCH + (seen.0 - 2).to_f32()
+    (x, slot_y(at.slots[card]) * SLOT_PITCH + (seen.1 - 2).to_f32())
+}
+
+/// Where a piece is. The middle of the first slot for one that the spread does not have.
+priv fn Table.on_mat(at: Table, there: Perch) -> (f32, f32) {
+    if there.card == NO_CARD { return (0.0, 0.0) }
+    at.spot_on_mat(there.card.to_u64(), room_col(there.room), room_row(there.room))
+}
+
+pub fn Table.bead_perch(at: Table) -> Perch { Perch { card: at.bead_card, room: at.bead } }
+
+pub fn Table.skiff_perch(at: Table) -> Perch { Perch { card: at.skiff_card, room: at.skiff } }
+
+pub fn Table.bead_shows(at: Table) -> bool {
+    at.bead != NO_BEAD && room_face(at.bead) == at.faces[at.bead_card.to_u64()].to_i32()
+}
+
+pub fn slot_x(slot: u8) -> f32 { (slot % 2).to_f32() }
+
+pub fn slot_y(slot: u8) -> f32 { (slot / 2).to_f32() }
+
+priv fn SpreadMotion.push(mut m: SpreadMotion, show: Show, to: Table, ms: f32) {
+    if m.count == QUEUE {
+        // Hopelessly behind: jump to the present instead of dropping anything that happened.
+        m.from = m.goal
+        m.count = 0
+        m.elapsed = 0.0
+    }
+    m.scenes[(m.first + m.count) % QUEUE] = Scene { show, to, ms }
+    m.count += 1
+    m.latest += 1
+    m.goal = to
+}
+
+/// Show a legal step: walk into the room, let its feature act, then let everything come to rest.
+pub fn SpreadMotion.stride(mut m: SpreadMotion, done: Passage) {
+    m.latest = 0
+    let who = done.landed.active
+    let end = done.landed.perch_of(who)
+    let card = end.card.to_u64()
+    let flipped = done.landed.faces[card] != m.goal.faces[card]
+    let entered = m.goal
+    entered.active = who
+    entered.has_key = done.landed.has_key
+    entered.put(who, if done.through != NOWHERE { done.through } else if flipped { end.beneath() } else { end })
+    m.walk_to(entered)
+    if done.through != NOWHERE {
+        let out = m.goal
+        out.put(who, end)
+        m.push(.Warp, out, WARP_MS)
+    } else if flipped { m.flip_to(who, done.landed) } else { m.turn_to(card, done.landed.rots[card]) }
+    m.settle_as(done)
+}
+
+/// The same place on the other side of the paper.
+priv fn Perch.beneath(p: Perch) -> Perch {
+    Perch { card: p.card, room: room_index(1 - room_face(p.room), SIZE - 1 - room_col(p.room), room_row(p.room)).to_u8() }
+}
+
+/// Whoever has the move in `to` walks.
+priv fn SpreadMotion.walk_to(mut m: SpreadMotion, to: Table) {
+    let ms = if to.perch_of(to.active).card == m.goal.perch_of(to.active).card { GLIDE_MS } else { CROSS_MS }
+    m.push(.Walk, to, ms)
+}
+
+/// Turn over the card that a traveller is on, to lie as in `to`, and carry it through. The other one stays in its room.
+priv fn SpreadMotion.flip_to(mut m: SpreadMotion, who: u8, to: Table) {
+    let from = m.goal.perch_of(who)
+    let card = from.card.to_u64()
+    let pawn = m.goal.perch_of(WALKER)
+    let over = m.goal
+    over.faces[card] = to.faces[card]
+    over.rots[card] = to.rots[card]
+    over.put(WALKER, pawn)
+    over.put(who, from.beneath())
+    m.push(.Flip { card }, over, FLIP_MS)
+}
+
+priv fn SpreadMotion.turn_to(mut m: SpreadMotion, card: u64, rot: u8) {
+    let quarters = shortest_turn(m.goal.rots[card].to_i32(), rot.to_i32())
+    if quarters == 0 { return }
+    let turned = m.goal
+    turned.rots[card] = rot
+    m.push(.Turn { card, quarters }, turned, SPIN_MS)
+}
+
+/// The bead rolls and the skiff drifts, one after the other, as they did.
+priv fn SpreadMotion.settle_as(mut m: SpreadMotion, done: Passage) {
+    for i in 0..done.leg_count {
+        let leg = done.legs[i]
+        match leg.kind {
+            ROLL_LEG => { m.roll_to(leg.end) }
+            HOP_LEG => { m.hop_to(leg.end) }
+            _ => { m.drift_to(leg.end) }
+        }
+    }
+}
+
+priv fn SpreadMotion.roll_to(mut m: SpreadMotion, end: Perch) {
+    if end == m.goal.bead_perch() { return }
+    let rolled = m.goal
+    rolled.bead = end.room
+    rolled.bead_card = end.card
+    m.push(.Roll, rolled, ROLL_MS + ROLL_ROOM_MS * rooms_apart(m.goal.on_mat(m.goal.bead_perch()), rolled.on_mat(end)))
+}
+
+priv fn SpreadMotion.hop_to(mut m: SpreadMotion, end: Perch) {
+    let out = m.goal
+    out.bead = end.room
+    out.bead_card = end.card
+    m.push(.Warp, out, WARP_MS)
+}
+
+priv fn SpreadMotion.drift_to(mut m: SpreadMotion, end: Perch) {
+    if end == m.goal.skiff_perch() { return }
+    let afloat = m.goal
+    if m.goal.is_aboard() { afloat.put(WALKER, end) }
+    afloat.skiff = end.room
+    afloat.skiff_card = end.card
+    m.push(.Drift, afloat, DRIFT_MS + DRIFT_ROOM_MS * rooms_apart(m.goal.on_mat(m.goal.skiff_perch()), afloat.on_mat(end)))
+}
+
+priv fn rooms_apart(a: (f32, f32), b: (f32, f32)) -> f32 { std.f32.abs(b.0 - a.0) + std.f32.abs(b.1 - a.1) }
+
+/// Show a card being turned by hand.
+pub fn SpreadMotion.turn(mut m: SpreadMotion, card: u64, done: Passage) {
+    m.latest = 0
+    m.turn_to(card, done.landed.rots[card])
+    m.settle_as(done)
+}
+
+/// Show a card sliding, or two swapping.
+pub fn SpreadMotion.slide(mut m: SpreadMotion, done: Passage) {
+    m.latest = 0
+    m.slide_to(done.landed)
+    m.settle_as(done)
+}
+
+priv fn SpreadMotion.slide_to(mut m: SpreadMotion, to: Table) {
+    let slid = m.goal
+    slid.slots = to.slots
+    m.push(.Slide, slid, SLIDE_MS)
+}
+
+/// Show the reverse of any move: send the bead and the skiff back, then undo the rest.
+pub fn SpreadMotion.step_back(mut m: SpreadMotion, to: Table, leap: SpreadLeap) {
+    m.latest = 0
+    if leap.skiff_last { m.drift_to(to.skiff_perch()) }
+    if leap.bead { m.hop_to(to.bead_perch()) } else { m.roll_to(to.bead_perch()) }
+    if !leap.skiff_last { m.drift_to(to.skiff_perch()) }
+    if to.slots != m.goal.slots {
+        m.slide_to(to)
+        return
+    }
+    // Whoever has the move in a table was the one that left it.
+    let who = to.active
+    if leap.traveller {
+        m.push(.Warp, to, WARP_MS)
+        return
+    }
+    if to.perch_of(who) != m.goal.perch_of(who) {
+        let card = m.goal.perch_of(who).card.to_u64()
+        if to.faces[card] != m.goal.faces[card] { m.flip_to(who, to) } else { m.turn_to(card, to.rots[card]) }
+        m.walk_to(to)
+        return
+    }
+    for card in 0..MAX_CARDS { m.turn_to(card, to.rots[card]) }
+}
+
+/// Finish the scene in progress, forget the rest and deal everything back to `to`.
+pub fn SpreadMotion.reset(mut m: SpreadMotion, to: Table) {
+    m.latest = 0
+    if m.count > 0 {
+        m.count = 1
+        m.goal = m.scenes[m.first].to
+    }
+    if !to.looks_like(m.goal) { m.push(.Deal, to, DEAL_MS) }
+}
+
+/// Tap a blocked edge.
+pub fn SpreadMotion.bump(mut m: SpreadMotion, who: u8, dir: i32) { m.balk(.Tap { who, dir }) }
+
+/// Twist a card that can not be moved.
+pub fn SpreadMotion.refuse(mut m: SpreadMotion, card: u64) { m.balk(.Refuse { card }) }
+
+priv fn SpreadMotion.balk(mut m: SpreadMotion, show: Show) {
+    // One at a time, however fast the key is pressed.
+    if m.count > 0 && m.scenes[(m.first + m.count - 1) % QUEUE].show is .Tap { .. } | .Refuse { .. } { return }
+    m.latest = 0
+    let still = m.goal
+    m.push(show, still, BUMP_MS)
+}
+
+pub fn SpreadMotion.tick(mut m: SpreadMotion, dt_ms: f32) {
+    let dt = if std.f32.is_finite(dt_ms) { std.f32.clamp(dt_ms, 0.0, MAX_TICK_MS) } else { 0.0f32 }
+    let backlog = if m.count > m.latest { m.count - m.latest } else { 0u64 }
+    let left = dt * (1 + backlog).to_f32()
+    m.ripple = std.f32.max(m.ripple - dt / RIPPLE_MS, 0.0)
+    while m.count > 0 {
+        let scene = m.scenes[m.first]
+        let needed = scene.ms - m.elapsed
+        if left < needed {
+            m.elapsed += left
+            return
+        }
+        left -= needed
+        m.from = scene.to
+        if scene.show is .Warp { m.ripple = 1.0 }
+        m.first = (m.first + 1) % QUEUE
+        m.count -= 1
+        m.elapsed = 0.0
+    }
+}
+
+/// How far through turning cards over the scene is, from 0 to 1, or 0 if it turns none.
+pub fn SpreadMotion.flip_progress(m: SpreadMotion) -> f32 {
+    if m.count == 0 { return 0.0 }
+    let scene = m.scenes[m.first]
+    if scene.show is .Flip { .. } | .Deal { m.elapsed / scene.ms } else { 0.0f32 }
+}
+
+priv fn Table.shown_card(at: Table, card: u64) -> ShownCard {
+    let rot = at.rots[card].to_i32()
+    ShownCard {
+        x: slot_x(at.slots[card])
+        y: slot_y(at.slots[card])
+        face: at.faces[card].to_i32()
+        angle: quarter_angle(rot)
+        gate_rot: rot
+    }
+}
+
+priv fn between(from: (f32, f32), to: (f32, f32), t: f32) -> ShownPiece {
+    ShownPiece { col: from.0 + (to.0 - from.0) * t, row: from.1 + (to.1 - from.1) * t, visible: true }
+}
+
+/// A piece at rest in a room.
+priv fn Table.piece(at: Table, there: Perch) -> ShownPiece {
+    if there.card == NO_CARD { return ShownPiece {} }
+    ShownPiece {
+        card: there.card.to_i32()
+        col: room_col(there.room).to_f32()
+        row: room_row(there.room).to_f32()
+        visible: at.shows(there)
+    }
+}
+
+/// A piece part of the way from one room to another, straight across the table if they are on two cards.
+priv fn part_way(from: Table, a: Perch, to: Table, b: Perch, along: f32) -> ShownPiece {
+    if a == b { return from.piece(a) }
+    if a.card != b.card { return between(from.on_mat(a), to.on_mat(b), along) }
+    let piece = from.piece(a)
+    piece.col += (room_col(b.room).to_f32() - piece.col) * along
+    piece.row += (room_row(b.room).to_f32() - piece.row) * along
+    piece
+}
+
+pub fn SpreadMotion.shown(m: SpreadMotion) -> ShownTable {
+    let from = m.from
+    let rest = ShownTable {
+        cards: [from.shown_card(0), from.shown_card(1), from.shown_card(2)]
+        pawn: from.piece(from.perch_of(WALKER))
+        bead: from.piece(from.bead_perch())
+        wraith: from.piece(from.perch_of(WRAITH))
+        skiff: from.piece(from.skiff_perch())
+        table: from
+    }
+    if m.count == 0 { return rest }
+    let scene = m.scenes[m.first]
+    let to = scene.to
+    let t = m.elapsed / scene.ms
+    let along = ease_out_cubic(t)
+    let arc = std.f32.sin(std.f32.PI * t)
+    match scene.show {
+        .Walk => {
+            rest.pawn = part_way(from, from.perch_of(WALKER), to, to.perch_of(WALKER), along)
+            rest.wraith = part_way(from, from.perch_of(WRAITH), to, to.perch_of(WRAITH), along)
+        }
+        .Turn { card, quarters } => {
+            rest.cards[card].angle += quarter_angle(quarters) * along
+            rest.cards[card].gate_rot = to.rots[card].to_i32()
+            rest.cards[card].lift = SPIN_LIFT * arc
+            rest.cards[card].moving = true
+        }
+        .Flip { card } => {
+            // As on a single card, everything changes to the far face at the midpoint, edge-on.
+            if t >= 0.5 {
+                rest.cards[card] = to.shown_card(card)
+                rest.pawn = to.piece(to.perch_of(WALKER))
+                rest.wraith = to.piece(to.perch_of(WRAITH))
+                rest.bead.visible = to.bead_shows()
+                rest.skiff.visible = to.shows(to.skiff_perch())
+            }
+            rest.cards[card].scale_x = std.f32.abs(std.f32.cos(std.f32.PI * t))
+            rest.cards[card].lift = arc
+            rest.cards[card].moving = true
+        }
+        .Slide => {
+            let moved: u64 = 0
+            for k in 0..MAX_CARDS {
+                if to.slots[k] == from.slots[k] { continue }
+                rest.cards[k].x += (slot_x(to.slots[k]) - rest.cards[k].x) * along
+                rest.cards[k].y += (slot_y(to.slots[k]) - rest.cards[k].y) * along
+                rest.cards[k].moving = true
+                rest.cards[k].lift = if moved == 0 { SLIDE_LIFT * arc } else { SWAP_LIFT * arc }
+                moved += 1
+            }
+        }
+        .Roll => {
+            // Heavy things start slowly and arrive fast.
+            let fall = t * t
+            rest.bead_rests = false
+            rest.bead = part_way(from, from.bead_perch(), to, to.bead_perch(), fall)
+        }
+        .Drift => {
+            // Water lets go gently and takes hold gently.
+            let along = t * t * (3.0f32 - 2.0f32 * t)
+            rest.skiff = part_way(from, from.skiff_perch(), to, to.skiff_perch(), along)
+            rest.pawn = part_way(from, from.perch_of(WALKER), to, to.perch_of(WALKER), along)
+        }
+        // Nothing is in between two portals.
+        .Warp => {}
+        .Deal => {
+            for k in 0..MAX_CARDS {
+                let home = to.shown_card(k)
+                let away = rest.cards[k]
+                let turn = quarter_angle(shortest_turn(from.rots[k].to_i32(), to.rots[k].to_i32()))
+                if from.faces[k] == to.faces[k] {
+                    rest.cards[k].angle += turn * along
+                    rest.cards[k].gate_rot = to.rots[k].to_i32()
+                } else {
+                    if t >= 0.5 { rest.cards[k] = home }
+                    rest.cards[k].scale_x = std.f32.abs(std.f32.cos(std.f32.PI * t))
+                }
+                rest.cards[k].x = away.x + (home.x - away.x) * along
+                rest.cards[k].y = away.y + (home.y - away.y) * along
+                rest.cards[k].lift = SPIN_LIFT * arc
+                rest.cards[k].moving = true
+            }
+            rest.pawn = homeward(from, from.perch_of(WALKER), to, to.perch_of(WALKER), Stage { t, along })
+            rest.wraith = homeward(from, from.perch_of(WRAITH), to, to.perch_of(WRAITH), Stage { t, along })
+            rest.skiff = homeward(from, from.skiff_perch(), to, to.skiff_perch(), Stage { t, along })
+            rest.bead = homeward(from, from.bead_perch(), to, to.bead_perch(), Stage { t, along })
+            if from.bead != NO_BEAD { rest.bead_rests = false }
+        }
+        .Tap { who, dir } => {
+            let push = BUMP_REACH * arc * (1.0f32 - t)
+            if who == WRAITH {
+                rest.wraith_bump_x = step_col(dir).to_f32() * push
+                rest.wraith_bump_y = step_row(dir).to_f32() * push
+            } else {
+                rest.bump_x = step_col(dir).to_f32() * push
+                rest.bump_y = step_row(dir).to_f32() * push
+            }
+        }
+        .Refuse { card } => {
+            rest.cards[card].angle += REFUSE_REACH * std.f32.sin(std.f32.TAU * t) * (1.0f32 - t)
+        }
+    }
+    rest
+}
+
+@derive(Copy)
+priv struct Stage {
+    t: f32
+    along: f32
+}
+
+/// A piece on its way home as everything is dealt again. The cards may turn over beneath it, halfway.
+priv fn homeward(from: Table, a: Perch, to: Table, b: Perch, stage: Stage) -> ShownPiece {
+    if a.card == NO_CARD { return ShownPiece {} }
+    let piece = between(from.on_mat(a), to.on_mat(b), stage.along)
+    piece.visible = if stage.t < 0.5 { from.shows(a) } else { to.shows(b) }
+    piece
+}
+
+/// The table as it looks on screen, for the light to fall on. A piece on its way counts as being in the nearer room.
+pub fn SpreadMotion.apparent(m: SpreadMotion, shown: ShownTable) -> Table {
+    let at = m.from
+    if m.count == 0 { return at }
+    let scene = m.scenes[m.first]
+    match scene.show {
+        .Flip { .. } | .Deal => { if m.elapsed / scene.ms >= 0.5 { at = scene.to } }
+        .Turn { card, .. } => { at.rots[card] = scene.to.rots[card] }
+        .Walk | .Drift | .Roll => {
+            at.put(WALKER, at.nearest(shown.pawn, at.perch_of(WALKER)))
+            if at.wraith != NO_WRAITH { at.put(WRAITH, at.nearest(shown.wraith, at.perch_of(WRAITH))) }
+            let bead = at.nearest(shown.bead, at.bead_perch())
+            at.bead_card = bead.card
+            at.bead = bead.room
+            let skiff = at.nearest(shown.skiff, at.skiff_perch())
+            at.skiff_card = skiff.card
+            at.skiff = skiff.room
+        }
+        _ => {}
+    }
+    at
+}
+
+/// The room closest to where a piece looks to be. `now` is the one it is leaving.
+priv fn Table.nearest(at: Table, piece: ShownPiece, now: Perch) -> Perch {
+    if now.card == NO_CARD { return now }
+    if piece.card >= 0 {
+        let col = std.f32.round(piece.col).to_i32()
+        return Perch { card: now.card, room: room_index(room_face(now.room), col, std.f32.round(piece.row).to_i32()).to_u8() }
+    }
+    let x = std.f32.round(piece.col / SLOT_PITCH)
+    let y = std.f32.round(piece.row / SLOT_PITCH)
+    for card in 0..MAX_CARDS {
+        if at.slots[card] == NO_SLOT || slot_x(at.slots[card]) != x || slot_y(at.slots[card]) != y { continue }
+        let col = std.f32.clamp(std.f32.round(piece.col - x * SLOT_PITCH) + 2.0, 0.0, 4.0).to_i32()
+        let row = std.f32.clamp(std.f32.round(piece.row - y * SLOT_PITCH) + 2.0, 0.0, 4.0).to_i32()
+        let room = from_screen(col, row, at.rots[card].to_i32())
+        return Perch { card: card.to_u8(), room: room_index(at.faces[card].to_i32(), room.0, room.1).to_u8() }
+    }
+    now
+}
+
+/// Which Margin Bridges on the side of a card that shows are touching another card's: one bit for each
+/// border edge, `dir * 5 + i`, where `i` counts columns on the north and south borders and rows on the others.
+pub fn Spread.lit_bridges(spread: Spread, shown: ShownTable, card: u64) -> u32 {
+    if card >= spread.count || shown.cards[card].moving { return 0 }
+    let lit: u32 = 0
+    let bit: u32 = 1
+    for dir in 0..4i32 {
+        for i in 0..SIZE {
+            let spot = match dir {
+                0 => Spot { card, col: i, row: 0 }
+                1 => Spot { card, col: SIZE - 1, row: i }
+                2 => Spot { card, col: i, row: SIZE - 1 }
+                _ => Spot { card, col: 0, row: i }
+            }
+            let screen_dir = (dir + shown.table.rots[card].to_i32()) % 4
+            if spread.across(shown.table, spot, screen_dir) is .Some(over) {
+                if !shown.cards[over.card].moving { lit += bit }
+            }
+            bit *= 2
+        }
+    }
+    lit
+}

@@ -1,0 +1,228 @@
+/// One play of a card: the logic, its undo history and the motion that shows it.
+namespace cardbound
+
+pub const HISTORY: u64 = 256
+
+/// What just happened, for the host to give a sound. One input can set several.
+pub const STEP: u32 = 1
+pub const BUMP: u32 = 2
+pub const SPIN: u32 = 4
+pub const FLIP: u32 = 8
+/// A spin or flip left a Sky-Gate on the active face pointing up.
+pub const GATE_UNLOCK: u32 = 16
+pub const UNDO: u32 = 32
+pub const WIN: u32 = 64
+pub const BEAD_ROLL: u32 = 128
+/// The Gilded Doors unlocked, or locked again.
+pub const GILDED_LATCH: u32 = 256
+/// The flap folded over or opened out.
+pub const FOLD: u32 = 512
+/// The glass was laid down or lifted off.
+pub const GLASS: u32 = 1024
+/// Light reached Dense Mist that was dark before. (2048 and 4096 belong to spreads.)
+pub const MIST_PART: u32 = 8192
+/// The Umbral Doors unlocked, or locked again.
+pub const UMBRA_LATCH: u32 = 16384
+/// A bead rolled from dry floor into water, or the pawn tapped open water.
+pub const SPLASH: u32 = 32768
+/// The skiff drifted.
+pub const SKIFF_DRIFT: u32 = 65536
+/// A traveller or a bead went through a Looking-Glass Portal.
+pub const PORTAL_WARP: u32 = 131072
+/// The other traveller has the next move.
+pub const CHAR_SWAP: u32 = 262144
+/// How long a room takes to go from dark to lit on screen, and a beam to fade in or out.
+pub const LIGHT_MS: f32 = 170.0
+pub const BEAM_MS: f32 = 90.0
+
+/// What went through a portal in one move.
+@derive(Copy)
+pub struct Leap {
+    traveller: bool = false
+    bead: bool = false
+}
+
+pub struct Game {
+    /// Index into `CARDS`.
+    card: u64
+    /// Events since the host last took them.
+    events: u32 = 0
+    place: Place
+    /// A ring of earlier places. When it is full, the oldest is forgotten.
+    history: [Place; 256]
+    first: u64 = 0
+    count: u64 = 0
+    /// For each place in `history`, whether leaving it took the traveller through a portal, and a bead.
+    leaps: [Leap; 256] = [Leap {}; 256]
+    motion: Motion
+    /// How lit each room on view looks, from 0 to 1, and how bright the beams are.
+    glow: [f32; 25] = [0.0; 25]
+    beam: f32 = 1.0
+    /// The face that `glow` belongs to.
+    glow_face: i32 = 0
+}
+
+pub fn Game.new(card: u64) -> Game {
+    let start = CARDS[card].level.start()
+    let game = Game { card, place: start, history: [Place {}; 256], motion: Motion.at(start.pose()) }
+    if CARDS[card].level.lantern { game.glow = CARDS[card].level.glow_of(start) }
+    game
+}
+
+/// `screen_dir` is 0 up, 1 right, 2 down, 3 left, as the player sees the card.
+pub fn Game.walk(mut g: Game, screen_dir: i32) {
+    if g.place.won { return }
+    let dir = local_dir(screen_dir, g.place.rot)
+    let who = g.place.active
+    let .Some(done) = CARDS[g.card].level.stride(g.place, who, dir) else {
+        g.events |= BUMP
+        if who == WALKER && CARDS[g.card].level.falls_in(g.place, dir) { g.events |= SPLASH }
+        g.motion.bump_as(who, dir)
+        return
+    }
+    let next = done.place
+    g.events |= STEP
+    let flipped = next.face != g.place.face
+    let spun = !flipped && next.rot != g.place.rot
+    if flipped { g.events |= FLIP }
+    if spun { g.events |= SPIN }
+    if (flipped || spun) && CARDS[g.card].level.has_open_gate(next) { g.events |= GATE_UNLOCK }
+    if next.won { g.events |= WIN }
+    g.accept(done)
+    g.motion.stride(done)
+}
+
+/// Hand the next move to the other traveller. It is no move itself, so undo knows nothing of it. If only one is on the
+/// side facing up, that one keeps it. Does nothing on a card without the wraith.
+pub fn Game.swap_active(mut g: Game) {
+    if !CARDS[g.card].level.has_wraith || g.place.won { return }
+    let .Some(next) = CARDS[g.card].level.swap_active(g.place) else {
+        g.events |= BUMP
+        return
+    }
+    g.events |= CHAR_SWAP
+    g.place = next
+}
+
+/// Fold the flap over, or open it out. Does nothing on a card without a crease.
+pub fn Game.toggle_fold(mut g: Game) {
+    if g.place.won || CARDS[g.card].level.crease == NO_CREASE { return }
+    let .Some(done) = CARDS[g.card].level.turn_flap(g.place) else {
+        g.events |= BUMP
+        g.motion.strain()
+        return
+    }
+    g.events |= FOLD
+    g.accept(done)
+    g.motion.fold_as(done)
+}
+
+/// Lay the glass down, or lift it off. Does nothing on a card without glass.
+pub fn Game.toggle_glass(mut g: Game) {
+    let .Some(done) = CARDS[g.card].level.shift_glass(g.place) else { return }
+    g.events |= GLASS
+    g.accept(done)
+    g.motion.glaze_as(done)
+}
+
+priv fn Game.accept(mut g: Game, done: Stride) {
+    let next = done.place
+    if done.through != NO_PORTAL || done.warps_bead() { g.events |= PORTAL_WARP }
+    if next.beads != g.place.beads || done.warps_bead() { g.events |= BEAD_ROLL }
+    if CARDS[g.card].level.splashes_in(g.place, done) { g.events |= SPLASH }
+    if next.skiff != g.place.skiff { g.events |= SKIFF_DRIFT }
+    let before = CARDS[g.card].level.doors_open(g.place.beads, g.place.folded)
+    if CARDS[g.card].level.doors_open(next.beads, next.folded) != before { g.events |= GILDED_LATCH }
+    if CARDS[g.card].level.lantern {
+        let dark = CARDS[g.card].level.trace_lantern(g.place)
+        let light = CARDS[g.card].level.trace_lantern(next)
+        if CARDS[g.card].level.mist_parts(dark, light) { g.events |= MIST_PART }
+        if CARDS[g.card].level.umbra_open(g.place) != CARDS[g.card].level.umbra_open(next) { g.events |= UMBRA_LATCH }
+    }
+    g.remember(Leap { traveller: done.through != NO_PORTAL, bead: done.warps_bead() })
+    g.place = next
+}
+
+pub fn Game.undo(mut g: Game) {
+    if g.count == 0 { return }
+    g.events |= UNDO
+    g.count -= 1
+    let last = (g.first + g.count) % HISTORY
+    g.place = g.history[last]
+    g.motion.unwind(g.place, g.leaps[last])
+}
+
+pub fn Game.reset(mut g: Game) {
+    g.count = 0
+    g.first = 0
+    g.place = CARDS[g.card].level.start()
+    g.motion.reset(g.place)
+}
+
+/// The place as it looks on screen, for the light to fall on. A piece on its way counts as being in the nearer room.
+pub fn Motion.apparent(m: Motion) -> Place {
+    let shown = m.shown()
+    let at = Place {
+        face: shown.face
+        rot: shown.gate_rot
+        col: std.f32.round(shown.col).to_i32()
+        row: std.f32.round(shown.row).to_i32()
+        beads: shown.resting
+        folded: shown.folded
+        glazed: shown.glass >= 0.5
+        away: shown.away
+    }
+    for i in 0..2u64 {
+        if m.from.beads[i] == NO_BEAD { continue }
+        let bead = shown.beads[i]
+        at.beads[i] = bead.nearest_room()
+    }
+    if m.from.skiff != NO_SKIFF { at.skiff = shown.skiff.nearest_room() }
+    if m.from.wraith != NO_WRAITH { at.wraith = shown.wraith.nearest_room() }
+    at
+}
+
+/// How lit each room on view is, ordered by row and then column: 1 or 0.
+pub fn Level.glow_of(level: Level, at: Place) -> [f32; 25] {
+    let glow: [f32; 25] = [0.0; 25]
+    let light = level.trace_lantern(at)
+    for i in 0..25u64 {
+        let .Some(paper) = level.paper_at((at.face.to_u64() * 25 + i).to_u8(), at.folded) else { continue }
+        if light.reaches(paper) { glow[i] = 1.0 }
+    }
+    glow
+}
+
+/// Move the picture on, and let the light follow it.
+pub fn Game.tick(mut g: Game, dt_ms: f32) {
+    g.motion.tick(dt_ms)
+    if !CARDS[g.card].level.lantern { return }
+    let dt = if std.f32.is_finite(dt_ms) { std.f32.clamp(dt_ms, 0.0, MAX_TICK_MS) } else { 0.0f32 }
+    let at = g.motion.apparent()
+    let goal = CARDS[g.card].level.glow_of(at)
+    // Turned over, it is another set of rooms. The change comes edge-on, so nobody sees it.
+    if at.face != g.glow_face { g.glow = goal }
+    g.glow_face = at.face
+    for i in 0..25u64 { g.glow[i] = approach(g.glow[i], goal[i], dt / LIGHT_MS) }
+    // The lantern stays where it is, so its beams can not turn with the card. They go out until it lies still.
+    g.beam = approach(g.beam, if g.motion.lies_still() { 1.0f32 } else { 0.0f32 }, dt / BEAM_MS)
+}
+
+pub fn approach(from: f32, to: f32, most: f32) -> f32 { from + std.f32.clamp(to - from, -most, most) }
+
+pub fn Game.take_events(mut g: Game) -> u32 {
+    let taken = g.events
+    g.events = 0
+    taken
+}
+
+priv fn Game.remember(mut g: Game, leap: Leap) {
+    if g.count == HISTORY {
+        g.first = (g.first + 1) % HISTORY
+        g.count -= 1
+    }
+    let next = (g.first + g.count) % HISTORY
+    g.history[next] = g.place
+    g.leaps[next] = leap
+    g.count += 1
+}

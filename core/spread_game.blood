@@ -1,0 +1,183 @@
+/// One play of a spread: the logic, its undo history and the motion that shows it.
+namespace cardbound
+
+/// The pawn picked up the Brass Key.
+pub const KEY_PICKUP: u32 = 2048
+/// A card slid across the table, or two swapped.
+pub const TABLE_SLIDE: u32 = 4096
+
+pub struct SpreadGame {
+    /// Index into `SPREADS`.
+    spread: u64
+    /// Events since the host last took them.
+    events: u32 = 0
+    table: Table
+    /// A ring of earlier tables. When it is full, the oldest is forgotten.
+    history: [Table; 256]
+    first: u64 = 0
+    count: u64 = 0
+    /// For each table in `history`, what undoing the move that left it has to know.
+    leaps: [SpreadLeap; 256] = [SpreadLeap {}; 256]
+    motion: SpreadMotion
+    /// How lit each room that is face up looks, from 0 to 1, by card, row and column, and the face it was on.
+    glow: [f32; 75] = [0.0; 75]
+    glow_faces: [u8; 3] = [0; 3]
+    /// How bright the light on each card is. It goes out while the card moves.
+    beam: [f32; 3] = [1.0; 3]
+}
+
+pub fn SpreadGame.new(spread: u64) -> SpreadGame {
+    let start = SPREADS[spread].start()
+    let game = SpreadGame { spread, table: start, history: [Table {}; 256], motion: SpreadMotion.at(start), glow_faces: start.faces }
+    if SPREADS[spread].lantern { game.glow = SPREADS[spread].glow_of(start, game.beam) }
+    game
+}
+
+/// `screen_dir` is 0 up, 1 right, 2 down, 3 left.
+pub fn SpreadGame.walk(mut g: SpreadGame, screen_dir: i32) {
+    if g.table.won { return }
+    let who = g.table.active
+    let card = g.table.perch_of(who).card.to_u64()
+    let .Some(done) = SPREADS[g.spread].stride(g.table, who, screen_dir) else {
+        g.events |= BUMP
+        if who == WALKER && SPREADS[g.spread].falls_in(g.table, screen_dir) { g.events |= SPLASH }
+        g.motion.bump(who, local_dir(screen_dir, g.table.rots[card].to_i32()))
+        return
+    }
+    let next = done.table
+    g.events |= STEP
+    card = done.landed.perch_of(who).card.to_u64()
+    let flipped = next.faces[card] != g.table.faces[card]
+    let spun = !flipped && next.rots[card] != g.table.rots[card]
+    if flipped { g.events |= FLIP }
+    if spun { g.events |= SPIN }
+    if (flipped || spun) && SPREADS[g.spread].has_open_gate(next, card) { g.events |= GATE_UNLOCK }
+    if next.has_key && !g.table.has_key { g.events |= KEY_PICKUP }
+    if next.won { g.events |= WIN }
+    g.accept(done)
+    g.motion.stride(done)
+}
+
+/// Hand the next move to the other traveller. It is no move itself, so undo knows nothing of it. Does nothing on a spread
+/// without the wraith.
+pub fn SpreadGame.swap_active(mut g: SpreadGame) {
+    if g.table.won || g.table.wraith == NO_WRAITH { return }
+    let .Some(next) = SPREADS[g.spread].swap_active(g.table) else {
+        g.events |= BUMP
+        return
+    }
+    g.events |= CHAR_SWAP
+    g.table = next
+}
+
+/// Turn a card by hand. Does nothing if the spread has no such card.
+pub fn SpreadGame.turn(mut g: SpreadGame, card: u64) {
+    if card >= SPREADS[g.spread].count { return }
+    let .Some(done) = SPREADS[g.spread].turning(g.table, card) else {
+        g.events |= BUMP
+        g.motion.refuse(card)
+        return
+    }
+    g.events |= SPIN
+    if SPREADS[g.spread].has_open_gate(done.table, card) { g.events |= GATE_UNLOCK }
+    g.accept(done)
+    g.motion.turn(card, done)
+}
+
+/// Slide a card into the empty slot, or swap a pair. Does nothing if the spread has no such card.
+pub fn SpreadGame.slide(mut g: SpreadGame, card: u64) {
+    if card >= SPREADS[g.spread].count { return }
+    let .Some(done) = SPREADS[g.spread].sliding(g.table, card) else {
+        g.events |= BUMP
+        g.motion.refuse(card)
+        return
+    }
+    g.events |= TABLE_SLIDE
+    g.accept(done)
+    g.motion.slide(done)
+}
+
+priv fn SpreadGame.accept(mut g: SpreadGame, done: Passage) {
+    let next = done.table
+    let leap = done.leap()
+    if leap.traveller || leap.bead { g.events |= PORTAL_WARP }
+    if leap.bead || next.bead != g.table.bead || next.bead_card != g.table.bead_card { g.events |= BEAD_ROLL }
+    if done.splashed { g.events |= SPLASH }
+    if next.skiff != g.table.skiff || next.skiff_card != g.table.skiff_card { g.events |= SKIFF_DRIFT }
+    if next.umbra != g.table.umbra { g.events |= UMBRA_LATCH }
+    if SPREADS[g.spread].lantern {
+        let dark = SPREADS[g.spread].trace_light(g.table)
+        if SPREADS[g.spread].mist_parts(dark, SPREADS[g.spread].trace_light(next)) { g.events |= MIST_PART }
+    }
+    let before = SPREADS[g.spread].doors_open(g.table.bead_card, g.table.bead)
+    if SPREADS[g.spread].doors_open(next.bead_card, next.bead) != before { g.events |= GILDED_LATCH }
+    if g.count == HISTORY {
+        g.first = (g.first + 1) % HISTORY
+        g.count -= 1
+    }
+    let last = (g.first + g.count) % HISTORY
+    g.history[last] = g.table
+    g.leaps[last] = leap
+    g.count += 1
+    g.table = next
+}
+
+pub fn SpreadGame.undo(mut g: SpreadGame) {
+    if g.count == 0 { return }
+    g.events |= UNDO
+    g.count -= 1
+    let last = (g.first + g.count) % HISTORY
+    g.table = g.history[last]
+    g.motion.step_back(g.table, g.leaps[last])
+}
+
+pub fn SpreadGame.reset(mut g: SpreadGame) {
+    g.count = 0
+    g.first = 0
+    g.table = SPREADS[g.spread].start()
+    g.motion.reset(g.table)
+}
+
+pub fn SpreadGame.take_events(mut g: SpreadGame) -> u32 {
+    let taken = g.events
+    g.events = 0
+    taken
+}
+
+/// How lit each room that is face up is. Light is only as bright as the dimmest card on its way.
+pub fn Spread.glow_of(spread: Spread, at: Table, beam: [f32; 3]) -> [f32; 75] {
+    let glow: [f32; 75] = [0.0; 75]
+    let light = spread.trace_light(at)
+    for card in 0..spread.count {
+        let first = at.faces[card].to_u64() * 25
+        for i in 0..25u64 {
+            if (light.lit[card] >> (first + i)) & 1 == 1 { glow[card * 25 + i] = dimmest(light.via[card * 25 + i], beam) }
+        }
+    }
+    glow
+}
+
+/// How bright light is that has touched these cards.
+pub fn dimmest(via: u8, beam: [f32; 3]) -> f32 {
+    let bright: f32 = 1.0
+    for card in 0..MAX_CARDS { if (via >> card.to_u8()) & 1 == 1 { bright = std.f32.min(bright, beam[card]) } }
+    bright
+}
+
+/// Move the picture on, and let the light follow it.
+pub fn SpreadGame.tick(mut g: SpreadGame, dt_ms: f32) {
+    g.motion.tick(dt_ms)
+    if !SPREADS[g.spread].lantern { return }
+    let dt = if std.f32.is_finite(dt_ms) { std.f32.clamp(dt_ms, 0.0, MAX_TICK_MS) } else { 0.0f32 }
+    let shown = g.motion.shown()
+    let at = g.motion.apparent(shown)
+    for card in 0..MAX_CARDS {
+        g.beam[card] = approach(g.beam[card], if shown.cards[card].moving { 0.0f32 } else { 1.0f32 }, dt / BEAM_MS)
+    }
+    let goal = SPREADS[g.spread].glow_of(at, g.beam)
+    for i in 0..75u64 {
+        // Turned over, it is another set of rooms. The change comes edge-on, so nobody sees it.
+        g.glow[i] = if at.faces[i / 25] != g.glow_faces[i / 25] { goal[i] } else { approach(g.glow[i], goal[i], dt / LIGHT_MS) }
+    }
+    g.glow_faces = at.faces
+}

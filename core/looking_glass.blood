@@ -1,0 +1,174 @@
+/// Looking-Glass Portals and the Glass Wraith.
+///
+/// A card has no portals or exactly two, linked to each other. Whatever comes onto one comes out of the other, unless
+/// something stands there or the flap covers it: then it is plugged, and one can simply stand on the first.
+///
+/// The Glass Wraith is a second traveller. Only a traveller on the side that faces up can move. It crosses open water
+/// and Dense Mist, light goes straight through it, it presses no plate and claims no exit, and neither gravity nor the tide
+/// moves it. It is solid to everything else: no traveller, bead or skiff ever shares its room.
+namespace cardbound
+
+/// Stands for the room of a wraith that a card does not have, and of a portal that nothing went through.
+pub const NO_WRAITH: u8 = 50
+pub const NO_PORTAL: u8 = 50
+
+/// Who moves: the Inked Walker, which is the pawn, or the Glass Wraith.
+pub const WALKER: u8 = 0
+pub const WRAITH: u8 = 1
+
+/// What portals and the wraith do. In play it is everything. The solver turns one off to prove that a card needs it.
+@derive(Copy, Eq)
+pub struct Glasswork {
+    /// What a portal lets through. To anything it does not, it is plain floor.
+    walker_warps: bool = true
+    wraith_warps: bool = true
+    beads_warp: bool = true
+    light_warps: bool = true
+    /// A traveller can stand on a portal whose partner is plugged.
+    plugs_bear: bool = true
+    /// The wraith crosses open water, and unlit mist.
+    wraith_wades: bool = true
+    wraith_mists: bool = true
+}
+
+/// What one move did, with what the final place alone does not tell.
+@derive(Copy, Eq)
+pub struct Stride {
+    place: Place
+    /// The portal the traveller went in by, or `NO_PORTAL`.
+    through: u8 = NO_PORTAL
+    /// The portal that each bead fell into, or `NO_PORTAL`, and the one it came out of.
+    falls: [u8; 2] = [NO_PORTAL; 2]
+    exits: [u8; 2] = [NO_PORTAL; 2]
+}
+
+pub fn Stride.warps_bead(s: Stride) -> bool { s.falls[0] != NO_PORTAL || s.falls[1] != NO_PORTAL }
+
+pub fn is_portal(tile: u8) -> bool { tile == PORTAL_A || tile == PORTAL_B }
+
+/// The room the wraith starts in, or `NO_WRAITH`.
+pub fn Level.wraith_room(level: Level) -> u8 {
+    if !level.has_wraith { return NO_WRAITH }
+    room_index(level.wraith_start[0], level.wraith_start[1], level.wraith_start[2]).to_u8()
+}
+
+/// Where a kind of tile can be seen, as a room on view, or `.None`.
+pub fn Level.find_on_view(level: Level, tile: u8, folded: bool) -> Option<u8> {
+    for view in 0..NO_PORTAL {
+        let .Some(paper) = level.paper_at(view, folded) else { continue }
+        if level.tiles[paper] == tile { return .Some(view) }
+    }
+    .None
+}
+
+/// The portal linked to the one at a room on view. `.None` if there is no portal here, or the flap covers its partner.
+pub fn Level.partner(level: Level, view: u8, folded: bool) -> Option<u8> {
+    let .Some(paper) = level.paper_at(view, folded) else { return .None }
+    match level.tiles[paper] {
+        PORTAL_A => level.find_on_view(PORTAL_B, folded)
+        PORTAL_B => level.find_on_view(PORTAL_A, folded)
+        _ => .None
+    }
+}
+
+/// The room a traveller is in, or `NO_WRAITH` for a wraith that the card does not have.
+pub fn Place.room_of(at: Place, who: u8) -> u8 { if who == WRAITH { at.wraith } else { at.pawn_room() } }
+
+/// Whether a traveller is on the side that faces up.
+pub fn Place.on_top(at: Place, who: u8) -> bool {
+    if who == WRAITH { at.wraith != NO_WRAITH && room_face(at.wraith) == at.face } else { !at.away }
+}
+
+/// Whether a bead, the skiff or the other traveller is in a room.
+priv fn Place.is_taken(at: Place, room: u8, who: u8) -> bool {
+    at.beads[0] == room || at.beads[1] == room || at.skiff == room || at.room_of(1 - who) == room
+}
+
+/// Whether anything at all is in a room, but for one bead.
+priv fn Place.is_filled(at: Place, room: u8, but: u64) -> bool {
+    at.pawn_room() == room || at.wraith == room || at.skiff == room || at.beads[1 - but] == room
+}
+
+/// Whether something solid stands on a portal, or the flap covers it, so that nothing can come out of it.
+pub fn Level.is_plugged(level: Level, at: Place, tile: u8) -> bool {
+    let .Some(view) = level.find_on_view(tile, at.folded) else { return true }
+    at.is_taken(view, WALKER) || at.pawn_room() == view
+}
+
+/// The portal that a bead rolling into a room comes out of, if it goes through.
+pub fn Level.bead_exit(level: Level, at: Place, bead: u64, room: u8) -> Option<u8> {
+    if !level.glasswork.beads_warp { return .None }
+    let .Some(exit) = level.partner(room, at.folded) else { return .None }
+    if at.is_filled(exit, bead) { .None } else { .Some(exit) }
+}
+
+/// Whether the floor keeps a traveller out of a room next to it, on the side that faces up.
+priv fn Level.keeps_out(level: Level, at: Place, who: u8, room: u8) -> bool {
+    let col = room_col(room)
+    let row = room_row(room)
+    if who == WALKER { return at.wraith == room || level.floor_blocks(at, col, row) || level.mist_blocks(at, col, row) }
+    at.is_taken(room, WRAITH)
+        || (!level.glasswork.wraith_wades && level.is_water(room, at.folded))
+        || (!level.glasswork.wraith_mists && level.mist_blocks(at, col, row))
+}
+
+/// Move a traveller one step in a local direction. The feature of the room it enters acts once, and then everything
+/// settles. `.None` if it is not on the side facing up, or an edge, a piece, open water or Dense Mist is in its way.
+pub fn Level.stride(level: Level, from: Place, who: u8, dir: i32) -> Option<Stride> {
+    if from.won || !from.on_top(who) { return .None }
+    let here = from.room_of(who)
+    if !level.lets_out(from, here, dir) { return .None }
+    let col = room_col(here) + step_col(dir)
+    let row = room_row(here) + step_row(dir)
+    let room = room_index(from.face, col, row).to_u8()
+    if level.keeps_out(from, who, room) { return .None }
+    let to = from
+    to.active = who
+    if to.moves < std.u32.MAX { to.moves += 1 }
+    let through = NO_PORTAL
+    let lying = Orientation { face: from.face, rot: from.rot }
+    match level.feature_at(from.face, col, row, from.cover(from.face)) {
+        SPIN_CW => { to.rot = lying.spin_cw().rot }
+        SPIN_CCW => { to.rot = lying.spin_ccw().rot }
+        PINHOLE => {
+            // The traveller drops through the paper, so the far pinhole does not trigger again. Whatever rests on the
+            // far side plugs the hole.
+            room = room_index(1 - from.face, SIZE - 1 - col, row).to_u8()
+            if from.is_taken(room, who) { return .None }
+        }
+        EXIT => { to.won = who == WALKER }
+        PORTAL_A | PORTAL_B => {
+            let warps = if who == WALKER { level.glasswork.walker_warps } else { level.glasswork.wraith_warps }
+            if level.partner(room, from.folded) is .Some(exit) && !from.is_taken(exit, who) {
+                if warps {
+                    // It has come out already, so the far portal does not trigger again.
+                    through = room
+                    room = exit
+                }
+            } else if !level.glasswork.plugs_bear { return .None }
+        }
+        _ => {}
+    }
+    if room_face(room) != from.face {
+        // The card turns over, so that the traveller that moved stays on top. The other one rides on where it was.
+        let turned = lying.flip()
+        to.face = turned.face
+        to.rot = turned.rot
+        to.away = !from.away
+    }
+    if who == WRAITH { to.wraith = room }
+    else {
+        to.away = false
+        to.col = room_col(room)
+        to.row = room_row(room)
+    }
+    let settled = level.settle_through(to)
+    settled.through = through
+    .Some(settled)
+}
+
+/// Give the other traveller the next move. It costs nothing. `.None` unless both are on the side facing up.
+pub fn Level.swap_active(level: Level, at: Place) -> Option<Place> {
+    if !level.has_wraith || at.won || !at.on_top(WALKER) || !at.on_top(WRAITH) { return .None }
+    .Some(Place { active: 1 - at.active, ..at })
+}

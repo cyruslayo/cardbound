@@ -1,0 +1,901 @@
+/// Suit IX: the Lantern, Tidal and Looking-Glass Realms across several cards.
+namespace cardbound
+
+fn room_of(face: i32, col: i32, row: i32) -> u8 { room_index(face, col, row).to_u8() }
+
+fn perch(card: u8, face: i32, col: i32, row: i32) -> Perch { Perch { card, room: room_of(face, col, row) } }
+
+/// Two open cards full of bridges, side by side or one above the other, with the lantern to their left.
+fn lit_pair(cols: i32, rows: i32) -> Spread {
+    let spread = open_pair(cols, rows)
+    spread.lantern = true
+    spread
+}
+
+/// Put the wraith in a room, on a spread that is to have one.
+fn haunt(mut at: Table, there: Perch) {
+    at.wraith_card = there.card
+    at.wraith = there.room
+}
+
+/// Lay a tile where it is seen at a screen column and row of a card that lies as in `at`.
+fn lay_seen(mut spread: Spread, at: Table, card: u64, col: i32, row: i32, tile: u8) -> Perch {
+    let lying = at.lying(card)
+    let room = from_screen(col, row, lying.rot)
+    set_tile(mut spread, card, lying.face, room.0, room.1, tile)
+    Perch { card: card.to_u8(), room: room_of(lying.face, room.0, room.1) }
+}
+
+/// Cut a window into the border of a card, on the left of the screen at a row.
+fn slit_window(mut spread: Spread, at: Table, card: u64, row: i32) {
+    let lying = at.lying(card)
+    let room = from_screen(0, row, lying.rot)
+    set_edge(mut spread, card, room_index(lying.face, room.0, room.1), local_dir(3, lying.rot).to_u64(), WINDOW)
+}
+
+/// The room seen at a screen column and row of a card.
+fn seen_at(at: Table, card: u64, col: i32, row: i32) -> Perch {
+    let lying = at.lying(card)
+    let room = from_screen(col, row, lying.rot)
+    Perch { card: card.to_u8(), room: room_of(lying.face, room.0, room.1) }
+}
+
+fn stand(mut at: Table, there: Perch) { at.put(WALKER, there) }
+
+// ---- Light from card to card ----
+
+test "a beam streams over a horizontal bridge onto the next card, however both lie" {
+    let checked: u64 = 0
+    for a in all_orientations() {
+        for b in all_orientations() {
+            let spread = lit_pair(2, 1)
+            let at = Table { slots: [0, 1, NO_SLOT], faces: [a.face.to_u8(), b.face.to_u8(), 0], rots: [a.rot.to_u8(), b.rot.to_u8(), 0] }
+            slit_window(mut spread, at, 0, 3)
+            stand(mut at, seen_at(at, 0, 0, 0))
+            let light = spread.trace_light(at)
+            for card in 0..2u64 {
+                for col in 0..SIZE {
+                    for row in 0..SIZE { assert light.reaches(seen_at(at, card, col, row)) == (row == 3) }
+                }
+            }
+            // One stretch on each card and one over the gap, end to end.
+            assert light.count == 3 && light.shadow_count == 0
+            assert light.beams[0].card == 0 && light.beams[1].card == NO_CARD && light.beams[2].card == 1
+            assert near(light.beams[1].from_col, 2.5) && near(light.beams[1].to_col, SLOT_PITCH - 2.5)
+            assert near(light.beams[1].from_row, 1.0) && near(light.beams[1].to_row, 1.0)
+            // Without a bridge on one of the two rims it stops there.
+            for card in 0..2u64 {
+                let walled = spread.clone()
+                let rim = seen_at(at, card, if card == 0 { 4 } else { 0 }, 3)
+                let out = local_dir(if card == 0 { 1 } else { 3 }, at.rots[card].to_i32())
+                set_edge(mut walled, card, rim.room.to_u64(), out.to_u64(), if card == 0 { WALL } else { WINDOW })
+                assert walled.trace_light(at).lit[1] == 0 && walled.trace_light(at).lit[0] == light.lit[0]
+            }
+            assert spread.under(Laws { light_crosses: false }).trace_light(at).lit[1] == 0
+            checked += 1
+        }
+    }
+    assert checked == 64
+}
+
+test "a beam that a mirror turns down or up streams over a vertical bridge" {
+    for rot in 0..4u8 {
+        let spread = lit_pair(1, 2)
+        let at = Table { slots: [0, 2, NO_SLOT], rots: [rot, (rot + 1) % 4, 0] }
+        // On screen this has to be a `\`, which is a `/` in a card that lies on its side.
+        let _ = lay_seen(mut spread, at, 0, 2, 1, if rot % 2 == 0 { MIRROR_BACK } else { MIRROR_SLASH })
+        slit_window(mut spread, at, 0, 1)
+        stand(mut at, seen_at(at, 0, 4, 0))
+        let light = spread.trace_light(at)
+        for row in 0..SIZE { assert light.reaches(seen_at(at, 1, 2, row)) }
+        assert !light.reaches(seen_at(at, 0, 3, 1)) && light.reaches(seen_at(at, 0, 2, 4))
+        // From the lower card up to the upper one.
+        let rising = lit_pair(1, 2)
+        let _ = lay_seen(mut rising, at, 1, 2, 1, if (rot + 1) % 2 == 0 { MIRROR_SLASH } else { MIRROR_BACK })
+        slit_window(mut rising, at, 1, 1)
+        let up = rising.trace_light(at)
+        for row in 0..SIZE { assert up.reaches(seen_at(at, 0, 2, row)) }
+    }
+}
+
+test "a card shields the window of the one to its right, and an empty slot does not" {
+    let mat = open_mat()
+    mat.lantern = true
+    let at = mat.start()
+    stand(mut at, perch(0, 0, 4, 4))
+    set_edge(mut mat, 1, room_index(0, 0, 2), 3, WINDOW)
+    // Card 0 is to its left.
+    assert !mat.faces_lantern(at, 1) && mat.faces_lantern(at, 0) && mat.trace_light(at).lit == [0; 3]
+    let .Some(slid) = mat.slide(at, 0) else { assert false; return }
+    // Now card 0 is below it to the left, beside the tacked card, and the slot to its left is empty.
+    assert mat.faces_lantern(slid, 1) && !mat.faces_lantern(slid, 2)
+    assert mat.trace_light(slid).reaches(perch(1, 0, 4, 2)) && !mat.trace_light(at).reaches(perch(1, 0, 4, 2))
+    // A window that faces another way lets nothing in.
+    slid.rots[1] = 1
+    assert mat.trace_light(slid).lit[1] == 0
+}
+
+test "the pawn, the bead and the skiff throw their shadow over a bridge onto the next card, and the wraith throws none" {
+    let spread = lit_pair(2, 1)
+    let at = spread.start()
+    slit_window(mut spread, at, 0, 2)
+    let bright = spread.trace_light(at)
+    assert bright.reaches(perch(1, 0, 4, 2))
+    let places: [Table; 4] = [at; 4]
+    stand(mut places[0], perch(0, 0, 3, 2))
+    places[1].bead_card = 0
+    places[1].bead = room_of(0, 3, 2)
+    places[2].skiff_card = 0
+    places[2].skiff = room_of(0, 3, 2)
+    haunt(mut places[3], perch(0, 0, 3, 2))
+    for i in 0..4u64 {
+        let light = spread.trace_light(places[i])
+        assert light.reaches(perch(0, 0, 3, 2))
+        assert light.reaches(perch(0, 0, 4, 2)) == (i == 3) && light.reaches(perch(1, 0, 0, 2)) == (i == 3)
+        // The shadow is drawn on both cards and over the gap.
+        assert light.shadow_count == if i == 3 { 0u64 } else { 3u64 }
+    }
+}
+
+test "Umbral Doors on every card open once every seal on every card is dark" {
+    let spread = lit_pair(2, 1)
+    let at = spread.start()
+    slit_window(mut spread, at, 0, 2)
+    assert !spread.umbra_open(at)
+    set_tile(mut spread, 1, 0, 2, 2, SHADOW_SEAL)
+    set_edge(mut spread, 0, room_index(0, 0, 0), 1, UMBRA_DOOR)
+    set_edge(mut spread, 0, room_index(0, 1, 0), 3, UMBRA_DOOR)
+    let lit = spread.settle(at)
+    assert !lit.umbra && spread.step(lit, 1) is .None
+    // The pawn stands in the beam on one card, and shades the seal on the other.
+    let shading = lit
+    stand(mut shading, perch(0, 0, 1, 2))
+    shading = spread.settle(shading)
+    assert shading.umbra
+    haunt(mut shading, perch(0, 0, 0, 0))
+    assert spread.stride(shading, WRAITH, 1) is .Some(_)
+    // A second seal, on the hidden side of a card, is always dark, and one that is lit shuts them.
+    set_tile(mut spread, 1, 1, 2, 2, SHADOW_SEAL)
+    assert spread.umbra_open(shading)
+    set_tile(mut spread, 0, 0, 0, 2, SHADOW_SEAL)
+    assert !spread.umbra_open(shading)
+}
+
+test "a beam goes in at a portal on one card and on from its partner on another, the same way on screen" {
+    let checked: u64 = 0
+    for a in all_orientations() {
+        for b in all_orientations() {
+            let spread = lit_pair(2, 1)
+            // No bridges here, so only the portal can bring light to the second card.
+            spread.laws.light_crosses = false
+            let at = Table { slots: [0, 1, NO_SLOT], faces: [a.face.to_u8(), b.face.to_u8(), 0], rots: [a.rot.to_u8(), b.rot.to_u8(), 0] }
+            let _ = lay_seen(mut spread, at, 0, 2, 1, PORTAL_A)
+            let _ = lay_seen(mut spread, at, 1, 1, 3, PORTAL_B)
+            slit_window(mut spread, at, 0, 1)
+            stand(mut at, seen_at(at, 0, 0, 4))
+            let light = spread.trace_light(at)
+            for col in 0..SIZE {
+                assert light.reaches(seen_at(at, 0, col, 1)) == (col <= 2)
+                assert light.reaches(seen_at(at, 1, col, 3)) == (col >= 1)
+            }
+            assert light.count == 2 && light.beams[0].card == 0 && light.beams[1].card == 1
+            // Turned over, the partner is closed, and the light runs on over the first.
+            let closed = at
+            closed.faces[1] = 1 - closed.faces[1]
+            let straight = spread.trace_light(closed)
+            assert straight.lit[1] == 0 && straight.reaches(seen_at(closed, 0, 4, 1))
+            // A pawn on the partner stops it there.
+            stand(mut at, seen_at(at, 1, 1, 3))
+            let stopped = spread.trace_light(at)
+            assert stopped.reaches(seen_at(at, 1, 1, 3)) && !stopped.reaches(seen_at(at, 1, 2, 3))
+            checked += 1
+        }
+    }
+    assert checked == 64
+}
+
+test "light on a spread always comes to an end, whatever is laid out" (seed: u64) {
+    let random: u64 = seed * 104729 + 5
+    let most: u64 = 0
+    for _ in 0..150u64 {
+        let spread = open_mat()
+        spread.lantern = true
+        for card in 0..3u64 {
+            for room in 0..ROOMS {
+                let pick = next_random(mut random) % 5
+                spread.cards[card].level.tiles[room] = if pick == 0 { MIRROR_SLASH } else if pick == 1 { MIRROR_BACK } else { EMPTY }
+            }
+            for room in 0..5u64 { set_edge(mut spread, card, room * 5, 3, WINDOW) }
+        }
+        set_tile(mut spread, 0, 0, (next_random(mut random) % 5).to_i32(), 1, PORTAL_A)
+        set_tile(mut spread, 1, 0, (next_random(mut random) % 5).to_i32(), 3, PORTAL_B)
+        let at = spread.start()
+        at.rots = [(next_random(mut random) % 4).to_u8(), (next_random(mut random) % 4).to_u8(), 0]
+        let light = spread.trace_light(at)
+        most = std.num.max(most, light.count)
+        assert light.count <= MAX_SPREAD_BEAMS
+    }
+    assert most > 5
+}
+
+// ---- Water from card to card ----
+
+/// Two open cards side by side under the moon, with a canal along a row of each and the skiff at the left end.
+fn canal_pair(row: i32) -> (Spread, Table) {
+    let spread = open_pair(2, 1)
+    spread.tide = true
+    for card in 0..2u64 { for col in 0..SIZE { set_tile(mut spread, card, 0, col, row, WATER) } }
+    let at = spread.start()
+    at.skiff_card = 0
+    at.skiff = room_of(0, 0, row)
+    (spread, at)
+}
+
+test "the skiff sails right over an aligned bridge onto the next card, empty or with the pawn aboard" {
+    let laid = canal_pair(2)
+    let spread = laid.0
+    let at = laid.1
+    let done = spread.come_to_rest(at)
+    assert done.table.skiff_card == 1 && done.table.skiff == room_of(0, 4, 2)
+    assert done.table.card == 0 && done.table.col == 0 && done.table.row == 0
+    assert done.leg_count == 1 && done.legs[0].kind == DRIFT_LEG
+    let riding = at
+    stand(mut riding, perch(0, 0, 0, 2))
+    let over = spread.settle(riding)
+    assert over.card == 1 && over.col == 4 && over.row == 2 && over.is_aboard()
+    assert spread.under(Laws { carries: false }).settle(riding) == riding
+    // It stays on its card if either rim is not a bridge, the next room is dry, or something is in it.
+    let kept = perch(0, 0, 4, 2)
+    let shut = spread.clone()
+    set_edge(mut shut, 1, room_index(0, 0, 2), 3, WALL)
+    let dry = spread.clone()
+    set_tile(mut dry, 1, 0, 0, 2, EMPTY)
+    let blocked = at
+    haunt(mut blocked, perch(1, 0, 0, 2))
+    assert shut.settle(at).skiff_perch() == kept && dry.settle(at).skiff_perch() == kept
+    assert spread.settle(blocked).skiff_perch() == kept
+    assert spread.under(Laws { skiff_crosses: false }).settle(at).skiff_perch() == kept
+    // A sunken bead in the way is a shoal. Here it can not roll on, because the floor below it is walled.
+    let shoal = spread.clone()
+    set_edge(mut shoal, 1, room_index(0, 0, 2), 2, WALL)
+    let sunk = at
+    sunk.bead_card = 1
+    sunk.bead = room_of(0, 0, 2)
+    assert shoal.settle(sunk).skiff_perch() == kept
+}
+
+test "on the hidden side of a card the skiff and the bead settle without leaving it" {
+    let laid = canal_pair(2)
+    let spread = laid.0
+    let at = laid.1
+    at.faces = [1, 0, 0]
+    let still = spread.settle(at)
+    assert still.skiff_perch() == perch(0, 0, 4, 2)
+}
+
+test "turning a card by hand sets the skiff on it sailing" {
+    let spread = open_pair(2, 1)
+    spread.tide = true
+    // A canal that stands upright on card 0, and lies level once it is turned three times.
+    for row in 0..SIZE { set_tile(mut spread, 0, 0, 2, row, WATER) }
+    for col in 0..SIZE { set_tile(mut spread, 1, 0, col, 2, WATER) }
+    let at = spread.start()
+    stand(mut at, perch(1, 0, 0, 0))
+    at.skiff_card = 0
+    at.skiff = room_of(0, 2, 2)
+    assert spread.settle(at) == at
+    let .Some(turned) = spread.turning(at, 0) else { assert false; return }
+    assert turned.landed.skiff_perch() == at.skiff_perch()
+    assert turned.table.skiff_perch() == perch(1, 0, 4, 2)
+}
+
+test "a bead that rolls across cards into water makes a stepping stone, and is pinned while the pawn is on it" {
+    let spread = open_pair(1, 2)
+    set_tile(mut spread, 1, 0, 2, 4, WATER)
+    let at = spread.start()
+    at.bead_card = 0
+    at.bead = room_of(0, 2, 1)
+    let done = spread.come_to_rest(at)
+    assert done.table.bead_perch() == perch(1, 0, 2, 4) && done.splashed
+    let beside = done.table
+    stand(mut beside, perch(1, 0, 1, 4))
+    let .Some(on) = spread.step(beside, 1) else { assert false; return }
+    assert on.pawn_room() == on.bead
+    assert spread.under(Laws { beads_bear: false }).step(beside, 1) is .None
+    // Swapped, it would roll on, but the pawn holds it down. Once the pawn is off, it goes.
+    let .Some(swapped) = spread.slide(on, 0) else { assert false; return }
+    assert swapped.bead_perch() == perch(1, 0, 2, 4) && swapped.slots == [2, 0, NO_SLOT]
+    let .Some(off) = spread.step(swapped, 3) else { assert false; return }
+    assert off.bead_perch() == perch(0, 0, 2, 4)
+    // Without the bead the pawn can not enter, and hears a splash.
+    let bare = beside
+    bare.bead = NO_BEAD
+    bare.bead_card = NO_CARD
+    assert spread.step(bare, 1) is .None && spread.falls_in(bare, 1) && !spread.falls_in(bare, 3)
+}
+
+// ---- Portals from card to card ----
+
+/// Two open cards one above the other, portal A in the middle of the upper one and B at the top of the lower.
+fn linked_pair() -> Spread {
+    let spread = open_pair(1, 2)
+    set_tile(mut spread, 0, 0, 1, 2, PORTAL_A)
+    set_tile(mut spread, 1, 0, 3, 1, PORTAL_B)
+    spread
+}
+
+test "a traveller that steps onto a portal comes out on the other card, once, and no card turns" {
+    let spread = linked_pair()
+    let at = spread.start()
+    haunt(mut at, perch(1, 0, 0, 0))
+    stand(mut at, perch(0, 0, 0, 2))
+    let .Some(done) = spread.stride(at, WALKER, 1) else { assert false; return }
+    assert done.through == perch(0, 0, 1, 2) && done.table.perch_of(WALKER) == perch(1, 0, 3, 1)
+    assert done.table.faces == at.faces && done.table.rots == at.rots && done.table.moves == 1
+    haunt(mut at, perch(1, 0, 3, 0))
+    let .Some(back) = spread.stride(at, WRAITH, 2) else { assert false; return }
+    assert back.through == perch(1, 0, 3, 1) && back.table.perch_of(WRAITH) == perch(0, 0, 1, 2)
+    assert back.table.perch_of(WALKER) == perch(0, 0, 0, 2)
+}
+
+test "a portal is plugged by whatever stands on its partner, and by its partner's card lying the other way up" {
+    let spread = linked_pair()
+    let at = spread.start()
+    stand(mut at, perch(0, 0, 0, 2))
+    let entry = perch(0, 0, 1, 2)
+    let exit = perch(1, 0, 3, 1)
+    let plugs: [Table; 4] = [at; 4]
+    haunt(mut plugs[0], exit)
+    plugs[1].bead_card = 1
+    plugs[1].bead = exit.room
+    plugs[2].skiff_card = 1
+    plugs[2].skiff = exit.room
+    plugs[3].faces[1] = 1
+    assert !spread.is_plugged(at, PORTAL_B)
+    let held = spread.clone()
+    set_edge(mut held, 1, room_index(0, 3, 1), 2, WALL)
+    for i in 0..4u64 {
+        assert held.is_plugged(plugs[i], PORTAL_B)
+        let .Some(done) = held.stride(plugs[i], WALKER, 1) else { assert false; return }
+        assert done.through == NOWHERE && done.table.perch_of(WALKER) == entry
+        assert held.under(Laws { plugs_bear: false }).stride(plugs[i], WALKER, 1) is .None
+        // It leaves again as it pleases.
+        assert held.step(done.table, 3) is .Some(off) && off.perch_of(WALKER) == perch(0, 0, 0, 2)
+    }
+}
+
+test "a bead that falls onto a portal comes out on the other card, once, and settles there" {
+    let spread = open_pair(2, 1)
+    set_tile(mut spread, 0, 0, 1, 3, PORTAL_A)
+    set_tile(mut spread, 1, 0, 3, 1, PORTAL_B)
+    let at = spread.start()
+    at.bead_card = 0
+    at.bead = room_of(0, 1, 1)
+    let done = spread.come_to_rest(at)
+    assert done.table.bead_perch() == perch(1, 0, 3, 4) && done.warps_bead()
+    assert done.leg_count == 3
+    assert done.legs[0] == (Leg { kind: ROLL_LEG, end: perch(0, 0, 1, 3) })
+    assert done.legs[1] == (Leg { kind: HOP_LEG, end: perch(1, 0, 3, 1) })
+    assert done.legs[2] == (Leg { kind: ROLL_LEG, end: perch(1, 0, 3, 4) })
+    // Plugged by the wraith, or closed, it rolls straight over the portal.
+    let plugged = at
+    haunt(mut plugged, perch(1, 0, 3, 1))
+    assert spread.settle(plugged).bead_perch() == perch(0, 0, 1, 4)
+    let closed = at
+    closed.faces[1] = 1
+    assert spread.settle(closed).bead_perch() == perch(0, 0, 1, 4)
+    assert spread.under(Laws { beads_warp: false }).settle(at).bead_perch() == perch(0, 0, 1, 4)
+    // Portals one above the other do not keep it falling for ever.
+    let ring = open_pair(2, 1)
+    set_tile(mut ring, 0, 0, 1, 3, PORTAL_A)
+    set_tile(mut ring, 0, 0, 1, 1, PORTAL_B)
+    at.bead = room_of(0, 1, 2)
+    assert ring.settle(at).bead_perch() == perch(0, 0, 1, 4)
+}
+
+// ---- Two travellers on a table ----
+
+test "the move passes between travellers on two cards, at no cost, and only while both are face up" {
+    let spread = linked_pair()
+    let at = spread.start()
+    assert spread.swap_active(at) is .None
+    haunt(mut at, perch(1, 0, 2, 2))
+    let .Some(other) = spread.swap_active(at) else { assert false; return }
+    assert other.active == WRAITH && other.moves == 0 && other.state_key() == at.state_key()
+    assert spread.swap_active(other) is .Some(again) && again == at
+    let under = at
+    under.wraith = room_of(1, 2, 2)
+    assert spread.swap_active(under) is .None && spread.stride(under, WRAITH, 0) is .None
+}
+
+test "a pinhole turns over the card that both share, and leaves the other traveller beneath" {
+    let spread = open_pair(2, 1)
+    set_tile(mut spread, 0, 0, 1, 0, PINHOLE)
+    set_tile(mut spread, 0, 1, 3, 0, PINHOLE)
+    let at = spread.start()
+    haunt(mut at, perch(0, 0, 4, 4))
+    let .Some(down) = spread.stride(at, WALKER, 1) else { assert false; return }
+    assert down.table.faces[0] == 1 && !down.table.away && down.table.perch_of(WALKER) == perch(0, 1, 3, 0)
+    assert down.table.perch_of(WRAITH) == perch(0, 0, 4, 4) && !down.table.on_top(WRAITH)
+    assert down.table.active == WALKER && spread.swap_active(down.table) is .None
+    // The other way about, the pawn is left beneath, and can not move until its card is turned back.
+    haunt(mut at, perch(0, 0, 2, 0))
+    stand(mut at, perch(0, 0, 4, 4))
+    let .Some(gone) = spread.stride(at, WRAITH, 3) else { assert false; return }
+    assert gone.table.away && gone.table.active == WRAITH && gone.table.perch_of(WALKER) == perch(0, 0, 4, 4)
+    for dir in 0..4i32 { assert spread.step(gone.table, dir) is .None }
+    assert gone.table.state_key() != at.state_key()
+    // Something on the far side plugs the hole, also a traveller.
+    let plugged = at
+    plugged.bead_card = 0
+    plugged.bead = room_of(1, 3, 0)
+    assert spread.stride(plugged, WRAITH, 3) is .None
+    // On separate cards, nobody is left beneath.
+    haunt(mut at, perch(1, 0, 4, 4))
+    stand(mut at, perch(0, 0, 0, 0))
+    assert spread.stride(at, WALKER, 1) is .Some(apart) && apart.table.on_top(WRAITH) && !apart.table.away
+}
+
+test "a card can not be turned while either traveller is on it, on whichever side" {
+    let mat = open_mat()
+    let at = mat.start()
+    haunt(mut at, perch(1, 0, 2, 2))
+    assert !mat.can_turn(at, 0) && !mat.can_turn(at, 1) && mat.turn(at, 1) is .None
+    at.wraith = room_of(1, 2, 2)
+    assert !mat.can_turn(at, 1)
+    haunt(mut at, perch(2, 0, 2, 2))
+    assert mat.can_turn(at, 1) && mat.turn(at, 1) is .Some(_)
+    // Nor while the pawn lies beneath it.
+    stand(mut at, perch(1, 1, 2, 2))
+    assert at.away && !mat.can_turn(at, 1) && mat.can_turn(at, 0)
+}
+
+test "a slide carries the wraith, the skiff and the bead, and then everything settles" {
+    let mat = open_mat()
+    mat.tide = true
+    let at = mat.start()
+    for col in 2..SIZE { set_tile(mut mat, 0, 0, col, 1, WATER) }
+    set_tile(mut mat, 2, 0, 0, 1, WATER)
+    haunt(mut at, perch(0, 0, 3, 3))
+    at.bead_card = 0
+    at.bead = room_of(0, 0, 4)
+    at.skiff_card = 0
+    at.skiff = room_of(0, 4, 1)
+    assert mat.settle(at) == at
+    let .Some(done) = mat.sliding(at, 0) else { assert false; return }
+    assert done.landed.slots == [2, 1, 3] && done.landed.perch_of(WRAITH) == at.perch_of(WRAITH)
+    assert done.landed.skiff_perch() == at.skiff_perch() && done.landed.bead_perch() == at.bead_perch()
+    assert done.table.perch_of(WRAITH) == perch(0, 0, 3, 3) && done.table.bead_perch() == perch(0, 0, 0, 4)
+    // Beside the tacked card now, the skiff sails onto it.
+    assert done.table.skiff_perch() == perch(2, 0, 0, 1)
+}
+
+test "the wraith leaves the key, claims no exit, presses no plate, boards no skiff, and wades" {
+    let spread = lit_pair(2, 1)
+    let at = spread.start()
+    haunt(mut at, perch(0, 0, 2, 2))
+    for tile in [KEY, EXIT, PLATE, WATER, MIST] {
+        let laid = spread.clone()
+        set_tile(mut laid, 0, 0, 3, 2, tile)
+        let .Some(done) = laid.stride(at, WRAITH, 1) else { assert false; return }
+        assert !done.table.has_key && !done.table.won && done.table.perch_of(WRAITH) == perch(0, 0, 3, 2)
+        assert !laid.doors_open(done.table.bead_card, done.table.bead)
+        // It is solid to the pawn.
+        let beside = done.table
+        stand(mut beside, perch(0, 0, 4, 2))
+        assert laid.step(beside, 3) is .None
+        // The pawn takes the key and the exit, and is kept out by water and unlit mist.
+        stand(mut at, perch(0, 0, 3, 1))
+        assert (laid.step(at, 2) is .None) == (tile == WATER || tile == MIST)
+    }
+    let laid = spread.clone()
+    set_tile(mut laid, 0, 0, 3, 2, WATER)
+    at.skiff_card = 0
+    at.skiff = room_of(0, 3, 2)
+    assert laid.stride(at, WRAITH, 1) is .None && laid.step(at, 2) is .Some(aboard) && aboard.is_aboard()
+}
+
+test "the wraith crosses bridges, turns cards on spins, and goes through gates that point up" {
+    let spread = open_pair(2, 1)
+    set_tile(mut spread, 1, 0, 0, 2, SPIN_CW)
+    let at = spread.start()
+    haunt(mut at, perch(0, 0, 4, 2))
+    let .Some(done) = spread.stride(at, WRAITH, 1) else { assert false; return }
+    assert done.table.wraith_card == 1 && done.table.rots == [0, 1, 0] && done.table.active == WRAITH
+    set_edge(mut spread, 0, room_index(0, 4, 2), 0, SKY_GATE)
+    assert spread.stride(at, WRAITH, 0) is .Some(_)
+    at.rots[0] = 2
+    assert spread.stride(at, WRAITH, 2) is .None
+}
+
+// ---- Suit IX, proven by the solver ----
+
+const FIRST: u64 = 6
+const CONFLUENCE_PARS: [u32; 6] = [13, 17, 18, 21, 23, 28]
+const CONFLUENCE_STATES: [u64; 6] = [616, 683, 23786, 1200, 3900, 9850]
+
+/// One shortest solution of each, numbered as `Spread.try_move` does: 0 to 3 walk, 4 to 6 turn a card, 7 to 9 slide
+/// one, and 10 to 13 walk the wraith.
+fn confluence_solution(i: u64) -> Vec<i32> {
+    match i {
+        0 => [3i32, 0, 3, 4, 3, 3, 2, 3, 5, 5, 7, 3, 3]
+        1 => [0i32, 2, 2, 5, 5, 1, 0, 1, 1, 0, 2, 2, 1, 2, 7, 1, 1]
+        2 => [5i32, 3, 0, 0, 1, 2, 1, 1, 7, 12, 12, 13, 4, 4, 1, 0, 1, 1]
+        3 => [2i32, 3, 3, 3, 0, 0, 0, 5, 0, 0, 0, 0, 4, 8, 7, 3, 5, 1, 1, 1, 2]
+        4 => [3i32, 3, 5, 5, 7, 10, 10, 0, 1, 3, 1, 3, 2, 3, 2, 3, 3, 2, 2, 3, 3, 0, 0]
+        _ => [0i32, 0, 3, 0, 5, 0, 0, 1, 1, 1, 1, 0, 0, 3, 3, 0, 5, 11, 11, 3, 7, 1, 1, 1, 2, 1, 1, 2]
+    }
+}
+
+/// Make a move as a player would, handing it over first if the other traveller has it.
+fn play_either(mut g: SpreadGame, choice: i32) {
+    let who = if choice >= CHOICES { WRAITH } else if choice < WALKS { WALKER } else { g.table.active }
+    if g.table.active != who { g.swap_active() }
+    assert g.table.active == who
+    play(mut g, if choice >= CHOICES { choice - CHOICES } else { choice })
+}
+
+/// Every table that can be reached.
+fn reach(spread: Spread) -> Vec<Table> {
+    let known = Map.new<u64, u64>()
+    let queue: Vec<Table> = [spread.start()]
+    known.insert(queue[0].state_key(), 0)
+    let here: u64 = 0
+    while here < queue.len() {
+        let at = queue[here]
+        here += 1
+        if at.won { continue }
+        for choice in 0..spread.choices() {
+            let .Some(to) = spread.try_move(at, choice) else { continue }
+            let key = to.state_key()
+            if known.lookup(key) is .Some(_) { continue }
+            known.insert(key, queue.len())
+            queue.push(to)
+        }
+    }
+    queue
+}
+
+/// The par is the exact shortest solution, and nothing is ever a dead end.
+fn prove_par(i: u64) {
+    let spread = confluence(i)
+    let report = spread.solve()
+    assert report.solvable && report.dead_end_states == 0
+    assert report.min_moves == CONFLUENCE_PARS[i] && spread.par == report.min_moves
+    assert report.reachable_states == CONFLUENCE_STATES[i]
+    let start = spread.start()
+    assert spread.settle(start) == start
+}
+
+/// In one of every `parts` tables that can be reached, everything is at rest, the Umbral Doors have made up their mind,
+/// and the light fits what is kept of it.
+fn prove_rest(i: u64, part: u64, parts: u64) {
+    let spread = confluence(i)
+    let all = reach(spread)
+    assert all.len() == CONFLUENCE_STATES[i]
+    for n in 0..all.len() {
+        if n % parts != part { continue }
+        let at = all[n]
+        assert spread.settle(at) == at
+        assert !spread.umbra_flickers(at)
+        assert at.umbra == spread.umbra_open(at)
+        assert at.shows(at.perch_of(at.active))
+        let light = spread.trace_light(at)
+        assert light.count < MAX_SPREAD_BEAMS && light.shadow_count < MAX_SPREAD_SHADOWS
+    }
+}
+
+test "XLIX is won in par and no sooner, and has no dead ends" { prove_par(0) }
+test "L is won in par and no sooner, and has no dead ends" { prove_par(1) }
+test "LI is won in par and no sooner, and has no dead ends" { prove_par(2) }
+test "LII is won in par and no sooner, and has no dead ends" { prove_par(3) }
+test "LIII is won in par and no sooner, and has no dead ends" { prove_par(4) }
+test "LIV is won in par and no sooner, and has no dead ends" { prove_par(5) }
+
+test "XLIX is at rest in every table that can be reached" { prove_rest(0, 0, 1) }
+test "L is at rest in every table that can be reached" { prove_rest(1, 0, 1) }
+test "LI is at rest in every table that can be reached" { prove_rest(2, 0, 1) }
+test "LII is at rest in every table that can be reached" { prove_rest(3, 0, 1) }
+test "LIII is at rest in every table that can be reached, part 1 of 2" { prove_rest(4, 0, 2) }
+test "LIII is at rest in every table that can be reached, part 2 of 2" { prove_rest(4, 1, 2) }
+test "LIV is at rest in every table that can be reached, part 1 of 4" { prove_rest(5, 0, 4) }
+test "LIV is at rest in every table that can be reached, part 2 of 4" { prove_rest(5, 1, 4) }
+test "LIV is at rest in every table that can be reached, part 3 of 4" { prove_rest(5, 2, 4) }
+test "LIV is at rest in every table that can be reached, part 4 of 4" { prove_rest(5, 3, 4) }
+
+fn confluence(i: u64) -> Spread { SPREADS[FIRST + i].clone() }
+
+/// Whether a spread can be won when the realms do less than they should.
+fn wins_under(i: u64, laws: Laws) -> bool { confluence(i).under(laws).can_win(Hands {}) }
+
+fn wins_with(i: u64, hands: Hands) -> bool { confluence(i).can_win(hands) }
+
+fn wins_unlit(i: u64) -> bool {
+    let dark = confluence(i)
+    dark.lantern = false
+    dark.can_win(Hands {})
+}
+
+fn wins_without_mirrors(i: u64) -> bool {
+    confluence(i).without_tile(MIRROR_SLASH).without_tile(MIRROR_BACK).can_win(Hands {})
+}
+
+fn wins_without_beads(i: u64) -> bool {
+    let bare = confluence(i)
+    for k in 0..bare.count { bare.cards[k].level.bead_count = 0 }
+    bare.can_win(Hands {})
+}
+
+/// The par once every tile of a kind is an empty room.
+fn par_without(i: u64, tile: u8) -> u32 { confluence(i).without_tile(tile).solve().min_moves }
+
+test "XLIX needs light over the bridge, a mirror, a turn, a swap and the Umbral Door, and a shadow saves a move" {
+    assert !wins_unlit(0) && !wins_under(0, Laws { light_crosses: false })
+    assert !wins_without_mirrors(0)
+    assert !wins_with(0, Hands { turn: [false; 3] }) && !wins_with(0, Hands { slide: [false; 3] })
+    assert !wins_with(0, Hands { cross: false })
+    assert !confluence(0).without_edge(UMBRA_DOOR).can_win(Hands {})
+    // Without the mist the light would not matter, and without the pawn's shadow the seal has to be darkened by hand.
+    assert par_without(0, MIST) < CONFLUENCE_PARS[0]
+    let glare = confluence(0).under(Laws { pawn_shades: false }).solve()
+    assert !glare.solvable || glare.min_moves > CONFLUENCE_PARS[0]
+}
+
+test "L needs the skiff to cross a bridge with the pawn aboard, a turn, a swap and a spin, and its key counts" {
+    assert !wins_under(1, Laws { skiff_crosses: false }) && !wins_under(1, Laws { carries: false })
+    assert !wins_with(1, Hands { turn: [false; 3] }) && !wins_with(1, Hands { slide: [false; 3] })
+    assert !confluence(1).without_tile(SPIN_CW).without_tile(SPIN_CCW).can_win(Hands {})
+    assert confluence(1).needs_key() && par_without(1, KEY) < CONFLUENCE_PARS[1]
+}
+
+test "LI needs the pawn to warp from card to card, the wraith to plug a portal, gates, a turn and a swap, and its key counts" {
+    assert !wins_under(2, Laws { walker_warps: false }) && !wins_under(2, Laws { plugs_bear: false })
+    assert !wins_with(2, Hands { move_wraith: false })
+    assert !wins_with(2, Hands { turn: [false; 3] }) && !wins_with(2, Hands { slide: [false; 3] })
+    assert !confluence(2).without_edge(SKY_GATE).can_win(Hands {})
+    assert confluence(2).needs_key() && par_without(2, KEY) < CONFLUENCE_PARS[2]
+}
+
+test "LII needs light and the skiff to cross, the bead, both kinds of door, a mirror, a turn and a slide" {
+    assert !wins_unlit(3) && !wins_under(3, Laws { light_crosses: false })
+    assert !wins_under(3, Laws { skiff_crosses: false })
+    assert !wins_without_beads(3) && !wins_with(3, Hands { drop_across: false })
+    assert !confluence(3).without_edge(UMBRA_DOOR).can_win(Hands {}) && !confluence(3).without_edge(GILDED_DOOR).can_win(Hands {})
+    assert !wins_without_mirrors(3)
+    assert !wins_with(3, Hands { turn: [false; 3] }) && !wins_with(3, Hands { slide: [false; 3] })
+    assert par_without(3, MIST) < CONFLUENCE_PARS[3]
+}
+
+test "LIII needs light that goes through a portal onto another card, and the pawn to warp" {
+    assert !wins_unlit(4) && !wins_under(4, Laws { light_warps: false })
+    assert !wins_under(4, Laws { walker_warps: false, wraith_warps: false }) && !wins_under(4, Laws { walker_warps: false })
+}
+
+test "LIII needs the wraith, a card turned over, and the Umbral Door" {
+    assert !wins_with(4, Hands { move_wraith: false }) && !wins_with(4, Hands { flip: false })
+    assert !confluence(4).without_edge(UMBRA_DOOR).can_win(Hands {})
+}
+
+test "LIII needs a turn and a slide" {
+    assert !wins_with(4, Hands { turn: [false; 3] }) && !wins_with(4, Hands { slide: [false; 3] })
+}
+
+test "LIII's key counts, and so does its mist" {
+    assert confluence(4).needs_key() && par_without(4, KEY) < CONFLUENCE_PARS[4]
+    assert par_without(4, MIST) < CONFLUENCE_PARS[4]
+}
+
+test "LIV needs light over a bridge, and mirrors" {
+    assert !wins_unlit(5) && !wins_under(5, Laws { light_crosses: false }) && !wins_without_mirrors(5)
+}
+
+test "LIV needs the pawn to warp and to cross a bridge" {
+    assert !wins_under(5, Laws { walker_warps: false }) && !wins_with(5, Hands { cross: false })
+}
+
+test "LIV needs the wraith, and a card turned over" {
+    assert !wins_with(5, Hands { move_wraith: false }) && !wins_with(5, Hands { flip: false })
+}
+
+test "LIV needs the bead, and to drop it from card to card" {
+    assert !wins_without_beads(5) && !wins_with(5, Hands { drop_across: false })
+}
+
+test "LIV needs its Umbral Door, its Gilded Door and its Sky-Gates" {
+    assert !confluence(5).without_edge(UMBRA_DOOR).can_win(Hands {}) && !confluence(5).without_edge(GILDED_DOOR).can_win(Hands {})
+    assert !confluence(5).without_edge(SKY_GATE).can_win(Hands {})
+}
+
+test "LIV needs a turn and a slide" {
+    assert !wins_with(5, Hands { turn: [false; 3] }) && !wins_with(5, Hands { slide: [false; 3] })
+}
+
+test "LIV's key counts" { assert confluence(5).needs_key() && par_without(5, KEY) < CONFLUENCE_PARS[5] }
+
+test "LIV's mist counts" { assert par_without(5, MIST) < CONFLUENCE_PARS[5] }
+
+test "every spread of Suit IX has the mat, the cards and the elements that it should, and is well formed" {
+    for i in 0..6u64 {
+        let spread = confluence(i)
+        assert spread.rows == if i < 3 { 1i32 } else { 2i32 } && spread.cols == 2 && spread.count == if i < 3 { 2u64 } else { 3u64 }
+        assert spread.lantern == (i != 1 && i != 2) && spread.tide == (i == 1 || i == 3)
+        assert spread.has_skiff() == spread.tide && spread.has_wraith() == (i == 2 || i >= 4)
+        assert spread.count_tiles(START) == 1 && spread.count_tiles(EXIT) == 1
+        assert spread.count_tiles(KEY) == if i == 0 || i == 3 { 0u64 } else { 1u64 }
+        assert spread.count_tiles(PLATE) == if i == 3 || i == 5 { 1u64 } else { 0u64 }
+        assert (spread.count_tiles(MIST) > 0) == spread.lantern && (spread.count_tiles(SHADOW_SEAL) == 1) == spread.lantern
+        assert (spread.count_tiles(WATER) > 0) == (i == 1 || i >= 3)
+        let doorway: [Option<Perch>; 2] = [spread.find_tile(PORTAL_A), spread.find_tile(PORTAL_B)]
+        if i == 2 || i >= 4 {
+            let .Some(a) = doorway[0] else { assert false; return }
+            let .Some(b) = doorway[1] else { assert false; return }
+            assert a.card != b.card && spread.count_tiles(PORTAL_A) == 1 && spread.count_tiles(PORTAL_B) == 1
+        } else { assert doorway[0] is .None && doorway[1] is .None }
+        let beads: u64 = 0
+        let tacked: u64 = 0
+        for k in 0..spread.count {
+            let card = spread.cards[k]
+            beads += card.level.bead_count.to_u64()
+            if card.pinned { tacked += 1 }
+            assert card.level.crease == NO_CREASE && !card.level.glass
+            for e in 0..EDGES {
+                let edge = card.level.edges[e]
+                assert edge != AMBER && edge != MOON
+                let room = (e / 4).to_u8()
+                let dir = (e % 4).to_i32()
+                if on_card(room_col(room) + step_col(dir), room_row(room) + step_row(dir)) {
+                    let far = card.level.edges[other_side(e)]
+                    assert edge != BRIDGE && edge != WINDOW
+                    assert edge == far || (edge == SKY_GATE && far == WALL) || (edge == WALL && far == SKY_GATE)
+                } else { assert edge == WALL || edge == BRIDGE || (edge == WINDOW && spread.lantern) }
+            }
+            for room in 0..ROOMS {
+                let tile = card.level.tiles[room]
+                if card.pinned { assert tile != PINHOLE && tile != SPIN_CW && tile != SPIN_CCW }
+                let there = room.to_u8()
+                let through = room_index(1 - room_face(there), 4 - room_col(there), room_row(there))
+                assert (tile == PINHOLE) == (card.level.tiles[through] == PINHOLE)
+            }
+        }
+        assert beads == if i == 3 || i == 5 { 1u64 } else { 0u64 }
+        assert tacked == if i < 3 { 0u64 } else { 1u64 }
+    }
+}
+
+test "every spread of Suit IX is won at par, and undo and reset restore every card, piece, traveller and door exactly" {
+    for i in 0..6u64 {
+        let g = SpreadGame.new(FIRST + i)
+        let solution = confluence_solution(i)
+        let trail: Vec<Table> = [g.table]
+        for choice in solution {
+            assert !g.table.won
+            play_either(mut g, choice)
+            assert g.motion.goal.looks_like(g.table)
+            trail.push(g.table)
+        }
+        assert g.table.won && g.table.moves == CONFLUENCE_PARS[i] && solution.len() == CONFLUENCE_PARS[i].to_u64()
+        let left = trail.len() - 1
+        while left > 0 {
+            left -= 1
+            g.undo()
+            // Whose move it is may differ: handing it over is not a move, so undo gives it to whoever made the move it took back.
+            let back = g.table
+            assert back.shows(back.perch_of(back.active))
+            back.active = trail[left].active
+            assert back == trail[left]
+            assert g.motion.goal.looks_like(g.table)
+        }
+        assert g.count == 0
+        for step in 0..trail.len() {
+            for n in 0..step { play_either(mut g, solution[n]) }
+            g.reset()
+            assert g.table == trail[0] && g.count == 0
+            assert g.motion.goal.looks_like(g.table)
+        }
+    }
+}
+
+test "Suit IX emits the events of every realm on the way to each win" {
+    let seen: [u32; 6] = [0; 6]
+    for i in 0..6u64 {
+        let g = SpreadGame.new(FIRST + i)
+        for choice in confluence_solution(i) {
+            let before = g.table
+            play_either(mut g, choice)
+            let events = g.take_events()
+            assert events & BUMP == 0
+            assert (events & STEP != 0) == (choice < WALKS || choice >= CHOICES)
+            assert (events & TABLE_SLIDE != 0) == (choice >= WALKS + 3 && choice < CHOICES)
+            assert (events & KEY_PICKUP != 0) == (g.table.has_key && !before.has_key)
+            assert (events & WIN != 0) == g.table.won
+            if g.table.umbra != before.umbra { assert events & UMBRA_LATCH != 0 }
+            if g.table.skiff_perch() != before.skiff_perch() { assert events & SKIFF_DRIFT != 0 }
+            seen[i] |= events
+        }
+    }
+    assert seen[0] & (UMBRA_LATCH | MIST_PART) == UMBRA_LATCH | MIST_PART
+    assert seen[1] & (SKIFF_DRIFT | KEY_PICKUP) == SKIFF_DRIFT | KEY_PICKUP
+    assert seen[2] & (PORTAL_WARP | CHAR_SWAP | KEY_PICKUP) == PORTAL_WARP | CHAR_SWAP | KEY_PICKUP
+    assert seen[3] & (SKIFF_DRIFT | BEAD_ROLL | GILDED_LATCH | UMBRA_LATCH) == SKIFF_DRIFT | BEAD_ROLL | GILDED_LATCH | UMBRA_LATCH
+    assert seen[4] & (PORTAL_WARP | CHAR_SWAP | FLIP | UMBRA_LATCH) == PORTAL_WARP | CHAR_SWAP | FLIP | UMBRA_LATCH
+    assert seen[5] & (PORTAL_WARP | CHAR_SWAP | FLIP | BEAD_ROLL | UMBRA_LATCH) == PORTAL_WARP | CHAR_SWAP | FLIP | BEAD_ROLL | UMBRA_LATCH
+}
+
+test "nothing in Suit IX ever jumps, except through a portal" (seed: u64) {
+    let i = seed % 6
+    let g = SpreadGame.new(FIRST + i)
+    let random: u64 = seed * 6151 + 29
+    let solution = confluence_solution(i)
+    for n in 0..240u64 {
+        let pick = next_random(mut random) % 26
+        let last = g.motion.shown()
+        if n % 40 < solution.len() && seed % 2 == 0 { play_either(mut g, solution[n % 40]) }
+        else if pick < 12 { g.walk((pick % 4).to_i32()) }
+        else if pick < 15 { g.turn(pick - 12) }
+        else if pick < 18 { g.slide(pick - 15) }
+        else if pick < 20 { g.swap_active() }
+        else if pick < 25 { g.undo() }
+        else { g.reset() }
+        if n % 40 == 39 { g.reset() }
+        assert g.motion.goal.looks_like(g.table)
+        for _ in 0..(next_random(mut random) % 160 + 40) {
+            let ripple = g.motion.ripple
+            g.motion.tick(0.5)
+            // Only what comes out of a portal is somewhere else at once, and that starts the ripple.
+            let warped = g.motion.ripple > ripple
+            let now = g.motion.shown()
+            for k in 0..SPREADS[FIRST + i].count {
+                assert std.f32.abs(now.cards[k].x - last.cards[k].x) < 0.06 && std.f32.abs(now.cards[k].y - last.cards[k].y) < 0.06
+                assert std.f32.abs(now.cards[k].scale_x - last.cards[k].scale_x) < 0.1
+                if now.cards[k].face != last.cards[k].face { assert now.cards[k].scale_x < 0.1 }
+            }
+            if !warped {
+                assert glides(now, now.pawn, last, last.pawn) && glides(now, now.bead, last, last.bead)
+                assert glides(now, now.wraith, last, last.wraith) && glides(now, now.skiff, last, last.skiff)
+            }
+            last = now
+        }
+    }
+    run_spread(mut g, 6000)
+    assert g.motion.count == 0 && g.motion.from.looks_like(g.table)
+}
+
+/// Whether a piece moved no more than a little, if it can be seen.
+fn glides(now: ShownTable, here: ShownPiece, last: ShownTable, there: ShownPiece) -> bool {
+    if !here.visible || !there.visible { return true }
+    let a = on_mat(now, here)
+    let b = on_mat(last, there)
+    std.f32.abs(a.0 - b.0) < 0.6 && std.f32.abs(a.1 - b.1) < 0.6
+}
+
+test "the host reads the three realms of a spread, and nothing of them on other cards" {
+    let handle = init(0)
+    let out: [f32; 547] = [7.0; 547]
+    assert load_card(handle, 47) == 1 && read_spread_elements(handle, mut out) == 0
+    assert load_card(handle, 29) == 1 && read_spread_elements(handle, mut out) == 547
+    for n in [0u64, 4, 6, 7, 14, 24] { assert out[n] == 0.0 }
+    let short: [f32; 546] = [0.0; 546]
+    assert read_spread_elements(handle, mut short) == 0
+    for i in 0..6u64 {
+        let id = FIRST_CONFLUENCE + i.to_u32()
+        assert load_card(handle, id) == 1 && read_spread_elements(handle, mut out) == 547
+        assert (out[0] == 1.0) == SPREADS[FIRST + i].lantern && (out[6] == 1.0) == SPREADS[FIRST + i].tide
+        assert (out[7] == 1.0) == SPREADS[FIRST + i].has_skiff() && (out[14] == 1.0) == SPREADS[FIRST + i].has_wraith()
+        assert (out[24] == 1.0) == (i == 2 || i >= 4) && out[3] == if SPREADS[FIRST + i].lantern { 1.0f32 } else { 0.0f32 }
+        let light = SPREADS[FIRST + i].trace_light(SPREADS[FIRST + i].start())
+        assert out[4] == light.count.to_f32() && out[5] == light.shadow_count.to_f32()
+        // Play it through the exports: Tab and the arrows walk, and the hand turns and slides.
+        let active = 0i32
+        for choice in confluence_solution(i) {
+            let who = if choice >= CHOICES { 1i32 } else if choice < WALKS { 0i32 } else { active }
+            if who != active { let _ = input(handle, 9)
+                active = who }
+            if choice >= CHOICES { let _ = input(handle, choice - CHOICES + 1) } else if choice < WALKS { let _ = input(handle, choice + 1) }
+            else if choice < WALKS + 3 { let _ = input(handle, choice - WALKS + 10) } else { let _ = input(handle, choice - WALKS - 3 + 20) }
+            for _ in 0..40u64 { let _ = tick(handle, 40.0) }
+            assert read_spread_elements(handle, mut out) == 547 && out[15] == active.to_f32()
+        }
+        let state: [f32; 63] = [0.0; 63]
+        assert read_spread_state(handle, mut state) == 63 && state[2] == 1.0 && state[0] == CONFLUENCE_PARS[i].to_f32()
+    }
+}

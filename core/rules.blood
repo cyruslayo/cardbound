@@ -1,0 +1,96 @@
+/// The rules of the maze. Pure logic: nothing here knows about time or drawing.
+namespace cardbound
+
+/// Everything that decides what can happen next.
+@derive(Copy, Eq)
+pub struct Place {
+    /// The side that faces up, and how it lies.
+    face: i32 = 0
+    rot: i32 = 0
+    /// The pawn's room, on the side it is on.
+    col: i32 = 0
+    row: i32 = 0
+    moves: u32 = 0
+    won: bool = false
+    /// The room each bead is in. `NO_BEAD` for one the card does not have.
+    beads: [u8; 2] = [NO_BEAD; 2]
+    /// Whether the flap is folded over. Always false on a card without a crease.
+    folded: bool = false
+    /// Whether the glass lies on the active face. Always false on a card without glass.
+    glazed: bool = false
+    /// The room the skiff is in, or `NO_SKIFF`.
+    skiff: u8 = NO_SKIFF
+    /// Whether the pawn is on the side of the card that is face down. Only the wraith can leave it there.
+    away: bool = false
+    /// The room the Glass Wraith is in, or `NO_WRAITH`.
+    wraith: u8 = NO_WRAITH
+    /// Who moves next: `WALKER` or `WRAITH`. Always one that is on the side facing up.
+    active: u8 = WALKER
+}
+
+pub fn Level.start(level: Level) -> Place {
+    for face in 0..2i32 {
+        for row in 0..SIZE {
+            for col in 0..SIZE {
+                if level.tile(face, col, row) == START {
+                    return Place { face, col, row, beads: level.beads, skiff: level.skiff_room(), wraith: level.wraith_room() }
+                }
+            }
+        }
+    }
+    Place {}
+}
+
+/// The room the skiff starts in, or `NO_SKIFF`.
+pub fn Level.skiff_room(level: Level) -> u8 {
+    if !level.has_skiff { return NO_SKIFF }
+    room_index(level.skiff_start[0], level.skiff_start[1], level.skiff_start[2]).to_u8()
+}
+
+/// Turn a screen direction (0 up, 1 right, 2 down, 3 left) into the card's own direction.
+pub fn local_dir(screen_dir: i32, rot: i32) -> i32 { (screen_dir + 4 - rot) % 4 }
+
+/// A Sky-Gate opens only while it points straight up the screen.
+pub fn points_up(dir: i32, rot: i32) -> bool { (dir + rot) % 4 == 0 }
+
+pub fn Level.can_leave(level: Level, at: Place, dir: i32) -> bool { level.lets_out(at, at.pawn_room(), dir) }
+
+/// Whether the edges let a traveller out of a room on the side facing up, in a local direction.
+pub fn Level.lets_out(level: Level, at: Place, room: u8, dir: i32) -> bool {
+    let .Some(way) = level.way(at.face, room_col(room), room_row(room), dir, at.cover(at.face)) else { return false }
+    let out = match way.0 {
+        OPEN => true
+        SKY_GATE => points_up(dir, at.rot)
+        GILDED_DOOR => level.doors_open(at.beads, at.folded)
+        UMBRA_DOOR => level.umbra_open(at)
+        _ => false
+    }
+    // A Sky-Gate on the far side points back this way, so it never lets the pawn in.
+    out && match way.1 {
+        OPEN => true
+        GILDED_DOOR => level.doors_open(at.beads, at.folded)
+        UMBRA_DOOR => level.umbra_open(at)
+        _ => false
+    }
+}
+
+/// Whether any Sky-Gate on the active face points up. A quarter turn closes every gate that was open,
+/// so after a spin these have all just unlocked.
+pub fn Level.has_open_gate(level: Level, at: Place) -> bool {
+    for row in 0..SIZE {
+        for col in 0..SIZE {
+            for dir in 0..4i32 {
+                let .Some(way) = level.way(at.face, col, row, dir, at.cover(at.face)) else { continue }
+                if way.0 == SKY_GATE && points_up(dir, at.rot) { return true }
+            }
+        }
+    }
+    false
+}
+
+/// The Inked Walker's step in a local direction, with the entered room's feature applied once and then everything
+/// settled. `.None` if blocked by an edge, a piece, open water or Dense Mist.
+pub fn Level.step(level: Level, from: Place, dir: i32) -> Option<Place> {
+    let .Some(stride) = level.stride(from, WALKER, dir) else { return .None }
+    .Some(stride.place)
+}
