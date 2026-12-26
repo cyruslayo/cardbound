@@ -1,0 +1,187 @@
+/// The six showcase rooms of Phase 1, drawn by hand. The solver judges them in `folded_tests.blood`, and never made one up.
+///
+/// In a drawing, `_` is void, `.` floor, `#` wall, `@` pillar, `X` the Exit, `p` plate, `=` Gilded Gate, `!` Crimson Gate,
+/// `m` mist, `s` Shadow Seal, `u` Umbral Door and `~` water. `C`, `M` and `W` are the companions, `B` a stone, `/` and `N` the
+/// mirrors that lean like / and \. All of those stand on floor, but `w` is the Wraith over water. Emitters are listed beside it.
+///
+/// **This file gives the puzzles away.**
+namespace cardbound.folded
+
+/// An emitter, by the column and row it stands at.
+@derive(Copy)
+pub struct Lamp {
+    col: u8
+    row: u8
+    colour: u8
+    dir: u8
+    loose: bool = false
+    back: bool = false
+}
+
+/// What a letter stands for: a floor, and who or what stands on it.
+priv fn read_letter(letter: u8) -> (u8, u8) {
+    match letter {
+        46 => (FLOOR, NOBODY)
+        35 => (WALL, NOBODY)
+        64 => (PILLAR, NOBODY)
+        88 => (EXIT, NOBODY)
+        112 => (PLATE, NOBODY)
+        61 => (GILDED_GATE, NOBODY)
+        33 => (CRIMSON_GATE, NOBODY)
+        109 => (MIST, NOBODY)
+        115 => (SEAL, NOBODY)
+        117 => (UMBRAL_DOOR, NOBODY)
+        126 => (WATER, NOBODY)
+        67 => (FLOOR, CARTOGRAPHER)
+        77 => (FLOOR, MASON)
+        87 => (FLOOR, WRAITH)
+        119 => (WATER, WRAITH)
+        66 => (FLOOR, PUSH_BLOCK)
+        47 => (FLOOR, MIRROR_SLASH)
+        78 => (FLOOR, MIRROR_BACK)
+        _ => (VOID, NOBODY)
+    }
+}
+
+pub fn draw(title: str, canyon_from: u8, front: [str]) -> Room {
+    let room = Room { title: title.clone(), width: front[0].len().to_u8(), height: front.len().to_u8() }
+    for row in 0..room.height {
+        for col in 0..room.width {
+            let cell = cell_of(col, row)
+            let seen = read_letter(front[row.to_u64()].byte(col.to_u64()))
+            room.floor[cell.to_u64()] = seen.0
+            room.biome[cell.to_u64()] = if col < canyon_from { CITADEL } else { CANYON }
+            if seen.1 <= WRAITH { room.cast[seen.1.to_u64()] = cell }
+            else if seen.1 != NOBODY { room.add(Prop { kind: seen.1, at: cell }) }
+        }
+    }
+    room
+}
+
+pub fn Room.add(mut room: Room, prop: Prop) {
+    room.props[room.count] = prop
+    room.count += 1
+}
+
+pub fn Room.light_up(mut room: Room, lamp: Lamp) {
+    room.add(Prop { kind: EMITTER, at: cell_of(lamp.col, lamp.row), back: lamp.back, fixed: !lamp.loose, colour: lamp.colour, dir: lamp.dir })
+}
+
+/// Gives a room a flap, with its underside drawn as it lies once folded.
+pub fn Room.hinge(mut room: Room, mode: u8, biome: u8, back: [str]) {
+    room.fold_mode = mode
+    room.flap = back[0].len().to_u8()
+    let first = if mode == LEFT_FLAP { room.flap } else { room.width - room.flap * 2 }
+    for row in 0..room.height {
+        for i in 0..room.flap {
+            let cell = cell_of(first + i, row)
+            let seen = read_letter(back[row.to_u64()].byte(i.to_u64()))
+            room.back_floor[cell.to_u64()] = seen.0
+            room.back_biome[cell.to_u64()] = biome
+            if seen.1 != NOBODY { room.add(Prop { kind: seen.1, at: cell, back: true }) }
+        }
+    }
+}
+
+/// How many rooms Phase 1 has.
+pub const ROOMS: u32 = 6
+
+/// Every stone here runs on a sill with nothing beside it to push from, so none can be pushed astray.
+pub fn drawn(id: u32) -> Room {
+    match id {
+        0 => draw("Weight of Stone", 16, [
+            "...BB..",
+            "...#...",
+            ".C.#.p.",
+            "...#...",
+            ".M.##=#",
+            "..._.X.",
+        ])
+        1 => {
+            let room = draw("The Folded Battlement", 16, [
+                "____.p__",
+                "_#____..",
+                ".=...C..",
+                "X#.M....",
+                ".#....p.",
+                "_#....._",
+            ])
+            room.hinge(LEFT_FLAP, CITADEL, [
+                ".B",
+                "..",
+                "..",
+                "..",
+                "..",
+                "_.",
+            ])
+            room
+        }
+        2 => {
+            let room = draw("Walking Through Stone", 0, [
+                "....#@.X",
+                "._..#@=@",
+                "._.@#@..",
+                "._.B##.p",
+                "__C_@#._",
+                "__..@#..",
+            ])
+            room.light_up(Lamp { col: 0, row: 1, colour: EMERALD, dir: EAST, loose: true })
+            room
+        }
+        3 => {
+            let room = draw("Across the Chasm", 0, [
+                "...______",
+                "._.____p_",
+                "._B#@_...",
+                "._..#_...",
+                "_.C.___@=",
+                "_....__@X",
+            ])
+            room.light_up(Lamp { col: 0, row: 1, colour: VIOLET, dir: EAST, loose: true })
+            room.light_up(Lamp { col: 3, row: 5, colour: EMERALD, dir: NORTH, loose: true })
+            room
+        }
+        4 => {
+            let room = draw("Sun, Shadow, Crimson", 0, [
+                "___Xu....",
+                "_@s_....W",
+                "____..__m",
+                "._.__.~~.",
+                "_@!..@...",
+                "____.C...",
+                "__..N....",
+            ])
+            room.light_up(Lamp { col: 0, row: 3, colour: VIOLET, dir: EAST })
+            room.light_up(Lamp { col: 7, row: 1, colour: GOLD, dir: WEST })
+            room.light_up(Lamp { col: 8, row: 6, colour: CRIMSON, dir: WEST })
+            room
+        }
+        _ => {
+            let room = draw("The Stitched Border", 5, [
+                "__..___.=X",
+                "....._@u__",
+                ".#..#__.~.",
+                "..C.M___w.",
+                "..........",
+                ".#..#__sp.",
+                "__.._____.",
+            ])
+            room.hinge(LEFT_FLAP, CITADEL, [
+                "_._",
+                "...",
+                "..#",
+                "...",
+                "...",
+                "..#",
+                ".N.",
+            ])
+            room.light_up(Lamp { col: 3, row: 2, colour: VIOLET, dir: EAST, back: true })
+            room.light_up(Lamp { col: 9, row: 5, colour: GOLD, dir: WEST })
+            room.light_up(Lamp { col: 9, row: 6, colour: EMERALD, dir: WEST })
+            room
+        }
+    }
+}
+
+/// A room of Phase 1 as its file.
+pub fn room_file(id: u32) -> Vec<u8> { drawn(id).encode() }

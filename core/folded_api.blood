@@ -1,0 +1,233 @@
+/// The WebAssembly surface of the Folded Atlas. Its handles are its own: they have nothing to do with those of the classic game.
+namespace cardbound.folded
+
+/// What `Session.id` holds for a room that came from outside.
+pub const NO_ROOM: u32 = 4294967295
+pub const ROOM_HEAD: u64 = 4
+pub const STATE_LEN: u64 = 706
+priv const CAST_AT: u64 = 16
+priv const PROPS_AT: u64 = 34
+priv const RAYS_AT: u64 = 130
+priv const LIT_AT: u64 = 514
+
+pub struct Session {
+    id: u32 = 0
+    game: Game
+}
+
+/// Pass 0 for a new game on the first room, or a handle to deal its room again. Returns the handle, or 0.
+@export("folded_init")
+pub fn folded_init(handle: u64) -> u64 {
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else {
+        let .Some(room) = decode(room_file(0)) else { return 0 }
+        return std.hot.box_new<Session>(Session { game: Game.new(move room) })
+    }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    session.game = Game.new(session.game.room.clone())
+    handle
+}
+
+@export("folded_room_count")
+pub fn folded_room_count() -> u32 { ROOMS }
+
+/// Deals a built-in room, read from its own `FOLD` file. Returns 1, or 0 for a bad handle or id, which changes nothing.
+@export("folded_load_room")
+pub fn folded_load_room(handle: u64, room_id: u32) -> u32 {
+    if room_id >= ROOMS { return 0 }
+    let .Some(room) = decode(room_file(room_id)) else { return 0 }
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    session.id = room_id
+    session.game = Game.new(move room)
+    1
+}
+
+/// Deals a room from any `FOLD` v1 file. Returns 1, or 0 for a bad handle or a file with anything wrong in it, which changes
+/// nothing.
+@export("folded_load_binary")
+pub fn folded_load_binary(handle: u64, data: [u8]) -> u32 {
+    let .Some(room) = decode(data) else { return 0 }
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    session.id = NO_ROOM
+    session.game = Game.new(move room)
+    1
+}
+
+/// Writes a built-in room as its `FOLD` file. Returns its length in bytes, or 0 for a bad id or a short buffer.
+@export("folded_room_file")
+pub fn folded_room_file(room_id: u32, mut out: [u8]) -> u32 {
+    if room_id >= ROOMS { return 0 }
+    let file = room_file(room_id)
+    if out.len() < file.len() { return 0 }
+    for i in 0..file.len() { out[i] = file[i] }
+    file.len().to_u32()
+}
+
+/// The title of the room in play, as UTF-8. Returns its length, or 0.
+@export("folded_read_title")
+pub fn folded_read_title(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    if out.len() < session.game.room.title.len() { return 0 }
+    for i in 0..session.game.room.title.len() { out[i] = session.game.room.title.byte(i) }
+    session.game.room.title.len().to_u32()
+}
+
+/// 1 up, 2 right, 3 down, 4 left, 5 undo, 6 reset, 7 fold or unfold, 9 the next companion, 10 the Cartographer, 11 the Iron
+/// Mason, 12 the Glass Wraith. Other codes do nothing. Returns false for a bad handle.
+@export("folded_input")
+pub fn folded_input(handle: u64, action: i32) -> bool {
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else { return false }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    match action {
+        1 | 2 | 3 | 4 => session.game.walk((action - 1).to_u8())
+        5 => session.game.undo()
+        6 => session.game.reset()
+        7 => session.game.turn_flap()
+        9 => session.game.cycle()
+        10 | 11 | 12 => session.game.choose((action - 10).to_u8())
+        _ => {}
+    }
+    true
+}
+
+@export("folded_tick")
+pub fn folded_tick(handle: u64, dt_ms: f32) -> bool {
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else { return false }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    session.game.motion.tick(dt_ms)
+    true
+}
+
+/// Returns and clears what has happened since the last call. The bits are in `folded_game.blood`.
+@export("folded_take_events")
+pub fn folded_take_events(handle: u64) -> u32 {
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    session.game.take_events()
+}
+
+/// The shortest way for the companion with the move to a cell, as `folded_input` codes 1 to 4. Changes nothing. Returns the
+/// number of steps, or 0 if there is no way or the buffer is too short. 192 bytes are always enough.
+@export("folded_find_walk_path")
+pub fn folded_find_walk_path(handle: u64, col: u32, row: u32, mut out: [u8]) -> u32 {
+    if col >= 16 || row >= 12 { return 0 }
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    let route = session.game.room.find_route(session.game.state, cell_of(col.to_u8(), row.to_u8()))
+    if route.steps.len() > out.len() { return 0 }
+    for i in 0..route.steps.len() { out[i] = route.steps[i] }
+    route.steps.len().to_u32()
+}
+
+/// What of a room never changes: width, height, fold mode, flap width, then a byte for each of its cells row by row, floor + 16
+/// * biome, and as many again for the back of the flap where it lands, 0 everywhere else. Returns the number of bytes, or 0.
+@export("folded_read_room")
+pub fn folded_read_room(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    let width = session.game.room.width
+    let height = session.game.room.height
+    let area = width.to_u64() * height.to_u64()
+    if out.len() < ROOM_HEAD + area * 2 { return 0 }
+    out[0] = width
+    out[1] = height
+    out[2] = session.game.room.fold_mode
+    out[3] = session.game.room.flap
+    for row in 0..height {
+        for col in 0..width {
+            let cell = cell_of(col, row).to_u64()
+            let at = ROOM_HEAD + row.to_u64() * width.to_u64() + col.to_u64()
+            out[at] = session.game.room.floor[cell] + session.game.room.biome[cell] * 16
+            out[at + area] = session.game.room.back_floor[cell] + session.game.room.back_biome[cell] * 16
+        }
+    }
+    (ROOM_HEAD + area * 2).to_u32()
+}
+
+/// Everything that moves, as it looks on screen. Positions are in cells, from the middle of the top left one.
+///
+///   0 how far the flap is over, 1 folded by the rules, 2 whose move, 3 moves, 4 can undo, 5 won, 6 how bright beams are,
+///   7 Gilded Gates open, 8 Umbral Doors open, 9 rays, 10 something is moving, 11 props, 12 the room's id or -1, 13 folded as seen
+///   16  three companions, 6 each: here, col, row, lift, and how far it leans to the right and down
+///   34  sixteen props, 6 each: kind, col, row, lift, 1 fixed + 2 on the back + 4 on view, colour + 4 * direction
+///   130 sixty-four rays, 6 each: colour, from col and row, to col and row, and 0 leaves the room, 1 stopped, 2 at a mirror
+///   514 a number for each of 16 x 12 cells: 1 gold + 2 emerald + 4 violet + 8 crimson light, + 16 a gate that is open
+///
+/// Returns 706, or 0 for a bad handle or a short buffer.
+@export("folded_read_state")
+pub fn folded_read_state(handle: u64, mut out: [f32]) -> u32 {
+    if out.len() < STATE_LEN { return 0 }
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    for i in 0..STATE_LEN { out[i] = 0.0 }
+    let seen = session.game.motion.apparent()
+    let light = session.game.room.shine(seen)
+    out[0] = session.game.motion.fold()
+    out[1] = flag(session.game.state.folded)
+    out[2] = session.game.state.active.to_f32()
+    out[3] = session.game.state.moves.to_f32()
+    out[4] = flag(session.game.count > 0)
+    out[5] = flag(session.game.state.won)
+    out[6] = session.game.motion.beams
+    out[7] = flag(light.gilded)
+    out[8] = flag(light.umbra)
+    out[9] = light.count.to_f32()
+    out[10] = flag(session.game.motion.count > 0)
+    out[11] = session.game.room.count.to_f32()
+    out[12] = if session.id == NO_ROOM { -1.0f32 } else { session.id.to_f32() }
+    out[13] = flag(seen.folded)
+    for i in 0..3u64 {
+        if session.game.state.cast[i] == NOWHERE { continue }
+        let at = CAST_AT + i * 6
+        let place = session.game.motion.companion(i)
+        let lean = session.game.motion.lean(i.to_u8())
+        out[at] = 1.0
+        out[at + 1] = place.col
+        out[at + 2] = place.row
+        out[at + 3] = place.lift
+        out[at + 4] = lean.0
+        out[at + 5] = lean.1
+    }
+    for i in 0..session.game.room.count {
+        let at = PROPS_AT + i * 6
+        let prop = session.game.room.props[i]
+        let place = session.game.motion.prop(i)
+        out[at] = prop.kind.to_f32()
+        out[at + 1] = place.col
+        out[at + 2] = place.row
+        out[at + 3] = place.lift
+        // What was carried over by the flap is loose from then on, and no longer turns with it.
+        let below = prop.back && (prop.fixed || seen.sleeps(i))
+        out[at + 4] = flag(prop.fixed) + 2.0 * flag(below) + 4.0 * flag(session.game.room.is_awake(seen, i))
+        out[at + 5] = prop.colour.to_f32() + 4.0 * prop.dir.to_f32()
+    }
+    for i in 0..light.count {
+        let at = RAYS_AT + i * 6
+        let ray = light.rays[i]
+        let reach = if ray.ending == 2 { 0.0f32 } else { 0.5f32 }
+        out[at] = ray.colour.to_f32()
+        out[at + 1] = col_of(ray.from).to_f32()
+        out[at + 2] = row_of(ray.from).to_f32()
+        out[at + 3] = col_of(ray.to).to_f32() + reach * (flag(ray.dir == EAST) - flag(ray.dir == WEST))
+        out[at + 4] = row_of(ray.to).to_f32() + reach * (flag(ray.dir == SOUTH) - flag(ray.dir == NORTH))
+        out[at + 5] = ray.ending.to_f32()
+    }
+    for row in 0..session.game.room.height {
+        for col in 0..session.game.room.width {
+            let cell = cell_of(col, row)
+            let held = light.who[cell.to_u64()] != NOBODY
+            let open = match session.game.room.floor_at(cell, seen.folded) {
+                GILDED_GATE => light.gilded || held
+                CRIMSON_GATE => light.shows(cell, CRIMSON) || held
+                UMBRAL_DOOR => light.umbra || held
+                _ => false
+            }
+            out[LIT_AT + cell.to_u64()] = light.lit[cell.to_u64()].to_f32() + 16.0 * flag(open)
+        }
+    }
+    STATE_LEN.to_u32()
+}
+
+priv fn flag(on: bool) -> f32 { if on { 1.0 } else { 0.0 } }

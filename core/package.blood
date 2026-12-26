@@ -13,6 +13,9 @@ Package {
             "find_walk_path",
             "atlas_count", "load_atlas_shrine", "atlas_shrine_par", "atlas_secret_par", "atlas_win_kind",
             "read_atlas_title", "atlas_crease",
+            "folded_init", "folded_room_count", "folded_load_room", "folded_load_binary", "folded_room_file",
+            "folded_read_title", "folded_input", "folded_tick", "folded_take_events", "folded_find_walk_path",
+            "folded_read_room", "folded_read_state",
         ]
     }
 }

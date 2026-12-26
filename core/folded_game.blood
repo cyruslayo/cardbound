@@ -1,0 +1,170 @@
+/// One play of a room: the rules, what can be undone, and the motion that shows it.
+namespace cardbound.folded
+
+pub const HISTORY: u64 = 512
+
+// What just happened, for the host to give a sound. One input can set several.
+pub const STEP: u32 = 1
+pub const BUMP: u32 = 2
+pub const PUSH: u32 = 4
+/// The Mason pushed two things or more at once.
+pub const HEAVE: u32 = 8
+/// A companion went into a wall bathed in emerald.
+pub const PHASE: u32 = 16
+/// Violet light threw somebody or something.
+pub const LAUNCH: u32 = 32
+pub const FOLD: u32 = 64
+/// Something holds the flap down.
+pub const PINNED: u32 = 128
+pub const SWAP: u32 = 256
+pub const UNDO: u32 = 512
+pub const RESET: u32 = 1024
+pub const WIN: u32 = 2048
+/// Gilded Gates, Crimson Gates and Umbral Doors that opened or shut.
+pub const GILDED: u32 = 4096
+pub const CRIMSON_TURN: u32 = 8192
+pub const UMBRAL: u32 = 16384
+/// Gold light reached mist that was dark, or left it.
+pub const MIST_TURN: u32 = 32768
+
+pub struct Game {
+    room: Room
+    state: State
+    /// A ring of earlier states. When it is full, the oldest is forgotten.
+    history: [State; 512] = [State {}; 512]
+    first: u64 = 0
+    count: u64 = 0
+    events: u32 = 0
+    motion: Motion
+}
+
+pub fn Game.new(move room: Room) -> Game {
+    let begin = room.start()
+    Game { room, state: begin, motion: Motion.at(begin) }
+}
+
+/// Whether any floor of one kind is touched by a colour.
+priv fn Game.touched(g: Game, s: State, light: Light, floor: u8, colour: u8) -> u64 {
+    let count: u64 = 0
+    for row in 0..g.room.height {
+        for col in 0..g.room.width {
+            let cell = cell_of(col, row)
+            if g.room.floor_at(cell, s.folded) == floor && light.shows(cell, colour) { count += 1 }
+        }
+    }
+    count
+}
+
+/// Notes what changed in the light between two states.
+priv fn Game.compare(mut g: Game, from: State, to: State) {
+    let before = g.room.shine(from)
+    let after = g.room.shine(to)
+    if before.gilded != after.gilded { g.events |= GILDED }
+    if before.umbra != after.umbra { g.events |= UMBRAL }
+    let crimson = g.touched(from, before, CRIMSON_GATE, CRIMSON)
+    if crimson != g.touched(to, after, CRIMSON_GATE, CRIMSON) { g.events |= CRIMSON_TURN }
+    let mist = g.touched(from, before, MIST, GOLD)
+    if mist != g.touched(to, after, MIST, GOLD) { g.events |= MIST_TURN }
+}
+
+priv fn Game.accept(mut g: Game, done: Stride) {
+    if g.count == HISTORY {
+        g.first = (g.first + 1) % HISTORY
+        g.count -= 1
+    }
+    let next = (g.first + g.count) % HISTORY
+    g.history[next] = g.state
+    g.count += 1
+    let from = g.state
+    g.compare(from, done.state)
+    if done.count > 0 { g.events |= LAUNCH }
+    if done.state.won { g.events |= WIN }
+    let at = done.stepped
+    for i in 0..done.count {
+        let flight = done.flights[i]
+        let begin = if flight.who < 3 { at.cast[flight.who.to_u64()] } else { at.props[flight.who.to_u64() - 3] }
+        at.put(flight)
+        let far = std.num.max(col_of(begin), col_of(flight.to)) - std.num.min(col_of(begin), col_of(flight.to))
+            + std.num.max(row_of(begin), row_of(flight.to)) - std.num.min(row_of(begin), row_of(flight.to))
+        g.motion.push(Stage { kind: .Flight, state: at, ms: FLIGHT_MS + FLIGHT_CELL_MS * far.to_f32(), who: flight.who })
+    }
+    g.state = done.state
+}
+
+/// `dir` is 0 up, 1 right, 2 down, 3 left on the screen.
+pub fn Game.walk(mut g: Game, dir: u8) {
+    if g.state.won { return }
+    let who = g.state.active
+    let light = g.room.shine(g.state)
+    let .Some(done) = g.room.stride(g.state, light, who, dir) else {
+        g.events |= BUMP
+        let still = g.state
+        g.motion.push(Stage { kind: .Bump, state: still, ms: BUMP_MS, who, dir })
+        return
+    }
+    g.events |= STEP
+    if done.pushed > 0 { g.events |= PUSH }
+    if done.pushed > 1 { g.events |= HEAVE }
+    if done.phased { g.events |= PHASE }
+    g.motion.push(Stage { kind: .Glide, state: done.stepped, ms: if done.pushed > 0 { HEAVE_MS } else { WALK_MS }, who, dir })
+    g.accept(done)
+}
+
+pub fn Game.turn_flap(mut g: Game) {
+    if g.state.won || g.room.fold_mode == NO_FOLD { return }
+    let .Some(done) = g.room.turn_flap(g.state) else {
+        g.events |= PINNED
+        let still = g.state
+        g.motion.push(Stage { kind: .Strain, state: still, ms: BUMP_MS * 1.6 })
+        return
+    }
+    g.events |= FOLD
+    g.motion.push(Stage { kind: .Turn, state: done.stepped, ms: TURN_MS })
+    g.accept(done)
+}
+
+/// Gives the next move to a companion. It is no move itself, so it can not be undone.
+pub fn Game.choose(mut g: Game, who: u8) {
+    if who > WRAITH || g.state.won || g.state.cast[who.to_u64()] == NOWHERE || g.state.active == who { return }
+    g.state.active = who
+    g.events |= SWAP
+}
+
+pub fn Game.cycle(mut g: Game) {
+    let active = g.state.active
+    for i in 1..3u8 {
+        let who = (active + i) % 3
+        if g.state.cast[who.to_u64()] == NOWHERE { continue }
+        g.choose(who)
+        return
+    }
+}
+
+pub fn Game.undo(mut g: Game) {
+    if g.count == 0 { return }
+    g.count -= 1
+    let last = (g.first + g.count) % HISTORY
+    let turns = g.history[last].folded != g.state.folded
+    g.state = g.history[last]
+    g.events |= UNDO
+    g.motion.hurry()
+    let back = g.state
+    g.motion.push(Stage { kind: .Glide, state: back, ms: if turns { TURN_MS * 0.7 } else { UNDO_MS } })
+}
+
+pub fn Game.reset(mut g: Game) {
+    let turns = g.state.folded
+    g.count = 0
+    g.first = 0
+    g.state = g.room.start()
+    g.events |= RESET
+    g.motion.hurry()
+    let begin = g.state
+    g.motion.push(Stage { kind: .Glide, state: begin, ms: if turns { TURN_MS } else { RESET_MS } })
+}
+
+pub fn Game.take_events(mut g: Game) -> u32 {
+    let taken = g.events
+    g.events = 0
+    taken
+}
