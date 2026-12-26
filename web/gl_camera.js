@@ -52,7 +52,7 @@ export class Camera {
     const [x, z] = this.reach, corners = [...this.corners];
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const y of [0, 0.55 + this.headroom * 0.8]) corners.push([sx * x, y, sz * z]);
     this.beside.forEach((far, i) => {
-      if (far) for (const y of [0, i ? 0.3 : 1.1]) for (const depth of [-0.35, 0.35]) corners.push([i ? far : -far, y, depth]);
+      if (far) for (const y of [0, i ? 0.68 : 1.16]) for (const depth of [-0.35, 0.35]) corners.push([i ? far : -far, y, depth]);
     });
     const place = (distance) => {
       const flat = Math.cos(this.pitch) * distance;

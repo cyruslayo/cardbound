@@ -326,14 +326,17 @@ Suit V runs beside the single-card engine and shares only `Level`, the artwork. 
 
 ## 3D host (WebGL2)
 
-Act One replaced the 2D canvas with WebGL2 and GLSL. There are no libraries, texture files or build step.
+Act One replaced the 2D canvas with WebGL2 and GLSL. There are no libraries, texture files or
+build step. Four miniatures come from `.glb` files made with Baku; the rest is built in code (see *Miniatures* below).
 Blood still decides everything; the host only draws the snapshots it reads.
 
 | File in `web/` | Job |
 | --- | --- |
 | `main.js` | Loads the wasm, input, HUD, saves, and keeps the on-table buttons over their cards |
 | `gl_math.js` | Matrices and easing |
-| `gl_meshes.js` | Builds all geometry in code: cards, walls, gates, doors, traveller and the rest |
+| `gl_meshes.js` | Builds geometry in code: cards, walls, gates, doors and the rest |
+| `gl_gltf.js` | Reads `.glb` files, with no library |
+| `assets/*.glb` | The traveller, skiff, lantern and moon astrolabe |
 | `gl_shaders.js` | All GLSL, including the procedural wood, paper, slate and metal |
 | `gl_camera.js` | Diorama (57 degrees) and Overhead (87) views, orbit limits, automatic framing |
 | `gl_scene.js` | Turns a Blood snapshot into a list of meshes and matrices |
@@ -356,6 +359,34 @@ Blood still decides everything; the host only draws the snapshots it reads.
 - **Testing in headless Edge:** `--use-angle=d3d11 --ignore-gpu-blocklist` uses the real GPU;
   `--use-angle=swiftshader --enable-unsafe-swiftshader` uses software, which works but says nothing about speed.
   Use `localhost` and a separate profile, so saves on `127.0.0.1` are never touched.
+
+## Miniatures (Milestone 1A)
+
+The traveller, skiff, lantern and moon astrolabe are sculpted in Baku and saved as `web/assets/*.glb`. **[BAKU_NOTES.md](BAKU_NOTES.md)** has the
+version, the commands, what Baku can and can not do, and each file's size. Nothing in `core/` changed, and playing needs only the `.glb` files.
+
+- **Rebuild:** `node assets/baku/build.mjs` from `cardbound/`, then raise `?v=` in `web/index.html`. **Check the files:** `node assets/baku/verify.mjs`.
+- **Loading:** `main.js` fetches all four before it makes the renderer, with the same `?v=` as the scripts. A file that fails is tried once more. If
+  it fails again the title says `Could not start:` and names the file. There is no stand-in mesh.
+- **`gl_gltf.js`** reads the header, both chunks, node transforms, normals, UVs, vertex colours, 8, 16 and 32-bit indices, and material factors. It
+  refuses sparse accessors, outside files and required extensions it does not know. Embedded images are read but **not drawn**, and skins and
+  animations are left out; each gives a console warning. The four files have none of these.
+- **Drawing:** the parts join the same vertex buffer as everything else, so they cast shadows and are hidden by walls and portals like any piece.
+  Surface 8 (`MODEL`) in the shader reads metalness and roughness from the corner.
+- **Motion** is still the renderer's: the files are static.
+- **Speed** on the UHD 620 in headless Edge, frames a second over 2.7 s, on mains power. The processor read 0.8 of its 2.0 GHz before and after with other programs
+  open, and a blank page reached only 52 to 54, so compare the columns rather than reading them as full speed:
+
+| Card | 1280x800, before | 1280x800, with miniatures | 1920x1080, before | 1920x1080, with miniatures |
+| --- | --- | --- | --- | --- |
+| XXXVI | 60 | 57 | 44 | 34 |
+| XLI | 54 | 60 | 38 | 40 |
+| LIV | 54 | 60 | 38 | 37 (at 80% sharpness) |
+
+At 1280 wide the median frame was 16.7 ms on both builds. **1080p missed the 50 to 60 target here, before and after.** On battery earlier, two runs of each gave
+40 to 48 everywhere, at both sizes and on both builds. One run with GPU timers, also on battery, gave these median milliseconds a frame, before and after: at 1280
+wide XXXVI 9.4 and 8.5, XLI 8.5 and 9.8, LIV 9.8 and 10.0; at 1080p 13.2 and 17.5, 17.7 and 21.2, 19.3 and 20.7. So the miniatures probably cost
+1 to 4 ms at 1080p. Time it again with the processor at full speed.
 
 ## Pinhole portals (Act Two)
 

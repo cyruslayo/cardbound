@@ -114,8 +114,9 @@ float gridLine(vec2 p) {
 
 void main() {
   vec3 n = normalize(vNormal), toEye = normalize(uEye - vWorld);
-  if (dot(n, toEye) < 0.0 && vSurface.x > 4.5) n = -n;
   int surface = int(vSurface.x + 0.5);
+  // A model's faces all wind the same way, which is surer than the angle of a smoothed normal near its outline.
+  if (surface == 8 ? !gl_FrontFacing : dot(n, toEye) < 0.0 && surface > 4) n = -n;
   vec3 base = mix(vColour, uTint.rgb, uTint.a);
   float gloss = 18.0, shine = 0.05;
   float near = clamp(1.4 - fwidth(vPlace.x) * 30.0, 0.0, 1.0); // Fine grain fades out before it can shimmer.
@@ -138,6 +139,8 @@ void main() {
   } else if (surface == 0) {
     shine = 0.14;
     gloss = 34.0;
+  } else if (surface == 8) {
+    gloss = mix(90.0, 6.0, vPlace.x);
   }
 
   // A pool of lantern light around the cards.
@@ -167,20 +170,34 @@ void main() {
     colour = base * (0.10 + 0.62 * facet * facet + fill * 0.35 + key * facing * shade * 0.3);
     colour += vec3(0.30, 0.66, 0.95) * edge * 0.55;
     colour += vec3(1.0, 0.98, 0.95) * pow(max(dot(r, uToLight), 0.0), 36.0) * (0.3 + 0.7 * shade) * 1.3;
+  } else if (surface == 8) {
+    // A model from a .glb. Its metal mirrors the same room as the brass above, blurred by how rough it is.
+    float rough = clamp(vPlace.x, 0.08, 1.0), metal = vPlace.y, smoothness = 1.0 - rough;
+    vec3 r = reflect(-toEye, n);
+    float sky = smoothstep(-0.25 - rough * 0.5, 0.95 + rough * 0.4, r.y), toward = max(dot(r, uToLight), 0.0);
+    vec3 room = mix(vec3(0.10, 0.075, 0.06), vec3(0.85, 0.86, 0.95), sky);
+    vec3 plain = base * (fill + key * facing * shade) + room * rim * smoothness * 0.12;
+    plain += LANTERN * glint * smoothness * shade * pool * 0.3;
+    vec3 shiny = base * (fill * 0.9 + key * facing * shade * 0.62 + room * 0.55);
+    shiny += (base * 0.6 + 0.25) * LANTERN * pow(toward, mix(22.0, 5.0, rough)) * (0.25 + 0.75 * shade) * mix(1.25, 0.3, rough);
+    shiny += vec3(1.0, 0.93, 0.78) * pow(toward, mix(130.0, 12.0, rough)) * (0.2 + 0.8 * shade) * smoothness * smoothness * 1.7;
+    colour = mix(plain, shiny, metal);
   } else {
     colour = base * (fill + key * facing * shade);
     // Black holes and dark ink do not shine.
     float sheen = min(dot(base, vec3(0.3, 0.6, 0.1)) * 9.0, 1.0);
     colour += LANTERN * glint * shine * shade * pool * sheen * 2.2;
   }
+  // Metal has little colour of its own to light up, and the two props stand right beside their own lights.
+  float takes = surface == 8 ? mix(1.0, 0.36, vPlace.y) : 1.0;
   vec3 toLamp = uLamp.xyz - vWorld;
   float far = dot(toLamp, toLamp);
-  colour += base * vec3(1.0, 0.56, 0.2) * uLamp.w * uWarmth * max(dot(n, toLamp) / sqrt(far) * 0.8 + 0.2, 0.0) / (0.3 + far * far * 0.35);
+  colour += takes * base * vec3(1.0, 0.56, 0.2) * uLamp.w * uWarmth * max(dot(n, toLamp) / sqrt(far) * 0.8 + 0.2, 0.0) / (0.3 + far * far * 0.35);
   if (uMoon.w > 0.0) {
     vec3 toMoon = uMoon.xyz - vWorld;
     float off = dot(toMoon, toMoon);
     toMoon /= sqrt(off);
-    float cool = uMoon.w / (0.4 + off * off * 0.22);
+    float cool = takes * uMoon.w / (0.4 + off * off * 0.22);
     colour += (base + 0.05) * vec3(0.42, 0.62, 1.0) * cool * max(dot(n, toMoon) * 0.85 + 0.15, 0.0);
     // A silver edge on whatever stands towards it.
     colour += vec3(0.55, 0.72, 1.0) * cool * pow(max(dot(n, normalize(toMoon + toEye)), 0.0), 22.0) * 0.55;
@@ -285,7 +302,7 @@ void main() {
   ambient += lantern * 0.16 * hearth * deep;
   vec3 colour = base * (ambient + lantern * facing * beam * (surface == 2 ? 1.9 : 1.0));
 
-  if (surface == 3 || surface == 6) {
+  if (surface == 3 || surface == 6 || (surface == 8 && vPlace.y > 0.5)) {
     vec3 r = reflect(-toEye, n);
     colour += base * mix(vec3(0.05), vec3(0.5, 0.47, 0.44), smoothstep(-0.2, 0.9, r.y)) * (0.35 + 0.65 * sky);
     colour += vec3(1.0, 0.86, 0.6) * pow(max(dot(r, uToLight), 0.0), 24.0) * beam * 0.7;

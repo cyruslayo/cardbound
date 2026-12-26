@@ -1,0 +1,119 @@
+# Baku notes
+
+Verified on 2026-12-26 on this PC (Windows 11 Pro 10.0.26100, x64, Intel UHD 620). Everything here was run on this machine unless it
+is marked **documented, not tested**. Baku is young and changes quickly: check this file again after any upgrade.
+
+## What it is
+
+[Baku](https://github.com/anomalyco/baku) is Blender 5.3 without a window, driven by commands and scripts. It is written in Rust and
+licensed GPL-3.0-or-later. Scripts are **Psychoscript**: JavaScript with Blender's `bpy` module. There is no Python.
+
+| | |
+| --- | --- |
+| Version | `ba 0.7.5 (9664773 2026-12-18)`, with Blender 5.3.0 |
+| Download | Prebuilt Windows x64 zip, 316,909,299 bytes (302.2 MiB), sha256 `5ba52a8a...b6b0` |
+| Unpacked | 672 MB in 1,518 files |
+| Location | `%USERPROFILE%\.local\baku\current\bin\ba.exe` (**not** on PATH) |
+| State | `%USERPROFILE%\.baku` (the installer also names `%APPDATA%\baku`, which does not exist here) |
+
+The development branch was at `63f0278` that day. Building from source is documented, not tested.
+
+## Installing
+
+The official `install.ps1` from the release was read before it was run. It checks a signature and the zip's SHA-256. It was run with `-NoPath` and the
+`BAKU_PREFIX` folder set to `%USERPROFILE%\.local\baku`; without that it uses `%LOCALAPPDATA%\baku`. `BAKU_INSTALL_VERSION` picks a version.
+
+To remove Baku, delete `%USERPROFILE%\.local\baku` and `%USERPROFILE%\.baku`, and `%APPDATA%\baku` if there is one. The game does not need it: only rebuilding the models does.
+
+## Building the miniatures
+
+From `cardbound/`:
+
+```powershell
+node assets/baku/build.mjs
+```
+
+About 17 seconds for all four. `node assets/baku/build.mjs skiff` builds one, and `--sheet` also renders contact sheets (slow, on the CPU).
+`node assets/baku/verify.mjs` checks the finished files byte by byte, without Baku.
+
+- `assets/baku/<name>.js` is the source of each model, and `assets/baku/lib/kit.js` holds the shared tools.
+- The script insists on Baku 0.7.5. It looks in `%BAKU_BA%`, then the two folders above.
+- Each model gets a session of its own, which is always shut down. Files reach `web/assets/` only if every one passes.
+- A model over 4,000 triangles is refused.
+- **Rebuilding gives the same model but not always the same bytes.** Two builds were compared: every triangle, corner and colour matched, but the order they
+  are stored in can change, so a file's hash may differ. Git will then show a change that means nothing.
+- After a rebuild, raise `?v=` in `web/index.html`. The `.glb` addresses take the same number.
+
+| File in `web/assets/` | Bytes | Triangles | Corners stored | Nodes | Materials | x | y | z |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `cartographer.glb` | 174,132 | 3,976 | 3,902 | cartographer | 10 | -0.250 to 0.250 | 0 to 0.730 | -0.276 to 0.250 |
+| `skiff.glb` | 145,992 | 2,844 | 3,438 | skiff | 5 | -0.451 to 0.480 | 0 to 0.479 | -0.308 to 0.308 |
+| `lantern_prop.glb` | 167,080 | 3,996 | 3,829 | lantern, flame | 5 | -0.322 to 0.323 | 0 to 1.150 | -0.322 to 0.322 |
+| `moon_prop.glb` | 186,264 | 3,848 | 4,363 | astrolabe, crescent | 6 | -0.407 to 0.541 | 0 to 0.666 | -0.398 to 0.312 |
+
+None of them has images or UVs: colour, metalness and roughness are material factors, and creases are darkened by `COLOR_0`.
+
+The figure faces -z, the skiff's bow and the astrolabe's hand point to +x. One unit is one room. All stand on y = 0, centred on the
+place they are put. The flame and the crescent are nodes of their own.
+
+## Commands used
+
+| Command | What it does |
+| --- | --- |
+| `ba --version` | Version and commit |
+| `ba --session NAME script FILE.js --root DIR --params JSON` | Runs a script; it may only write inside `DIR`. The reply is JSON |
+| `ba --session NAME session.info` | What a session holds |
+| `ba --session NAME session.shutdown` | Closes it. Sessions stay in memory until then |
+
+Inside a script, `ba.session.reset({})` empties the scene, `ba.asset.export({ path, objects, export_animations, budget })` writes a `.glb`, and
+`ba.render.contact_sheet({ ... })` renders several views.
+
+## What it can do
+
+| Capability | Result |
+| --- | --- |
+| Mesh from points, primitives, curves with bevel | Works |
+| Screw, Solidify, Bevel, Armature modifiers; convert, join, sharp edges by angle | Works |
+| `scene.ray_cast` | Works, about 94 microseconds a ray |
+| `.glb` export | Works: valid glTF 2.0, y up, 16-bit indices |
+| PBR base colour, metalness, roughness | Exported as factors. Factors at glTF's own default are left out |
+| Emission | Exported, with `KHR_materials_emissive_strength` |
+| Vertex colours | Exported as `COLOR_0`. Multiplying one by a colour in the material exports both |
+| UVs, tangents | UVs exported; tangents only by `export.glb` |
+| Textures | A base colour and a normal image were embedded as PNG |
+| Skin and bones | Joints and weights exported |
+| Animation | `bpy.ops.export_scene.gltf` wrote an action with 6 channels. `export.glb` writes the current frame only. Through `ba.asset.export`: documented, not tested |
+| Triangle budget | `budget: { triangles }` refuses a model that is over |
+| Cycles render on the CPU | Works, about 3 s for a small contact sheet |
+| Workbench preview, EEVEE | **Preview fails here**: `No GPU backend could be initialised`. EEVEE needs the GPU too and was not tested |
+| Baking occlusion to vertex colours | **Fails**, see below |
+| Baking to images: `bake.maps` (GPU), Cycles on the CPU | Documented, not tested |
+| `.gltf`, USD, Alembic, OBJ, STL, FBX export | Documented, not tested |
+| Meshopt and Draco compression, MCP server | Documented, not tested |
+| `mesh.sculpt_strokes`, `mesh.remesh`, `mesh.boolean`, `mesh.decimate`, `texture.*`, cloth, fluid | Documented, not tested |
+
+Baking to vertex colours:
+
+```text
+bpy.ops.object.bake: Render image transfer: target "VERTEX_COLORS" cannot return an in-memory image
+```
+
+The development README describes it, but 0.7.5 does not have it. `occlude` in `kit.js` casts its own rays instead and stores the result as `COLOR_0`.
+
+**The miniatures are static on purpose.** Rigs and animation do export, but the renderer already drives breathing, leaning, hopping and wall
+bumps from Blood's state.
+
+## Quirks
+
+- `budget.textures: 0` is refused: `budget.textures must be a positive integer`. Leave it out.
+- There is no `globalThis`. Pass settings with `--params`, which arrive as `params`.
+- Vectors and matrices have no operators: use `v.mul(...)` and `m.matmul(...)`.
+- An n-gon shaped like a crescent is filled in as a "D". Build it from quads, or triangulate it before the export.
+- A script that fails is rolled back. Warnings about missing tangents are harmless.
+- `ba describe --list` is not a flag.
+- The installed skill has `animation.md`, `js.md` and `scene.md` only. The pages on geometry, materials and characters were not found at tag `v0.7.5`.
+
+## Sources
+
+- https://github.com/anomalyco/baku (README, docs, release v0.7.5)
+- `ba --help` and the skill installed with it

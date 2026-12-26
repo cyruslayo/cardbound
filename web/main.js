@@ -5,7 +5,8 @@ import { Foley, WIN } from "./audio.js";
 import { Camera } from "./gl_camera.js";
 import { apply } from "./gl_math.js";
 import { HALF } from "./gl_meshes.js";
-import { Renderer } from "./gl_renderer.js";
+import { loadGlb } from "./gl_gltf.js";
+import { CONTEXT, MODELS, Renderer, readParts } from "./gl_renderer.js";
 
 const UP = 1, RIGHT = 2, DOWN = 3, LEFT = 4, UNDO = 5, RESET = 6, FOLD = 7, GLASS = 8, SWAP = 9;
 // On a spread: added to a card's number, from 0.
@@ -159,10 +160,22 @@ function dealSpread(cards, best, onPick) {
   }));
 }
 
+/** The number that this script was loaded with, so that models change with the scripts that draw them. */
+const VERSION = new URL(import.meta.url).search;
+
+/** Reads every miniature, and names all of those that fail. */
+async function readModels() {
+  const read = await Promise.allSettled(MODELS.map((name) => loadGlb(`./assets/${name}.glb${VERSION}`)));
+  const faults = read.filter(({ status }) => status === "rejected").map(({ reason }) => reason.message);
+  if (faults.length) throw new Error(faults.join("; "));
+  return readParts(Object.fromEntries(MODELS.map((name, i) => [name, read[i].value])));
+}
+
 async function start() {
-  let renderer;
+  let renderer, parts;
+  if (canvas.getContext("webgl2", CONTEXT)) parts = await readModels();
   try {
-    renderer = new Renderer(canvas);
+    renderer = new Renderer(canvas, parts);
   } catch (error) {
     if (canvas.getContext("webgl2")) throw error; // A fault of ours, not of the browser.
     ui.spread.hidden = true;
@@ -632,7 +645,7 @@ async function start() {
     renderer = null;
   });
   canvas.addEventListener("webglcontextrestored", () => {
-    renderer = new Renderer(canvas);
+    renderer = new Renderer(canvas, parts);
     lay();
   });
 

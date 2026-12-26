@@ -1,0 +1,57 @@
+// Rebuilds every miniature from its Baku source, checks it, and puts it in web/assets/.
+//
+//   node assets/baku/build.mjs                     all of them, at once
+//   node assets/baku/build.mjs skiff moon_prop     only these
+//   node assets/baku/build.mjs --sheet             also renders contact sheets into assets/baku/sheets/ (slow, on the CPU)
+//
+// Needs Baku 0.7.5. It looks for ba in %BAKU_BA%, then in ~/.local/baku, then in %LOCALAPPDATA%\baku.
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { inspect } from "./verify.mjs";
+
+const VERSION = "0.7.5", ASSETS = ["cartographer", "skiff", "lantern_prop", "moon_prop"], MOST_TRIANGLES = 4000;
+const here = dirname(fileURLToPath(import.meta.url)), web = join(here, "../../web/assets"), run = promisify(execFile);
+const ba = [process.env.BAKU_BA, join(homedir(), ".local/baku/current/bin/ba.exe"), join(process.env.LOCALAPPDATA ?? "", "baku/current/bin/ba.exe")].find((path) => path && existsSync(path));
+if (!ba) throw new Error(`Baku ${VERSION} was not found. See cardbound/BAKU_NOTES.md, or set BAKU_BA to ba.exe.`);
+const { stdout: about } = await run(ba, ["--version"]);
+if (!about.startsWith(`ba ${VERSION} `)) throw new Error(`Baku ${VERSION} is needed, but ${ba} is "${about.trim()}"`);
+
+const asked = process.argv.slice(2).filter((word) => !word.startsWith("--")), sheets = process.argv.includes("--sheet");
+for (const name of asked) if (!ASSETS.includes(name)) throw new Error(`There is no ${name}. The assets are ${ASSETS.join(", ")}.`);
+mkdirSync(web, { recursive: true });
+if (sheets) mkdirSync(join(here, "sheets"), { recursive: true });
+// Files only move into place once all of them are good. The folder is inside web's parent, so that moving is a rename.
+const work = mkdtempSync(join(here, ".build-"));
+
+async function build(name) {
+  // A session of its own, so that they run side by side and never touch one that somebody is using.
+  const session = `cardbound-${name}-${process.pid}`, path = join(work, `${name}.glb`);
+  const params = { path, ...(sheets && { sheet: join(here, "sheets", `${name}.png`) }) };
+  try {
+    const { stdout } = await run(ba, ["--session", session, "script", join(here, `${name}.js`), "--root", work, "--params", JSON.stringify(params)], { maxBuffer: 1 << 26 });
+    const reply = JSON.parse(stdout), seen = inspect(path);
+    if (seen.triangles !== reply.result.triangles) throw new Error(`Baku counted ${reply.result.triangles} triangles, but the file has ${seen.triangles}`);
+    if (seen.triangles > MOST_TRIANGLES) throw new Error(`${seen.triangles} triangles is over ${MOST_TRIANGLES}`);
+    if (seen.faults.length) throw new Error(seen.faults.join("; "));
+    return { name, path, seen };
+  } catch (error) {
+    throw new Error(`${name}: ${error.stdout || error.message}`);
+  } finally {
+    await run(ba, ["--session", session, "session.shutdown"]).catch((error) => console.warn(`${name}: the Baku session did not close: ${error.message}`));
+  }
+}
+
+try {
+  // Waits for all of them, even if one fails, so that every session is closed.
+  const done = await Promise.allSettled((asked.length ? asked : ASSETS).map(build)), failed = done.filter(({ reason }) => reason);
+  if (failed.length) throw new Error(failed.map(({ reason }) => reason.message).join("\n"));
+  const built = done.map(({ value }) => value);
+  for (const { name, path } of built) renameSync(path, join(web, `${name}.glb`));
+  console.table(Object.fromEntries(built.map(({ name, seen }) => [name, seen.row])));
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}

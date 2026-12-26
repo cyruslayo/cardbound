@@ -2,10 +2,13 @@
 // open Pinhole. Glass, mist and light are laid over that at the end.
 
 import { BEAM, BELOW, FOG, MOTE, NOISE_SIZE, OPENING, SHADOW, SHAFT, SOLID, SPARK, VEIL, WATER, link } from "./gl_shaders.js";
+import { toCorners } from "./gl_gltf.js";
 import { STRIDE, buildParts } from "./gl_meshes.js";
-import { lookAt, multiply, normalize, orthographic } from "./gl_math.js";
+import { lookAt, multiply, normalize, orthographic, translate } from "./gl_math.js";
 import { Scene } from "./gl_scene.js";
 
+/** What to ask a canvas for. The stencil buffer marks the Pinholes that can be seen through. */
+export const CONTEXT = { antialias: true, depth: true, stencil: true, alpha: false };
 const SHADOW_SIZE = 2048;
 /** Towards the lantern: beyond the table's top left corner. */
 const TO_LIGHT = normalize([-0.52, 0.8, -0.36]);
@@ -15,6 +18,31 @@ const SHAFTS = [
   { from: [-8.5, 9.5, -9.5], to: [4.6, 0, -2.0], width: [0.25, 1.2], strength: 0.08 },
 ];
 const MOTES = 36;
+
+/** The miniatures made in Baku, by file (see assets/baku/). */
+export const MODELS = ["cartographer", "skiff", "lantern_prop", "moon_prop"];
+/** How deep the skiff floats. Its model stands on its keel, and everything else measures from the water. */
+const DRAUGHT = 0.045;
+/** Which meshes of which model make each part of the scene. */
+const MODEL_PARTS = {
+  pawn: ["cartographer", ["cartographer"]],
+  skiff: ["skiff", ["skiff"], translate(0, -DRAUGHT, 0)],
+  lantern: ["lantern_prop", ["lantern"]],
+  lanternFlame: ["lantern_prop", ["flame"]],
+  moonDial: ["moon_prop", ["astrolabe"]],
+  moonCrescent: ["moon_prop", ["crescent"]],
+};
+
+/** The models' share of the scene's parts, ready to upload. `models` has each parsed .glb by its name in MODELS. */
+export function readParts(models) {
+  return Object.fromEntries(Object.entries(MODEL_PARTS).map(([part, [file, names, placing]]) => {
+    try {
+      return [part, toCorners(models[file], names, placing)];
+    } catch (error) {
+      throw new Error(`${file}.glb can not be used: ${error.message}`, { cause: error });
+    }
+  }));
+}
 
 export class Renderer {
   #gl;
@@ -27,10 +55,12 @@ export class Renderer {
   #parts;
   scene;
 
-  /** Throws if the browser can not do WebGL2. */
-  constructor(canvas) {
-    // The stencil buffer marks the Pinholes that can be seen through.
-    const gl = canvas.getContext("webgl2", { antialias: true, depth: true, stencil: true, alpha: false });
+  /**
+   * Throws if the browser can not do WebGL2. `corners` is what `readParts` made of the models. They are read before this, as
+   * a lost graphics context is rebuilt at once.
+   */
+  constructor(canvas, corners) {
+    const gl = canvas.getContext("webgl2", CONTEXT);
     if (!gl) throw new Error("WebGL2 is not available");
     this.#gl = gl;
     this.canvas = canvas;
@@ -43,7 +73,7 @@ export class Renderer {
     const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
     this.#noise = this.#makeNoise(random);
     this.#motes = this.#flat(new Float32Array(Array.from({ length: MOTES * 4 }, random)), 4);
-    this.#parts = Object.fromEntries(Object.entries(buildParts()).map(([name, builder]) => [name, this.#upload(builder)]));
+    this.#parts = Object.fromEntries(Object.entries({ ...buildParts(), ...corners }).map(([name, builder]) => [name, this.#upload(builder)]));
     this.scene = new Scene(this.#parts, (builder) => this.#upload(builder), (mesh) => this.#release(mesh));
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);

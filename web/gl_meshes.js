@@ -12,7 +12,7 @@ export const START = 1, EXIT = 2, SPIN_CW = 3, SPIN_CCW = 4, PINHOLE = 5, PLATE 
   MIRROR_SLASH = 10, MIRROR_BACK = 11, WATER = 12, PORTAL_A = 13, PORTAL_B = 14;
 
 // Surfaces, matching gl_shaders.js.
-export const PLAIN = 0, PAPER = 1, SLATE = 2, METAL = 3, WOOD = 4, GLASS = 5, SHAFT = 6, CRYSTAL = 7;
+export const PLAIN = 0, PAPER = 1, SLATE = 2, METAL = 3, WOOD = 4, GLASS = 5, SHAFT = 6, CRYSTAL = 7, MODEL = 8;
 
 export const HALF = 200 / 72, BOARD = 2.5, THICK = 0.1;
 /** Where a creased card folds, from its middle. */
@@ -29,7 +29,8 @@ export const HOLE = 0.36, DEEP = 0.44;
 export const BED = 0.045, WATERLINE = 0.03;
 const KERB = { wide: 0.085, high: 0.034 };
 
-/** Floats for each corner: position, normal, place on the face, colour, surface, glow. */
+/** Floats for each corner: position, normal, place on the face, colour, surface, glow. A MODEL has its roughness and
+ * metalness instead of a place. */
 export const STRIDE = 13;
 
 const colours = new Map();
@@ -696,70 +697,6 @@ const crescent = (size) => [...arcPoints(0, 0, size, Math.PI * 0.32, Math.PI * 1
 const KEY_OUTLINE = [[-0.05, -0.032], [0.28, -0.032], [0.28, 0.032], [0.255, 0.032], [0.255, 0.14], [0.19, 0.14], [0.19, 0.085], [0.15, 0.085],
   [0.15, 0.125], [0.085, 0.125], [0.085, 0.032], [-0.05, 0.032]];
 
-/** The skiff's outline: how wide it is, how high its rail, and how deep its keel, at `t` from stern (-1) to bow (1). */
-const hull = (t) => ({
-  x: t * 0.43, wide: 0.265 * (1 - Math.abs(t) ** 2.6) ** 0.8 + 0.012,
-  rail: 0.135 + 0.15 * Math.abs(t) ** 3 + (t > 0 ? 0.05 * t ** 4 : 0), keel: -0.045 + 0.09 * Math.abs(t) ** 4,
-});
-
-/** A little clinker-built boat of dark oak and brass. Its bow points to the right, and the waterline is at height 0. */
-function skiffHull(b) {
-  const steps = 18, ribs = 8, ts = Array.from({ length: steps + 1 }, (_, i) => (i / steps) * 2 - 1);
-  const shell = (thin) => ts.map((t) => {
-    const { x, wide, rail, keel } = hull(t);
-    return Array.from({ length: ribs + 1 }, (_, j) => {
-      const a = (j / ribs) * Math.PI;
-      return [x * (1 - thin * 0.4), rail - (rail - keel - thin) * Math.sin(a) ** 0.75, -Math.cos(a) * Math.max(wide - thin, 0.002)];
-    });
-  });
-  const normalAt = (grid, i, j, way) => {
-    const a = grid[Math.min(i + 1, steps)][j], c = grid[Math.max(i - 1, 0)][j], d = grid[i][Math.min(j + 1, ribs)], e = grid[i][Math.max(j - 1, 0)];
-    const u = a.map((n, k) => n - c[k]), v = d.map((n, k) => n - e[k]);
-    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], length = Math.hypot(...n) || 1;
-    // Out of the hull is away from its middle line, and down.
-    const [, y, z] = grid[i][j], out = Math.sign(n[2] * z + n[1] * (y - 0.3)) || 1;
-    return n.map((m) => (m * out * way) / length);
-  };
-  const skin = (grid, way, hues) => {
-    for (let i = 0; i < steps; i++) {
-      for (let j = 0; j < ribs; j++) {
-        b.paint(hues[Math.min(j, ribs - 1 - j) % hues.length], PLAIN);
-        b.quad([grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]],
-          [normalAt(grid, i, j, way), normalAt(grid, i + 1, j, way), normalAt(grid, i + 1, j + 1, way), normalAt(grid, i, j + 1, way)]);
-      }
-    }
-  };
-  skin(shell(0), 1, ["#7a4a26", "#54301a", "#6b3f20", "#472814"]);
-  skin(shell(0.03), -1, ["#8a5a32", "#6e4526"]);
-  // Deck boards above the water, a thwart at either end, and a brass rail all the way round.
-  b.paint("#9a6a3c");
-  for (let k = -3; k <= 3; k++) {
-    const z = k * 0.066, reach = 0.35 * (1 - Math.abs(k / 3.9) ** 2.4);
-    b.box(-reach, reach, 0.02, 0.044, z - 0.029, z + 0.029, 0.006);
-  }
-  b.paint("#5e3819");
-  for (const x of [-0.27, 0.27]) b.box(x - 0.035, x + 0.035, 0.1, 0.125, -0.17, 0.17, 0.008);
-  b.paint("#e3ae48", METAL, 0.08);
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < steps; i++) {
-      const [p, q] = [hull(ts[i]), hull(ts[i + 1])], half = 0.02;
-      const at = (s, out, up) => [s.x, s.rail + up, side * Math.max(s.wide + out, 0)];
-      b.quad([at(p, -half, 0.016), at(q, -half, 0.016), at(q, half, 0.016), at(p, half, 0.016)], [[0, 1, 0]]);
-      b.quad([at(p, half, -0.016), at(q, half, -0.016), at(q, half, 0.016), at(p, half, 0.016)], [[0, 0, side]]);
-      b.quad([at(p, -half, -0.016), at(q, -half, -0.016), at(q, -half, 0.016), at(p, -half, 0.016)], [[0, 0, -side]]);
-    }
-  }
-  // Curled stem and stern posts. The bow carries a small silver moon.
-  for (const [t, high] of [[1, 0.13], [-1, 0.06]]) {
-    const { x, rail } = hull(t);
-    b.paint("#e3ae48", METAL, 0.08).at(translate(x, rail - 0.05, 0), () => b.lathe([[0.03, 0], [0.026, high], [0.04, high + 0.02], [0.03, high + 0.05], [0, high + 0.065]], 12));
-  }
-  b.paint("#e8eefc", METAL, 0.5).at(multiply(translate(hull(1).x, hull(1).rail + 0.2, 0), turn(Math.PI / 2), nod(Math.PI / 2)), () => {
-    b.raise(crescent(0.075), -0.014, 0.014, { bevel: 0.005 });
-    b.sheet(crescent(0.075), -0.014, true);
-  });
-}
-
 /** The parts shared by every card. */
 export function buildParts() {
   const white = "#ffffff"; // Tinted when drawn.
@@ -893,38 +830,6 @@ export function buildParts() {
         b.paint(hex, PLAIN, 0.1).at(multiply(translate(x, 0, z), scale(1, 0.6, 1)), () => b.lathe(Array.from({ length: 6 }, (_, i) => [r * Math.cos((i * Math.PI) / 10), r * Math.sin((i * Math.PI) / 10)]), 16));
       }
     }),
-    // The lantern on the table, and its light.
-    lantern: part((b) => {
-      b.paint("#8a5f1c", METAL).lathe([[0.32, 0], [0.33, 0.035], [0.31, 0.07], [0.235, 0.1], [0.225, 0.15], [0.25, 0.17], [0.25, 0.2], [0.18, 0.215]], 32);
-      b.paint("#d9a441", METAL);
-      for (let i = 0; i < 6; i++) b.at(multiply(turn(((i + 0.5) * Math.PI) / 3), translate(0.212, 0, 0)), () => b.lathe([[0.024, 0.19], [0.018, 0.24], [0.018, 0.64], [0.026, 0.68]], 8));
-      for (const y of [0.3, 0.55]) b.ring(0.205, 0.226, y, y + 0.02, 24);
-      b.paint("#a87626", METAL).lathe([[0.2, 0.665], [0.27, 0.67], [0.275, 0.7], [0.2, 0.76], [0.105, 0.86], [0.1, 0.9], [0.125, 0.915], [0.12, 0.94], [0.05, 0.975], [0, 0.985]], 32);
-      b.paint("#e8b545", METAL).at(multiply(translate(0, 1.04, 0), nod(Math.PI / 2)), () => b.ring(0.07, 0.092, -0.012, 0.012, 24));
-      // A hood on the far side, so that it plainly points at the card.
-      b.at(translate(0.235, 0, 0), () => b.at(multiply(translate(0, 0.44, 0), roll(-Math.PI / 2)), () => b.ring(0.125, 0.165, -0.02, 0.075, 24)));
-    }),
-    lanternFlame: part((b) => {
-      b.paint("#ffb648", PLAIN, 1.5).lathe([[0.17, 0.2], [0.185, 0.3], [0.185, 0.56], [0.17, 0.665]], 24);
-      b.paint("#fff0c0", PLAIN, 2.4).at(translate(0.31, 0.44, 0), () => b.at(roll(-Math.PI / 2), () => b.disc(0.12, 0, 24)));
-    }),
-    skiff: part(skiffHull),
-    // The tide's compass on the table: a silver dish with a crescent moon, engraved waves, and a needle to the right.
-    moonDial: part((b) => {
-      b.paint("#5f6a80", METAL).lathe([[0.47, 0], [0.48, 0.03], [0.46, 0.075], [0.42, 0.09], [0.405, 0.06], [0.39, 0.05]], 48);
-      b.paint("#131b3a").disc(0.395, 0.05, 48);
-      b.paint("#aab6d0", METAL, 0.1).ring(0.335, 0.35, 0.05, 0.062, 48);
-      for (let i = 0; i < 24; i++) b.at(multiply(turn((i * Math.PI) / 12), translate(0, 0, -0.372)), () => b.box(-0.006, 0.006, 0.05, 0.062, i % 6 ? -0.012 : -0.022, 0.014));
-      for (const z of [0.13, 0.19]) {
-        const wave = (y) => Array.from({ length: 17 }, (_, i) => [-0.16 + i * 0.03, z + y + 0.018 * Math.sin(i * 1.18)]);
-        b.paint("#6fa6d8", METAL, 0.3).raise([...wave(-0.008), ...wave(0.008).reverse()], 0.05, 0.064);
-      }
-      b.paint("#dfe7f7", METAL, 0.2).raise([[0.3, -0.055], [0.62, 0], [0.3, 0.055], [0.345, 0]], 0.085, 0.115, { bevel: 0.012 });
-    }),
-    moonCrescent: part((b) => {
-      b.paint("#dbe6ff", METAL, 0.62).at(translate(-0.02, 0, -0.05), () => b.raise(crescent(0.235), 0.05, 0.16, { bevel: 0.04 }));
-      b.paint("#f4f8ff", PLAIN, 0.9).at(translate(0.1, 0, -0.05), () => b.raise(diamond(0.045), 0.05, 0.1, { bevel: 0.014 }));
-    }),
     // Runs out over the card's margin to the middle of the gap between two cards.
     bridge: part((b) => {
       b.paint(white, METAL);
@@ -984,23 +889,7 @@ export function buildParts() {
     lidRim: part((b) => b.paint("#9a4a20", METAL).ring(0.395, 0.44, 0, 0.05, 40)),
     rivet: part((b) => b.paint(white, METAL).lathe([[0.085, 0], [0.085, 0.02], [0.06, 0.05], [0, 0.062]], 14)),
 
-    // The traveller, facing -z, and what it finds.
-    pawn: part((b) => {
-      b.paint("#6e4715", METAL).lathe([[0.245, 0], [0.255, 0.02], [0.255, 0.045], [0.235, 0.06]], 32);
-      b.paint("#fff6e2").lathe([[0.237, 0.06], [0.222, 0.078], [0.172, 0.085]], 32, true);
-      b.paint("#c4201a", PLAIN, 0.06).lathe([[0.185, 0.08], [0.178, 0.13], [0.15, 0.24], [0.118, 0.35], [0.1, 0.42]], 28);
-      b.paint("#fff6e2");
-      // The open front of the cloak, and its hem.
-      b.raise([[-0.055, -0.165], [0.055, -0.165], [0.05, -0.09], [-0.05, -0.09]], 0.09, 0.3, { bevel: 0.01 });
-      b.lathe([[0.19, 0.082], [0.194, 0.1], [0.181, 0.12]], 28);
-      b.paint("#e0ab42", METAL).lathe([[0.1, 0.405], [0.128, 0.42], [0.128, 0.44], [0.085, 0.462]], 24);
-      b.paint("#fff6e2").lathe([[0.08, 0.455], [0.112, 0.5], [0.116, 0.54], [0.09, 0.59], [0.045, 0.615], [0, 0.622]], 24);
-      b.paint("#c4201a").at(translate(0, 0.615, 0), () => b.lathe([[0.04, 0], [0.034, 0.022], [0, 0.045]], 12));
-      // A lantern, held out in front.
-      b.paint("#6e4715", METAL).box(-0.062, 0.062, 0.225, 0.245, -0.292, -0.168).box(-0.062, 0.062, 0.375, 0.4, -0.292, -0.168, 0.008);
-      b.paint("#ffc65a", PLAIN, 2.2).box(-0.05, 0.05, 0.245, 0.375, -0.28, -0.18);
-    }),
-    // The Glass Wraith, also facing -z. It hangs above the floor: a cut-crystal cloak that ends in shards, with a tall crest.
+    // The Glass Wraith, facing -z as the Cartographer does. It hangs above the floor: a cut-crystal cloak that ends in shards, with a tall crest.
     wraith: part((b) => {
       const shard = (x, z, low, high, wide, lean = 0, out = 0) => b.at(multiply(translate(x, low, z), turn(out), nod(lean)), () => {
         b.lathe([[0, 0], [wide, (high - low) * 0.35], [0, high - low]], 4, true);

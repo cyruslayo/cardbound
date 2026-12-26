@@ -288,14 +288,14 @@ export class Scene {
     return Math.max(edge(way > 0 ? (this.puzzle.spread?.cols ?? 1) - 1 : 0, 0), ...poses.map(({ card }) => edge(card.x, card.angle)));
   }
 
-  /** The silver moon on the table, to the right: it pulls the skiff its way. */
+  /** The silver astrolabe on the table, to the right: its moon pulls the skiff the way that its hand points. */
   #poseMoon(poses, time) {
     const x = this.#reach(poses, 1) + MOON_GAP;
-    const pulse = 1 + 0.06 * Math.sin(time * 1.1), stand = multiply(translate(x, 0.05, 0), nod(0.13));
+    const pulse = 1 + 0.06 * Math.sin(time * 1.1), stand = translate(x, 0, 0);
     this.#add(this.#parts.moonDial, stand);
     this.#add(this.#parts.moonCrescent, stand, { glow: 0.1 * Math.sin(time * 1.1) });
-    this.moon = [x - 0.25, 0.55, 0, 0.62 * pulse];
-    this.sparks.push({ at: [x - 0.04, 0.2, -0.04], size: 0.78, bright: 0.42 * pulse, tone: SILVER });
+    this.moon = [x - 0.25, 0.62, 0.05, 0.62 * pulse];
+    this.sparks.push({ at: [x - 0.13, 0.46, 0.06], size: 0.78, bright: 0.42 * pulse, tone: SILVER });
   }
 
   /** Whether the room at a place on one side is a canal, by the paper that shows there. */
