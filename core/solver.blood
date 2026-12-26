@@ -308,7 +308,11 @@ pub fn Level.try_move(level: Level, at: Place, choice: i32) -> Option<Place> {
     .Some(done.place)
 }
 
-pub fn Level.explore(level: Level, allowed: Allowed) -> Report {
+pub fn Level.explore(level: Level, allowed: Allowed) -> Report { level.explore_for(allowed, NO_WIN) }
+
+/// The same, for one way of winning: `BEACON_WIN` or `SECRET_WIN_KIND`. With `NO_WIN` any will do. A card won the other way
+/// is over, so it is neither a solution nor a dead end.
+pub fn Level.explore_for(level: Level, allowed: Allowed, goal: u32) -> Report {
     let start = level.start()
     // A state's number is its position in `queue`, `distance` and `ways`.
     let known = Map.new<u64, u64>()
@@ -321,6 +325,10 @@ pub fn Level.explore(level: Level, allowed: Allowed) -> Report {
     let here: u64 = 0
     while here < queue.len() {
         let at = queue[here]
+        if at.won && !level.is_goal(at, goal) {
+            here += 1
+            continue
+        }
         if at.won {
             // States come out nearest first, so the first exit found sets the par.
             if !report.solvable {
@@ -351,7 +359,7 @@ pub fn Level.explore(level: Level, allowed: Allowed) -> Report {
     }
     // Spread hope backwards from the exit. Whatever it never reaches is a dead end.
     let hopeful: Vec<bool> = []
-    for p in queue { hopeful.push(p.won) }
+    for p in queue { hopeful.push(level.is_goal(p, goal)) }
     let changed = true
     while changed {
         changed = false
@@ -366,6 +374,10 @@ pub fn Level.explore(level: Level, allowed: Allowed) -> Report {
         }
     }
     report.reachable_states = queue.len()
-    for hope in hopeful { if !hope { report.dead_end_states += 1 } }
+    for i in 0..queue.len() { if !hopeful[i] && !queue[i].won { report.dead_end_states += 1 } }
     report
+}
+
+priv fn Level.is_goal(level: Level, at: Place, goal: u32) -> bool {
+    at.won && (goal == NO_WIN || level.win_kind(at) == goal)
 }

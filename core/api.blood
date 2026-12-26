@@ -18,6 +18,8 @@ pub const SOVEREIGNS: u32 = 6
 /// Suit IX.
 pub struct Session {
     id: u32 = 0
+    /// Whether `id` is a shrine of the Atlas and not a card of the Archive.
+    in_atlas: bool = false
     /// Kept on its last single card while a spread is in play, and the other way round.
     game: Game
     table: SpreadGame
@@ -46,12 +48,25 @@ pub fn init(handle: u64) -> u64 {
         return std.hot.box_new<Session>(Session { game: Game.new(0), table: SpreadGame.new(0) })
     }
     defer { std.hot.box_put<Session>(handle, move session) }
-    session.deal(session.id)
+    if session.in_atlas { session.enter(session.id) } else { session.deal(session.id) }
     handle
+}
+
+/// Which spread is in play, if it is one.
+priv fn Session.spread(session: Session) -> Option<u64> {
+    if session.in_atlas { .None } else { spread_of(session.id) }
+}
+
+/// Deal a shrine of the Atlas.
+priv fn Session.enter(mut session: Session, atlas_id: u32) {
+    session.id = atlas_id
+    session.in_atlas = true
+    session.game = Game.on(ATLAS[atlas_id.to_u64()].card.level)
 }
 
 priv fn Session.deal(mut session: Session, card_id: u32) {
     session.id = card_id
+    session.in_atlas = false
     if spread_of(card_id) is .Some(spread) { session.table = SpreadGame.new(spread) }
     if single_of(card_id) is .Some(card) { session.game = Game.new(card) }
 }
@@ -124,17 +139,60 @@ pub fn load_card(handle: u64, card_id: u32) -> u32 {
     1
 }
 
+/// The shrines of the Sunken Atlas. Their ids are their own, from 0, and have nothing to do with card ids.
+@export("atlas_count")
+pub fn atlas_count() -> u32 { ATLAS.len().to_u32() }
+
+/// Deal a shrine, fresh, as `load_card` deals a card. All that reads or plays a single card then reads or plays the shrine,
+/// until `load_card`. Returns 1, or 0 for an invalid handle or id, which changes nothing.
+@export("load_atlas_shrine")
+pub fn load_atlas_shrine(handle: u64, atlas_id: u32) -> u32 {
+    if atlas_id.to_u64() >= ATLAS.len() { return 0 }
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    session.enter(atlas_id)
+    1
+}
+
+/// The fewest moves that light a shrine's Beacon, or 0 for an invalid id.
+@export("atlas_shrine_par")
+pub fn atlas_shrine_par(atlas_id: u32) -> u32 {
+    if atlas_id.to_u64() >= ATLAS.len() { 0 } else { ATLAS[atlas_id.to_u64()].card.par }
+}
+
+/// The fewest moves that claim a shrine's Ancient Obelisk, or 0 if it has none or the id is invalid.
+@export("atlas_secret_par")
+pub fn atlas_secret_par(atlas_id: u32) -> u32 {
+    if atlas_id.to_u64() >= ATLAS.len() { 0 } else { ATLAS[atlas_id.to_u64()].secret_par }
+}
+
+/// How the single card or shrine in play was won: 1 its Beacon is lit, 2 its Ancient Obelisk is claimed, or 0 while it is
+/// not won, on a spread and for an invalid handle.
+@export("atlas_win_kind")
+pub fn atlas_win_kind(handle: u64) -> u32 {
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    if session.spread() is .Some(_) { 0 } else { session.game.level.win_kind(session.game.place) }
+}
+
+/// Writes a shrine's title as UTF-8. Returns its length in bytes, or 0 for an invalid id or a short buffer.
+@export("read_atlas_title")
+pub fn read_atlas_title(atlas_id: u32, mut out: [u8]) -> u32 {
+    if atlas_id.to_u64() >= ATLAS.len() { return 0 }
+    write_text(ATLAS[atlas_id.to_u64()].card.title, mut out)
+}
+
 /// Returns and clears the events since the last call. Bits: 1 step, 2 bump, 4 spin, 8 flip,
 /// 16 gate unlocked, 32 undo, 64 win, 128 bead rolled, 256 Gilded Doors latched or unlatched,
 /// 512 folded or unfolded, 1024 glass laid or lifted, 2048 key picked up, 4096 card slid or swapped,
 /// 8192 light reached Dense Mist, 16384 Umbral Doors latched or unlatched,
 /// 32768 a bead or the pawn splashed into water, 65536 the skiff drifted, 131072 a traveller or a bead went through a
-/// Looking-Glass Portal, 262144 the other traveller has the next move.
+/// Looking-Glass Portal, 262144 the other traveller has the next move, 524288 an Ancient Obelisk claimed (along with 64).
 @export("take_events")
 pub fn take_events(handle: u64) -> u32 {
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
     defer { std.hot.box_put<Session>(handle, move session) }
-    if spread_of(session.id) is .Some(_) { session.table.take_events() } else { session.game.take_events() }
+    if session.spread() is .Some(_) { session.table.take_events() } else { session.game.take_events() }
 }
 
 /// 1 up, 2 right, 3 down, 4 left (on screen), 5 undo, 6 reset, 7 fold or unfold, 8 lay or lift the glass,
@@ -145,7 +203,7 @@ pub fn take_events(handle: u64) -> u32 {
 pub fn input(handle: u64, action: i32) -> bool {
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return false }
     defer { std.hot.box_put<Session>(handle, move session) }
-    if spread_of(session.id) is .Some(_) {
+    if session.spread() is .Some(_) {
         match action {
             1 | 2 | 3 | 4 => session.table.walk(action - 1)
             5 => session.table.undo()
@@ -182,10 +240,11 @@ pub fn find_walk_path(handle: u64, target_card: u32, target_col: u32, target_row
     let col = target_col.to_i32()
     let row = target_row.to_i32()
     let route = Route {}
-    if spread_of(session.id) is .Some(spread) {
+    if session.spread() is .Some(spread) {
         route = SPREADS[spread].find_route(session.table.table, Spot { card: target_card.to_u64(), col, row })
     } else if target_card == 0 {
-        route = CARDS[session.game.card].level.find_route(session.game.place, col, row)
+        route = if session.in_atlas { session.game.level.find_plain_route(session.game.place, col, row) }
+            else { session.game.level.find_route(session.game.place, col, row) }
     }
     if route.length > steps_out.len() { return 0 }
     for i in 0..route.length { steps_out[i] = route.steps[i] }
@@ -197,7 +256,7 @@ pub fn find_walk_path(handle: u64, target_card: u32, target_col: u32, target_row
 pub fn tick(handle: u64, dt_ms: f32) -> bool {
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return false }
     defer { std.hot.box_put<Session>(handle, move session) }
-    if spread_of(session.id) is .Some(_) { session.table.tick(dt_ms) } else { session.game.tick(dt_ms) }
+    if session.spread() is .Some(_) { session.table.tick(dt_ms) } else { session.game.tick(dt_ms) }
     true
 }
 
@@ -207,7 +266,7 @@ pub fn tick(handle: u64, dt_ms: f32) -> bool {
 pub fn flip_progress(handle: u64) -> f32 {
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0.0 }
     defer { std.hot.box_put<Session>(handle, move session) }
-    if spread_of(session.id) is .Some(_) { session.table.motion.flip_progress() } else { session.game.motion.flip_progress() }
+    if session.spread() is .Some(_) { session.table.motion.flip_progress() } else { session.game.motion.flip_progress() }
 }
 
 /// The current card's fixed artwork: 200 edges, then 50 tiles. Returns the number of bytes written: 250, or
@@ -217,8 +276,8 @@ pub fn read_card_layout(handle: u64, mut out: [u8]) -> u32 {
     if out.len() < LAYOUT_LEN { return 0 }
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
     defer { std.hot.box_put<Session>(handle, move session) }
-    if spread_of(session.id) is .Some(_) { return 0 }
-    write_layout(CARDS[session.game.card].level, mut out)
+    if session.spread() is .Some(_) { return 0 }
+    write_layout(session.game.level, mut out)
 }
 
 priv fn write_layout(level: Level, mut out: [u8]) -> u32 {
@@ -239,7 +298,7 @@ pub fn read_render_state(handle: u64, mut out: [f32]) -> u32 {
     if out.len() < SNAPSHOT_LEN { return 0 }
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
     defer { std.hot.box_put<Session>(handle, move session) }
-    if spread_of(session.id) is .Some(_) { return 0 }
+    if session.spread() is .Some(_) { return 0 }
     let shown = session.game.motion.shown()
     out[0] = shown.face.to_f32()
     out[1] = shown.angle
@@ -255,20 +314,20 @@ pub fn read_render_state(handle: u64, mut out: [f32]) -> u32 {
     out[11] = if session.game.count > 0 { 1.0f32 } else { 0.0f32 }
     out[12] = if session.game.place.won { 1.0f32 } else { 0.0f32 }
     out[13] = shown.gate_rot.to_f32()
-    out[14] = CARDS[session.game.card].level.bead_count.to_f32()
+    out[14] = session.game.level.bead_count.to_f32()
     for i in 0..2u64 {
-        let bead = if i < CARDS[session.game.card].level.bead_count.to_u64() { shown.beads[i] } else { ShownBead {} }
+        let bead = if i < session.game.level.bead_count.to_u64() { shown.beads[i] } else { ShownBead {} }
         out[15 + i * 3] = bead.face.to_f32()
         out[16 + i * 3] = bead.col
         out[17 + i * 3] = bead.row
     }
-    out[21] = CARDS[session.game.card].level.plate_count().to_f32()
-    out[22] = CARDS[session.game.card].level.plates_weighted(shown.resting, shown.folded).to_f32()
-    out[23] = if CARDS[session.game.card].level.doors_open(shown.resting, shown.folded) { 1.0f32 } else { 0.0f32 }
+    out[21] = session.game.level.plate_count().to_f32()
+    out[22] = session.game.level.plates_weighted(shown.resting, shown.folded).to_f32()
+    out[23] = if session.game.level.doors_open(shown.resting, shown.folded) { 1.0f32 } else { 0.0f32 }
     out[24] = shown.fold
     out[25] = if session.game.place.folded { 1.0f32 } else { 0.0f32 }
     for i in 0..2u64 {
-        out[26 + i] = match CARDS[session.game.card].level.pressed_plate(shown.resting[i], shown.folded) {
+        out[26 + i] = match session.game.level.pressed_plate(shown.resting[i], shown.folded) {
             .Some(room) => room.to_f32()
             .None => -1.0f32
         }
@@ -293,16 +352,15 @@ pub fn read_lantern_state(handle: u64, mut out: [f32]) -> u32 {
     if out.len() < LANTERN_SNAPSHOT_LEN { return 0 }
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
     defer { std.hot.box_put<Session>(handle, move session) }
-    if spread_of(session.id) is .Some(_) { return 0 }
+    if session.spread() is .Some(_) { return 0 }
     for i in 0..LANTERN_SNAPSHOT_LEN { out[i] = 0.0 }
-    let card = session.game.card
-    if !CARDS[card].level.lantern { return LANTERN_SNAPSHOT_LEN.to_u32() }
+    if !session.game.level.lantern { return LANTERN_SNAPSHOT_LEN.to_u32() }
     let at = session.game.motion.apparent()
-    let light = CARDS[card].level.trace_lantern(at)
-    let seals = CARDS[card].level.seal_count()
+    let light = session.game.level.trace_lantern(at)
+    let seals = session.game.level.seal_count()
     out[0] = 1.0
-    out[1] = flag(CARDS[card].level.umbra_open(at))
-    out[2] = (seals - CARDS[card].level.seals_lit(light)).to_f32()
+    out[1] = flag(session.game.level.umbra_open(at))
+    out[2] = (seals - session.game.level.seals_lit(light)).to_f32()
     out[3] = seals.to_f32()
     out[4] = session.game.beam
     out[5] = light.count.to_f32()
@@ -331,19 +389,18 @@ pub fn read_tidal_state(handle: u64, mut out: [f32]) -> u32 {
     if out.len() < TIDAL_SNAPSHOT_LEN { return 0 }
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
     defer { std.hot.box_put<Session>(handle, move session) }
-    if spread_of(session.id) is .Some(_) { return 0 }
+    if session.spread() is .Some(_) { return 0 }
     for i in 0..TIDAL_SNAPSHOT_LEN { out[i] = 0.0 }
-    let card = session.game.card
-    if !CARDS[card].level.has_tide { return TIDAL_SNAPSHOT_LEN.to_u32() }
+    if !session.game.level.has_tide { return TIDAL_SNAPSHOT_LEN.to_u32() }
     let shown = session.game.motion.shown()
     let at = session.game.motion.apparent()
     out[0] = 1.0
-    out[1] = flag(CARDS[card].level.has_skiff)
+    out[1] = flag(session.game.level.has_skiff)
     out[2] = shown.skiff.face.to_f32()
     out[3] = shown.skiff.col
     out[4] = shown.skiff.row
     out[5] = flag(at.is_aboard())
-    out[6] = flag(at.has_bead(room_face(at.pawn_room()), at.col, at.row) && CARDS[card].level.is_water(at.pawn_room(), at.folded))
+    out[6] = flag(at.has_bead(room_face(at.pawn_room()), at.col, at.row) && session.game.level.is_water(at.pawn_room(), at.folded))
     TIDAL_SNAPSHOT_LEN.to_u32()
 }
 
@@ -362,12 +419,11 @@ pub fn read_looking_glass_state(handle: u64, mut out: [f32]) -> u32 {
     if out.len() < LOOKING_GLASS_SNAPSHOT_LEN { return 0 }
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
     defer { std.hot.box_put<Session>(handle, move session) }
-    if spread_of(session.id) is .Some(_) { return 0 }
+    if session.spread() is .Some(_) { return 0 }
     for i in 0..LOOKING_GLASS_SNAPSHOT_LEN { out[i] = 0.0 }
-    let card = session.game.card
     let shown = session.game.motion.shown()
     let at = session.game.motion.apparent()
-    if CARDS[card].level.has_wraith {
+    if session.game.level.has_wraith {
         out[0] = 1.0
         out[1] = session.game.place.active.to_f32()
         out[2] = shown.wraith.face.to_f32()
@@ -376,19 +432,19 @@ pub fn read_looking_glass_state(handle: u64, mut out: [f32]) -> u32 {
         out[5] = shown.wraith_bump_x
         out[6] = shown.wraith_bump_y
     }
-    if CARDS[card].level.find_on_view(PORTAL_A, false) is .Some(_) {
+    if session.game.level.find_on_view(PORTAL_A, false) is .Some(_) {
         out[7] = 1.0
         let begin: u64 = 8
         for tile in [PORTAL_A, PORTAL_B] {
-            let place: [f32; 3] = match CARDS[card].level.find_on_view(tile, at.folded) {
+            let place: [f32; 3] = match session.game.level.find_on_view(tile, at.folded) {
                 .Some(room) => [room_face(room).to_f32(), room_col(room).to_f32(), room_row(room).to_f32()]
                 .None => [-1.0; 3]
             }
             for i in 0..3u64 { out[begin + i] = place[i] }
             begin += 3
         }
-        out[14] = flag(CARDS[card].level.is_plugged(at, PORTAL_A))
-        out[15] = flag(CARDS[card].level.is_plugged(at, PORTAL_B))
+        out[14] = flag(session.game.level.is_plugged(at, PORTAL_A))
+        out[15] = flag(session.game.level.is_plugged(at, PORTAL_B))
         out[16] = session.game.motion.ripple
     }
     out[17] = room_face(at.pawn_room()).to_f32()
@@ -434,7 +490,7 @@ pub fn read_spread_state(handle: u64, mut out: [f32]) -> u32 {
     if out.len() < SPREAD_SNAPSHOT_LEN { return 0 }
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
     defer { std.hot.box_put<Session>(handle, move session) }
-    let .Some(spread) = spread_of(session.id) else { return 0 }
+    let .Some(spread) = session.spread() else { return 0 }
     let shown = session.table.motion.shown()
     let table = session.table.table
     let pressed = shown.bead_rests && SPREADS[spread].on_plate(shown.table.bead_card, shown.table.bead)
@@ -505,7 +561,7 @@ pub fn read_spread_elements(handle: u64, mut out: [f32]) -> u32 {
     if out.len() < ELEMENTS_LEN { return 0 }
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
     defer { std.hot.box_put<Session>(handle, move session) }
-    let .Some(spread) = spread_of(session.id) else { return 0 }
+    let .Some(spread) = session.spread() else { return 0 }
     for i in 0..ELEMENTS_LEN { out[i] = 0.0 }
     let shown = session.table.motion.shown()
     let at = session.table.motion.apparent(shown)

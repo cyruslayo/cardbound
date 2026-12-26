@@ -136,7 +136,7 @@ pub fn Level.stride(level: Level, from: Place, who: u8, dir: i32) -> Option<Stri
             room = room_index(1 - from.face, SIZE - 1 - col, row).to_u8()
             if from.is_taken(room, who) { return .None }
         }
-        EXIT => { to.won = who == WALKER }
+        EXIT | SECRET_EXIT => { to.won = who == WALKER }
         PORTAL_A | PORTAL_B => {
             let warps = if who == WALKER { level.glasswork.walker_warps } else { level.glasswork.wraith_warps }
             if level.partner(room, from.folded) is .Some(exit) && !from.is_taken(exit, who) {

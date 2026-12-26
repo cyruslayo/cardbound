@@ -42,7 +42,7 @@ priv fn Trail.route(trail: Trail, begin: u64, last: u64, move_in: u8) -> Route {
 /// Whether entering a room does more than stand in it, so that a way may end here but never lead through.
 priv fn acts_when_entered(tile: u8) -> bool {
     match tile {
-        SPIN_CW | SPIN_CCW | PINHOLE | PORTAL_A | PORTAL_B | KEY | EXIT => true
+        SPIN_CW | SPIN_CCW | PINHOLE | PORTAL_A | PORTAL_B | KEY | EXIT | SECRET_EXIT => true
         _ => false
     }
 }
@@ -79,6 +79,16 @@ priv fn Table.only_moved(from: Table, to: Table, who: u8) -> bool {
 
 /// The shortest way to the room at a column and row of the side facing up.
 pub fn Level.find_route(level: Level, start: Place, col: i32, row: i32) -> Route {
+    level.plan_route(start, col, row, false)
+}
+
+/// The same for a shrine of the Atlas, but never through an Umbral Door that is shut as the walk begins. Else one tap on what
+/// lies behind it would walk through the light and so give the answer away.
+pub fn Level.find_plain_route(level: Level, start: Place, col: i32, row: i32) -> Route {
+    level.plan_route(start, col, row, !level.umbra_open(start))
+}
+
+priv fn Level.plan_route(level: Level, start: Place, col: i32, row: i32, shun_umbra: bool) -> Route {
     let who = start.active
     if start.won || !on_card(col, row) || !start.on_top(who) { return Route {} }
     let goal = room_index(0, col, row)
@@ -93,6 +103,7 @@ pub fn Level.find_route(level: Level, start: Place, col: i32, row: i32) -> Route
         let here = at.room_of(who)
         for screen_dir in 0..4i32 {
             let dir = local_dir(screen_dir, at.rot)
+            if shun_umbra && level.edge(at.face, room_col(here), room_row(here), dir) == UMBRA_DOOR { continue }
             let .Some(done) = level.stride(at, who, dir) else { continue }
             // The room walked into, and not where a Pinhole or a portal then leads.
             let to_col = room_col(here) + step_col(dir)

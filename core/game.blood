@@ -31,6 +31,8 @@ pub const SKIFF_DRIFT: u32 = 65536
 pub const PORTAL_WARP: u32 = 131072
 /// The other traveller has the next move.
 pub const CHAR_SWAP: u32 = 262144
+/// The walker claimed an Ancient Obelisk. It comes along with `WIN`.
+pub const SECRET_WIN: u32 = 524288
 /// How long a room takes to go from dark to lit on screen, and a beam to fade in or out.
 pub const LIGHT_MS: f32 = 170.0
 pub const BEAM_MS: f32 = 90.0
@@ -43,8 +45,8 @@ pub struct Leap {
 }
 
 pub struct Game {
-    /// Index into `CARDS`.
-    card: u64
+    /// The card in play: one of `CARDS`, or a shrine of the Atlas.
+    level: Level
     /// Events since the host last took them.
     events: u32 = 0
     place: Place
@@ -62,10 +64,13 @@ pub struct Game {
     glow_face: i32 = 0
 }
 
-pub fn Game.new(card: u64) -> Game {
-    let start = CARDS[card].level.start()
-    let game = Game { card, place: start, history: [Place {}; 256], motion: Motion.at(start.pose()) }
-    if CARDS[card].level.lantern { game.glow = CARDS[card].level.glow_of(start) }
+/// Play one of `CARDS`.
+pub fn Game.new(card: u64) -> Game { Game.on(CARDS[card].level) }
+
+pub fn Game.on(level: Level) -> Game {
+    let start = level.start()
+    let game = Game { level: level.clone(), place: start, history: [Place {}; 256], motion: Motion.at(start.pose()) }
+    if level.lantern { game.glow = level.glow_of(start) }
     game
 }
 
@@ -74,9 +79,9 @@ pub fn Game.walk(mut g: Game, screen_dir: i32) {
     if g.place.won { return }
     let dir = local_dir(screen_dir, g.place.rot)
     let who = g.place.active
-    let .Some(done) = CARDS[g.card].level.stride(g.place, who, dir) else {
+    let .Some(done) = g.level.stride(g.place, who, dir) else {
         g.events |= BUMP
-        if who == WALKER && CARDS[g.card].level.falls_in(g.place, dir) { g.events |= SPLASH }
+        if who == WALKER && g.level.falls_in(g.place, dir) { g.events |= SPLASH }
         g.motion.bump_as(who, dir)
         return
     }
@@ -86,8 +91,9 @@ pub fn Game.walk(mut g: Game, screen_dir: i32) {
     let spun = !flipped && next.rot != g.place.rot
     if flipped { g.events |= FLIP }
     if spun { g.events |= SPIN }
-    if (flipped || spun) && CARDS[g.card].level.has_open_gate(next) { g.events |= GATE_UNLOCK }
+    if (flipped || spun) && g.level.has_open_gate(next) { g.events |= GATE_UNLOCK }
     if next.won { g.events |= WIN }
+    if g.level.win_kind(next) == SECRET_WIN_KIND { g.events |= SECRET_WIN }
     g.accept(done)
     g.motion.stride(done)
 }
@@ -95,8 +101,8 @@ pub fn Game.walk(mut g: Game, screen_dir: i32) {
 /// Hand the next move to the other traveller. It is no move itself, so undo knows nothing of it. If only one is on the
 /// side facing up, that one keeps it. Does nothing on a card without the wraith.
 pub fn Game.swap_active(mut g: Game) {
-    if !CARDS[g.card].level.has_wraith || g.place.won { return }
-    let .Some(next) = CARDS[g.card].level.swap_active(g.place) else {
+    if !g.level.has_wraith || g.place.won { return }
+    let .Some(next) = g.level.swap_active(g.place) else {
         g.events |= BUMP
         return
     }
@@ -106,8 +112,8 @@ pub fn Game.swap_active(mut g: Game) {
 
 /// Fold the flap over, or open it out. Does nothing on a card without a crease.
 pub fn Game.toggle_fold(mut g: Game) {
-    if g.place.won || CARDS[g.card].level.crease == NO_CREASE { return }
-    let .Some(done) = CARDS[g.card].level.turn_flap(g.place) else {
+    if g.place.won || g.level.crease == NO_CREASE { return }
+    let .Some(done) = g.level.turn_flap(g.place) else {
         g.events |= BUMP
         g.motion.strain()
         return
@@ -119,7 +125,7 @@ pub fn Game.toggle_fold(mut g: Game) {
 
 /// Lay the glass down, or lift it off. Does nothing on a card without glass.
 pub fn Game.toggle_glass(mut g: Game) {
-    let .Some(done) = CARDS[g.card].level.shift_glass(g.place) else { return }
+    let .Some(done) = g.level.shift_glass(g.place) else { return }
     g.events |= GLASS
     g.accept(done)
     g.motion.glaze_as(done)
@@ -129,15 +135,15 @@ priv fn Game.accept(mut g: Game, done: Stride) {
     let next = done.place
     if done.through != NO_PORTAL || done.warps_bead() { g.events |= PORTAL_WARP }
     if next.beads != g.place.beads || done.warps_bead() { g.events |= BEAD_ROLL }
-    if CARDS[g.card].level.splashes_in(g.place, done) { g.events |= SPLASH }
+    if g.level.splashes_in(g.place, done) { g.events |= SPLASH }
     if next.skiff != g.place.skiff { g.events |= SKIFF_DRIFT }
-    let before = CARDS[g.card].level.doors_open(g.place.beads, g.place.folded)
-    if CARDS[g.card].level.doors_open(next.beads, next.folded) != before { g.events |= GILDED_LATCH }
-    if CARDS[g.card].level.lantern {
-        let dark = CARDS[g.card].level.trace_lantern(g.place)
-        let light = CARDS[g.card].level.trace_lantern(next)
-        if CARDS[g.card].level.mist_parts(dark, light) { g.events |= MIST_PART }
-        if CARDS[g.card].level.umbra_open(g.place) != CARDS[g.card].level.umbra_open(next) { g.events |= UMBRA_LATCH }
+    let before = g.level.doors_open(g.place.beads, g.place.folded)
+    if g.level.doors_open(next.beads, next.folded) != before { g.events |= GILDED_LATCH }
+    if g.level.lantern {
+        let dark = g.level.trace_lantern(g.place)
+        let light = g.level.trace_lantern(next)
+        if g.level.mist_parts(dark, light) { g.events |= MIST_PART }
+        if g.level.umbra_open(g.place) != g.level.umbra_open(next) { g.events |= UMBRA_LATCH }
     }
     g.remember(Leap { traveller: done.through != NO_PORTAL, bead: done.warps_bead() })
     g.place = next
@@ -155,7 +161,7 @@ pub fn Game.undo(mut g: Game) {
 pub fn Game.reset(mut g: Game) {
     g.count = 0
     g.first = 0
-    g.place = CARDS[g.card].level.start()
+    g.place = g.level.start()
     g.motion.reset(g.place)
 }
 
@@ -196,10 +202,10 @@ pub fn Level.glow_of(level: Level, at: Place) -> [f32; 25] {
 /// Move the picture on, and let the light follow it.
 pub fn Game.tick(mut g: Game, dt_ms: f32) {
     g.motion.tick(dt_ms)
-    if !CARDS[g.card].level.lantern { return }
+    if !g.level.lantern { return }
     let dt = if std.f32.is_finite(dt_ms) { std.f32.clamp(dt_ms, 0.0, MAX_TICK_MS) } else { 0.0f32 }
     let at = g.motion.apparent()
-    let goal = CARDS[g.card].level.glow_of(at)
+    let goal = g.level.glow_of(at)
     // Turned over, it is another set of rooms. The change comes edge-on, so nobody sees it.
     if at.face != g.glow_face { g.glow = goal }
     g.glow_face = at.face

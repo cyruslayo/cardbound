@@ -1,0 +1,118 @@
+/// The Sunken Atlas: shrines with one idea each, drawn by hand. They are apart from `CARDS`, whose ids are for ever.
+///
+/// A shrine may hide a second way to win. Its Beacon is an `EXIT`, and its Ancient Obelisk a `SECRET_EXIT`.
+namespace cardbound
+
+/// How a card was won.
+pub const NO_WIN: u32 = 0
+pub const BEACON_WIN: u32 = 1
+pub const SECRET_WIN_KIND: u32 = 2
+
+pub struct Shrine {
+    card: Card
+    /// The fewest moves to its Ancient Obelisk, or 0 if it has none. The tests check it against the solver.
+    secret_par: u32 = 0
+}
+
+/// How a place is won. It follows from where the walker stands, so a place needs not remember it, nor undo restore it.
+pub fn Level.win_kind(level: Level, at: Place) -> u32 {
+    if !at.won { return NO_WIN }
+    if level.tiles[at.pawn_room().to_u64()] == SECRET_EXIT { SECRET_WIN_KIND } else { BEACON_WIN }
+}
+
+priv const BLANK: [str; 11] = [
+    "+-+-+-+-+-+",
+    "|. . . . .|",
+    "+ + + + + +",
+    "|. . . . .|",
+    "+ + + + + +",
+    "|. . . . .|",
+    "+ + + + + +",
+    "|. . . . .|",
+    "+ + + + + +",
+    "|. . . . .|",
+    "+-+-+-+-+-+",
+]
+
+// Drawn as the cards are, with Z for an Ancient Obelisk.
+pub const ATLAS: [Shrine; 4] = [
+    // Hearth Sanctuary. The lantern shines in from the left of the screen, so once the card is turned its beam is gone and
+    // the Umbral Door stands open. The mist before the door is what then keeps the walker from it: it parts for light only.
+    // So the door is passed in the light or not at all, and in the light only a shadow opens it.
+    Shrine {
+        card: Card.lit("The First Turning", 6, Extras {}, [
+            "+-+-+-+-+-+",
+            "|Z|. . . .|",
+            "+u+ + + + +",
+            "*M . . . C|",
+            "+-+-+-+-+ +",
+            "|. . S . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+-+ + + + +",
+            "|X<. . R .|",
+            "+-+-+-+-+-+",
+        ], BLANK)
+        secret_par: 8
+    },
+    // The Skyward Spire. The only spin is on the back, and the card comes back up turned the other way.
+    Shrine {
+        card: Card.draw("The Paper Seam", 9, [
+            "+-+-+-+-+-+",
+            "|. . . . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+ + +-+ + +",
+            "|. S>X|. .|",
+            "+ + +-+ + +",
+            "|O . . . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+-+-+-+-+-+",
+        ], [
+            "+-+-+-+-+-+",
+            "|. . . . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+ + +-+-+ +",
+            "|. . R . O|",
+            "+ + +-+-+ +",
+            "|. . . . .|",
+            "+-+-+-+-+-+",
+        ])
+    },
+    // The Amber Belfry. Nothing can stand in the light but the walker.
+    Shrine {
+        card: Card.lit("Standing in the Beam", 7, Extras {}, [
+            "+-+-+-+-+-+",
+            "|. . . . .|",
+            "+ + +-+ + +",
+            "|. .|X|. .|",
+            "+ + +u+ + +",
+            "*. . . . C|",
+            "+ +-+-+-+ +",
+            "|. . . . .|",
+            "+ + + + + +",
+            "|. . S . .|",
+            "+-+-+-+-+-+",
+        ], BLANK)
+    },
+    // The Drowned Lock. The skiff lies where the bank is walled. Only the moon can bring it to the open quay.
+    Shrine {
+        card: Card.tidal("The Eastward Pull", 8, Extras {}, [
+            "+-+-+-+-+-+",
+            "|. . W . .|",
+            "+ + + + + +",
+            "|R . W . X|",
+            "+ + + + + +",
+            "|. . W . .|",
+            "+ + + + + +",
+            "|S . W . .|",
+            "+ + + + + +",
+            "|. .|V . .|",
+            "+-+-+-+-+-+",
+        ], BLANK)
+    },
+]

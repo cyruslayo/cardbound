@@ -11,6 +11,8 @@ Package {
             "card_has_lantern", "read_lantern_state", "read_tidal_state", "read_looking_glass_state",
             "spread_info", "read_spread_layout", "read_spread_state", "flip_progress", "read_spread_elements",
             "find_walk_path",
+            "atlas_count", "load_atlas_shrine", "atlas_shrine_par", "atlas_secret_par", "atlas_win_kind",
+            "read_atlas_title",
         ]
     }
 }
