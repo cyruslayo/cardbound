@@ -9,7 +9,7 @@ import { around, box, deliver, finish, lathe, loft, material, occludeApart, plac
 import { crag, squareRing } from "./lib/rock.js";
 
 await reset(params);
-const sand = material("Sandstone", "#dc9a5c", { rough: 0.88 }), pale = material("Pale sandstone", "#edbc7f", { rough: 0.86 }), rust = material("Rust stone", "#b9683c", { rough: 0.9 });
+const sand = material("Sandstone", "#cf8a52", { rough: 0.88 }), pale = material("Pale sandstone", "#dca46c", { rough: 0.86 }), rust = material("Rust stone", "#b9683c", { rough: 0.9 });
 const red = material("Red rock", "#b35c38", { rough: 0.95 }), deep = material("Deep rock", "#7d4336", { rough: 0.96 });
 const copper = material("Hammered copper", "#c9713d", { metal: 1, rough: 0.36 }), worn = material("Dark copper", "#7c4a35", { metal: 1, rough: 0.5 }), brass = material("Brass", "#d6a548", { metal: 1, rough: 0.3 });
 const lensGlass = material("Lens", "#ffffff", { rough: 0.15, glow: 1.1 }), silver = material("Mirror silver", "#e4ecf6", { metal: 1, rough: 0.08 }), iron = material("Dark iron", "#3a2a30", { metal: 1, rough: 0.45 });

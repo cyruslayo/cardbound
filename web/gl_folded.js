@@ -1,0 +1,682 @@
+// The Folded Atlas in 3D: builds an island from any room that Blood reads out, poses what moves, and draws it in the sun.
+//
+// One unit is one cell. The middle of the room is at 0,0, x runs right, z towards the player, and a floor is at height 0. The
+// flap turns about a line a little under the floor: what is on its back is modelled where it lies once folded.
+
+import { BLUR, BRIGHT, NOISE_SIZE, SHADOW, link } from "./gl_shaders.js";
+import { DAY_SOLID, DEVELOP_DAY, PATCH, RIBBON, SEAM, SKY, WATER as WATER_SURFACE } from "./gl_folded_shaders.js";
+import { toCorners } from "./gl_gltf.js";
+import { Builder, STRIDE } from "./gl_meshes.js";
+import { clamp, identity, invert, lookAt, mix, multiply, normalize, orthographic, roll, scale, smooth, translate, turn } from "./gl_math.js";
+
+// Codes from core/folded_format.blood.
+export const VOID = 0, FLOOR = 1, WALL = 2, PILLAR = 3, EXIT = 4, PLATE = 5, GILDED_GATE = 6, CRIMSON_GATE = 7, MIST = 8, SEAL = 9, UMBRAL_DOOR = 10, WATER = 11;
+const CITADEL = 0, LEFT_FLAP = 1, PUSH_BLOCK = 3, MIRROR_SLASH = 4, MIRROR_BACK = 5, EMITTER = 6;
+export const CARTOGRAPHER = 0, MASON = 1, WRAITH = 2;
+// Places in what `folded_read_state` writes.
+const CAST = 16, PROPS = 34, RAYS = 130, LIT = 514, PITCH = 16;
+
+const SHADOW_SIZE = 2048, PICTURE = 2, GLOW = 3, CELLS = 4;
+const TO_SUN = normalize([-0.58, 0.74, 0.34]);
+/** How thick a tile is, how far a folded flap lies above the floor round it, and the height it turns about. */
+const TILE = 0.12, LIP = 0.06, HINGE = LIP / 2 - TILE;
+/** How high beams run. */
+const BEAM_HIGH = 0.33;
+const TONES = [[1, 0.66, 0.16], [0.06, 0.92, 0.36], [0.5, 0.18, 1], [1, 0.07, 0.1]];
+const RINGS = [[1.25, 0.6, 0.02], [1.35, 0.26, 0.02], [0.02, 0.75, 1.05]];
+const WHITE = [1, 1, 1], ONE = [0, 1, 0, 0];
+
+export const FOLDED_MODELS = ["cartographer", "mason", "wraith", "citadel_kit", "canyon_kit", "arch_kit"];
+
+/** Reads the models into lists of corners, by name. */
+export function readFoldedParts(models) {
+  const take = (file, names, prefix = "") => names.map((name) => {
+    try {
+      return [prefix + name, toCorners(models[file], [name])];
+    } catch (error) {
+      throw new Error(`${file}.glb can not be used: ${error.message}`, { cause: error });
+    }
+  });
+  return Object.fromEntries([
+    ...take("cartographer", ["cartographer"]), ...take("mason", ["mason"]), ...take("wraith", ["wraith", "core"]),
+    ...take("citadel_kit", ["tile", "wall", "skirt"], "citadel_"), ...take("canyon_kit", ["tile", "wall", "skirt"], "canyon_"),
+    ...take("citadel_kit", ["pillar", "push_block", "ivy", "plate", "shrine"]), ...take("canyon_kit", ["emitter", "lens", "mirror", "crimson_posts", "crimson_bars", "seal"]),
+    ...take("arch_kit", ["door_posts", "door_leaf", "umbra_posts", "umbra_leaf"]),
+  ]);
+}
+
+/** Always the same number from 0 to 1 for the same place. */
+const chance = (...n) => { const x = Math.sin(n.reduce((sum, v, i) => sum + v * (12.9898 + i * 65.137), 4.1)) * 43758.5453; return x - Math.floor(x); };
+const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+
+/** The island of one room: its meshes, and where everything in it stands. */
+class Island {
+  constructor(room, parts, upload) {
+    const { width, height, floors, backs, foldMode, flap } = room;
+    Object.assign(this, { width, height, floors, backs, foldMode, flap });
+    this.half = [(width - 1) / 2, (height - 1) / 2];
+    const left = foldMode === LEFT_FLAP;
+    this.hinge = foldMode ? (left ? flap : width - flap) - 0.5 - this.half[0] : 0;
+    this.onFlap = (col) => foldMode !== 0 && (left ? col < flap : col >= width - flap);
+    this.landing = (col) => foldMode !== 0 && !this.onFlap(col) && (left ? col < flap * 2 : col >= width - flap * 2);
+    /** What moves together, each with its floors and decoration, its walls, and its cliffs. */
+    this.groups = Object.fromEntries(["base", "covered", "holes", "top", "bare", "back"].map((name) => [name, { floor: new Builder(), walls: new Builder(), cliff: new Builder() }]));
+    this.gates = [];
+    this.columns = [];
+    this.mists = [];
+    const floor = (col, row) => (col < 0 || row < 0 || col >= width || row >= height ? VOID : floors[row * width + col] & 15);
+    const back = (col, row) => (col < 0 || row < 0 || col >= width || row >= height ? VOID : backs[row * width + col] & 15);
+    /** What a cell holds once the flap is over. */
+    const after = (col, row) => (this.onFlap(col) ? VOID : this.landing(col) ? back(col, row) : floor(col, row));
+    this.floorAt = (col, row, folded) => (folded ? after(col, row) : floor(col, row));
+    const biome = (col, row, folded) => (folded && this.landing(col) ? backs : floors)[row * width + col] >> 4;
+    // How far inland a cell is, so that the rock under the middle hangs lowest.
+    const inland = (col, row) => {
+      let far = 9;
+      for (let r = -1; r <= height; r++) for (let c = -1; c <= width; c++) if (floor(c, r) === VOID) far = Math.min(far, Math.hypot(c - col, r - row));
+      return far;
+    };
+
+    const lay = (group, col, row, look, folded) => {
+      const kind = look(col, row), land = biome(col, row, folded) === CITADEL ? "citadel_" : "canyon_", at = translate(col - this.half[0], 0, row - this.half[1]);
+      const { floor: b, walls, cliff } = this.groups[group];
+      const quarter = turn(Math.floor(chance(col, row, 3) * 4) * Math.PI / 2);
+      if (kind === WATER) {
+        b.surface = WATER_SURFACE;
+        b.colour = [1, 1, 1];
+        b.at(at, () => b.sheet([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]], -0.07));
+        // A kerb keeps it from running over the edge.
+        SIDES.forEach(([x, z], i) => {
+          if (look(col + x, row + z) === VOID) b.stamp(parts[`${land}tile`], multiply(at, turn(i * Math.PI / 2), translate(0, -TILE, -0.46), scale(1, 1, 0.09)));
+        });
+      } else {
+        // No two slabs have weathered alike.
+        b.stamp(parts[`${land}tile`], multiply(at, translate(0, -TILE, 0), quarter), { hex: ["#ffffff", "#f3f0ea", "#fbf4ea", "#ebe8e4"][Math.floor(chance(col, row, 9) * 4)] });
+      }
+      if (!folded) {
+        const deep = group === "top" ? 0.5 + 0.12 * chance(col, row) : 0.95 + Math.min(inland(col, row), 3.2) * 0.62 + 0.45 * chance(col, row, 1);
+        // Where nothing is built on the underside of the flap, its rock stays, and stands up once it lies face down.
+        const under = group === "top" && back(2 * (left ? flap : width - flap) - 1 - col, row) === VOID ? this.groups.bare.cliff : cliff;
+        under.stamp(parts[`${land}skirt`], multiply(at, translate(0, -0.1 - deep, 0), scale(1, deep, 1), quarter));
+        if (land === "citadel_" && group !== "top") {
+          SIDES.forEach(([x, z], i) => {
+            if (look(col + x, row + z) === VOID && chance(col, row, i + 5) > 0.45) cliff.stamp(parts.ivy, multiply(at, turn((i - 2) * Math.PI / 2), translate(0, -0.99, 0.51)));
+          });
+        }
+      }
+      if (kind === WALL) walls.stamp(parts[`${land}wall`], at);
+      else if (kind === PILLAR) b.stamp(parts.pillar, at);
+      else if (kind === EXIT) { b.stamp(parts.shrine, at); this.columns.push({ col, row, group }); }
+      else if (kind === PLATE) b.stamp(parts.plate, at);
+      else if (kind === SEAL) b.stamp(parts.seal, at);
+      else if (kind === MIST) this.mists.push({ col, row, group });
+      else if (kind === GILDED_GATE || kind === CRIMSON_GATE || kind === UMBRAL_DOOR) {
+        // The way through runs between whichever neighbours can be stood on.
+        const free = (c, r) => (look(c, r) === VOID || look(c, r) === WALL || look(c, r) === PILLAR ? 0 : 1);
+        const across = free(col - 1, row) + free(col + 1, row) > free(col, row - 1) + free(col, row + 1);
+        const own = multiply(at, turn(across ? Math.PI / 2 : 0));
+        if (kind === CRIMSON_GATE) b.stamp(parts.crimson_posts, own);
+        else b.stamp(parts[kind === GILDED_GATE ? "door_posts" : "umbra_posts"], multiply(own, scale(1, 1.65, 1.2)), kind === GILDED_GATE ? { hex: "#f0dcb0" } : {});
+        this.gates.push({ kind, col, row, group, model: own, folded });
+      }
+    };
+    for (let row = 0; row < height; row++) {
+      for (let col = 0; col < width; col++) {
+        const group = this.onFlap(col) ? "top" : !this.landing(col) ? "base" : back(col, row) === VOID ? "holes" : "covered";
+        if (floor(col, row) !== VOID) lay(group, col, row, floor, false);
+        if (this.landing(col) && back(col, row) !== VOID) lay("back", col, row, after, true);
+      }
+    }
+    // The cliffs under a covered floor stay where they are.
+    this.groups.base.cliff.floats = this.groups.base.cliff.floats.concat(this.groups.covered.cliff.floats);
+    this.groups.covered.cliff.floats = [];
+
+    // Two biomes are sewn together wherever they meet.
+    const sew = (look, folded) => {
+      for (let row = 0; row < height; row++) {
+        for (let col = 0; col < width; col++) {
+          for (const [x, z] of [[1, 0], [0, 1]]) {
+            if (!look(col, row) || !look(col + x, row + z) || biome(col, row, folded) === biome(col + x, row + z, folded)) continue;
+            const cols = [col, col + x];
+            if (folded && !cols.some((c) => this.landing(c))) continue;
+            const group = folded ? "back" : cols.some((c) => this.onFlap(c)) ? "top" : cols.some((c) => this.landing(c)) ? "covered" : "base";
+            const open = [-1, 1].map((way) => look(col + z * way, row + x * way) === VOID && look(col + x + z * way, row + z + x * way) === VOID);
+            this.#stitch(this.groups[group].floor, multiply(translate(col + x / 2 - this.half[0], 0, row + z / 2 - this.half[1]), turn(x ? Math.PI / 2 : 0)), open, col * 3 + row, x === 1);
+          }
+        }
+      }
+    };
+    sew(floor, false);
+    if (foldMode) {
+      sew(after, true);
+      // Brass knuckles along the hinge.
+      const b = this.groups.base.floor, inner = left ? flap : width - flap - 1, outer = left ? flap - 1 : width - flap;
+      b.paint("#d6a548");
+      b.surface = 8;
+      for (let row = 0; row < height; row++) {
+        if (floor(inner, row) === VOID || floor(outer, row) === VOID) continue;
+        for (const z of [-0.3, 0.3]) this.#block(b, [this.hinge - 0.05, this.hinge + 0.05], [-0.1, 0.022], [row - this.half[1] + z - 0.09, row - this.half[1] + z + 0.09], [0.3, 1]);
+      }
+    }
+    for (const group of Object.values(this.groups)) for (const name of ["floor", "walls", "cliff"]) group[name] = group[name].floats.length ? upload(group[name]) : null;
+  }
+
+  /** A box whose corners all have the same place, for its roughness and metalness, or its place along a seam. */
+  #block(b, [x0, x1], [y0, y1], [z0, z1], place) {
+    const p = (x, y, z) => [x ? x1 : x0, y ? y1 : y0, z ? z1 : z0];
+    for (const [n, a, c, d, e] of [
+      [[0, 1, 0], [0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]], [[0, 0, 1], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], [[0, 0, -1], [1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]],
+      [[1, 0, 0], [1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]], [[-1, 0, 0], [0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]],
+    ]) for (const corner of [a, c, d, a, d, e]) b.corner(p(...corner), n, place);
+  }
+
+  /** A run of golden thread along x: a cord, stitches across it, and tails that hang down the cliff where it ends in the open. */
+  #stitch(b, matrix, open, from) {
+    b.surface = SEAM;
+    b.colour = [1, 1, 1];
+    b.glow = 0;
+    b.at(matrix, () => {
+      this.#block(b, [-0.5, 0.5], [-0.05, 0.026], [-0.034, 0.034], [from, 0]);
+      for (let i = 0; i < 5; i++) b.at(multiply(translate(-0.4 + i * 0.2, 0, 0), turn(i % 2 ? 0.5 : -0.5)), () => this.#block(b, [-0.028, 0.028], [-0.03, 0.04], [-0.17, 0.17], [from + i * 0.2, 0]));
+      open.forEach((is, i) => {
+        if (!is) return;
+        const end = i ? 0.5 : -0.5;
+        this.#block(b, [end - 0.03, end + 0.03], [-0.62, 0.016], [-0.022, 0.022], [from + i, 0]);
+        for (let k = 0; k < 3; k++) this.#block(b, [end - 0.035, end + 0.035], [-0.14 - k * 0.18, -0.1 - k * 0.18], [-0.11, 0.11], [from + i + k * 0.2, 0]);
+      });
+    });
+  }
+
+  /** Where each group is with the flap turned by `p`, from 0 to 1. */
+  place(p) {
+    const angle = Math.PI * p * (this.foldMode === LEFT_FLAP ? -1 : 1), about = (a) => multiply(translate(this.hinge, HINGE, 0), roll(a), translate(-this.hinge, -HINGE, 0));
+    const over = about(angle), settle = smooth(0.5, 0.95, p), rise = smooth(0.3, 0.8, p);
+    return {
+      base: { model: identity(), walls: 1, cliff: 1 },
+      covered: { model: translate(0, -0.21 * settle, 0), walls: 1 - settle * 0.98, cliff: 1 },
+      holes: { model: translate(0, -7 * settle * settle, 0), walls: 1, cliff: 1, gone: p === 1 },
+      top: { model: over, walls: 1 - rise * 0.98, cliff: 1 - smooth(0.35, 0.92, p) * 0.97 },
+      bare: { model: over, walls: 1, cliff: 1 - 0.45 * smooth(0.35, 0.92, p) },
+      back: { model: multiply(about(angle - Math.PI * Math.sign(angle || 1)), translate(0, LIP, 0)), walls: Math.max(rise, 0.02), cliff: 1, rise, gone: p === 0 },
+    };
+  }
+
+  meshes() { return Object.values(this.groups).flatMap(({ floor, walls, cliff }) => [floor, walls, cliff]).filter(Boolean); }
+}
+
+/** Which way a figure looks, turned smoothly after it. */
+const figure = () => ({ at: null, facing: 0, wanted: 0, stride: 0 });
+
+/** Poses an island from Blood's flat numbers, as lists of things to draw. */
+class Stage {
+  island = null;
+  items = [];
+  ghosts = [];
+  beams = [];
+  patches = [];
+  mists = [];
+  corners = [];
+  /** The light in each cell, as the shader reads it, eased so that nothing blinks. */
+  cells = new Uint8Array(16 * 12 * 4);
+  #light = new Float32Array(16 * 12 * 4);
+  #open = new Map();
+  #figures = [figure(), figure(), figure()];
+  /** The cell under the mouse, and the one being walked to, as { col, row }. */
+  hover = null;
+  target = null;
+  still = false;
+  /** Changes whenever a shadow might. */
+  mark = "";
+
+  constructor(parts) { this.parts = parts; }
+
+  settle(island) {
+    this.island = island;
+    this.#light.fill(0);
+    this.#open.clear();
+    this.#figures = [figure(), figure(), figure()];
+    this.hover = this.target = null;
+  }
+
+  /** The height of the floor someone stands on. */
+  ground(col, folded) { return folded && this.island.landing(Math.round(col)) ? LIP : 0; }
+
+  /** Where companion `who` stands on the island, at about the height of its chest. */
+  spot(state, who) {
+    const at = CAST + who * 6, { half } = this.island;
+    return state[at] ? [state[at + 1] - half[0], 0.36 + state[at + 3], state[at + 2] - half[1]] : null;
+  }
+
+  pose(state, ms, time) {
+    const { island, parts } = this, { half, width, height } = island, fold = state[0], folded = state[13] === 1, groups = island.place(fold);
+    const ease = (speed) => (this.still ? 1 : 1 - Math.exp(-ms / speed));
+    const items = (this.items = []), ghosts = (this.ghosts = []);
+    this.beams = [];
+    this.patches = [];
+    this.mists = [];
+    const add = (mesh, model, { tint = WHITE, glow = 0, alpha = 1, walls = 0, shadow = true, whole = false } = {}) => items.push({ mesh, model, tint, glow, alpha, walls, shadow, whole });
+
+    // Light first, as walls need it.
+    const lit = (col, row) => state[LIT + row * PITCH + col];
+    let bathed = false;
+    for (let i = 0; i < 16 * 12; i++) {
+      for (let k = 0; k < 4; k++) {
+        const wanted = i % 16 < width && i / 16 < height && (state[LIT + i] >> k) & 1 ? state[6] : 0, at = i * 4 + k;
+        this.#light[at] += (wanted - this.#light[at]) * ease(70);
+        if (Math.abs(wanted - this.#light[at]) < 0.004) this.#light[at] = wanted;
+        this.cells[at] = Math.round(this.#light[at] * 255);
+        if (k === 1 && this.cells[at] > 5) bathed = true;
+      }
+    }
+
+    for (const [name, { floor, walls, cliff }] of Object.entries(island.groups)) {
+      const own = groups[name];
+      if (own.gone) continue;
+      if (floor) add(floor, own.model);
+      if (cliff) add(cliff, multiply(own.model, translate(0, -TILE, 0), scale(1, own.cliff, 1), translate(0, TILE, 0)));
+      if (walls) {
+        const model = multiply(own.model, scale(1, own.walls, 1));
+        add(walls, model, { walls: 1 });
+        if (bathed) ghosts.push({ mesh: walls, model, tint: WHITE, glow: 0, alpha: 1, walls: 2 });
+      }
+    }
+
+    for (const gate of island.gates) {
+      const own = groups[gate.group];
+      if (own.gone) continue;
+      const showing = gate.folded === folded || (gate.group === "base");
+      const key = `${gate.group}${gate.col},${gate.row}`, wanted = showing && lit(gate.col, gate.row) & 16 ? 1 : 0;
+      const was = this.#open.get(key) ?? wanted, open = Math.abs(wanted - was) < 0.003 ? wanted : was + (wanted - was) * ease(110);
+      this.#open.set(key, open);
+      const base = multiply(own.model, gate.group === "base" ? identity() : scale(1, own.walls, 1), gate.model);
+      if (gate.kind === CRIMSON_GATE) {
+        add(parts.crimson_bars, multiply(base, translate(0, -0.6 * open, 0)), { glow: 0.5 });
+      } else {
+        const leaf = gate.kind === GILDED_GATE ? parts.door_leaf : parts.umbra_leaf, at = gate.kind === GILDED_GATE ? 0.44 : 0.41;
+        for (const way of [0, 1]) add(leaf, multiply(base, turn(way * Math.PI), translate(-at, 0, 0), turn((way ? -1 : 1) * open * 1.62), scale(1, 1.65, 1.2)));
+      }
+    }
+
+    const count = state[11];
+    for (let i = 0; i < count; i++) {
+      const at = PROPS + i * 6, kind = state[at], [col, row, lift, flags, look] = state.subarray(at + 1, at + 6), below = (flags & 2) !== 0, fixed = (flags & 1) !== 0;
+      const own = below ? groups.back : null;
+      if (own?.gone) continue;
+      const y = (below ? 0 : this.ground(col, folded)) + lift;
+      const model = multiply(own ? own.model : identity(), translate(col - half[0], y, row - half[1]), own ? scale(1, Math.max(own.rise, 0.02), 1) : identity());
+      if (kind === PUSH_BLOCK) add(parts.push_block, model);
+      else if (kind === MIRROR_SLASH || kind === MIRROR_BACK) add(parts.mirror, multiply(model, turn((kind === MIRROR_BACK ? 1 : -1) * Math.PI / 4)));
+      else if (kind === EMITTER) {
+        const colour = look & 3, dir = look >> 2, aim = multiply(model, turn((dir - 1) * Math.PI / 2)), on = (flags & 4) !== 0;
+        // One that is bolted down stands on a slab of obsidian.
+        if (fixed) add(parts.pillar, multiply(model, scale(1.0, 0.16, 1.0)));
+        add(parts.emitter, multiply(aim, translate(0, fixed ? 0.05 : 0, 0)), { tint: fixed ? [0.72, 0.62, 0.62] : WHITE });
+        add(parts.lens, multiply(aim, translate(0, fixed ? 0.05 : 0, 0)), { tint: TONES[colour], glow: on ? 0.7 : -0.8 });
+      }
+    }
+
+    for (let who = 0; who < 3; who++) {
+      const at = CAST + who * 6, own = this.#figures[who];
+      if (!state[at]) continue;
+      const [col, row, lift, leanX, leanZ] = state.subarray(at + 1, at + 6);
+      const [dx, dz] = own.at ? [col + leanX - own.at[0], row + leanZ - own.at[1]] : [0, 0];
+      if (Math.hypot(dx, dz) > 0.004 && Math.hypot(dx, dz) < 0.9) {
+        // Falling back from something it ran into, it goes on looking at it.
+        if (Math.hypot(leanX, leanZ) < 0.001) own.wanted = Math.atan2(dx, -dz);
+        else own.wanted = Math.atan2(leanX, -leanZ);
+        own.stride += Math.hypot(dx, dz);
+      } else if (!own.at) {
+        own.facing = own.wanted = Math.PI;
+      }
+      own.at = [col + leanX, row + leanZ];
+      const about = Math.atan2(Math.sin(own.wanted - own.facing), Math.cos(own.wanted - own.facing));
+      own.facing += about * ease(55);
+      const over = island.floorAt(Math.round(col), Math.round(row), folded) === WATER;
+      const hover = who === WRAITH ? 0.06 + (over ? 0.02 : 0) + (this.still ? 0 : 0.03 * Math.sin(time * 1.9)) : 0;
+      const hop = who === CARTOGRAPHER ? Math.abs(Math.sin(own.stride * Math.PI)) * 0.045 : who === MASON ? Math.abs(Math.sin(own.stride * Math.PI)) * 0.02 : 0;
+      const y = this.ground(col, folded) + lift + hover + hop, rock = who === MASON ? Math.sin(own.stride * Math.PI) * 0.05 : 0;
+      const model = multiply(translate(col + leanX - half[0], y, row + leanZ - half[1]), turn(own.facing), roll(rock), scale(who === MASON ? 1.12 : 1.18));
+      if (who === WRAITH) {
+        add(parts.core, model, { glow: 1.2, shadow: false });
+        add(parts.wraith, model, { alpha: 0.5, whole: true, shadow: false, tint: [0.75, 1, 1.1], glow: 0.12 });
+      } else {
+        add(who === MASON ? parts.mason : parts.cartographer, model);
+      }
+      if (state[2] === who) {
+        this.patches.push({ at: [col - half[0], this.ground(col, folded) + 0.03, row - half[1]], size: this.still ? 0.66 : 0.66 + 0.015 * Math.sin(time * 3), kind: 0, look: [...RINGS[who], 0.95] });
+      }
+    }
+
+    for (const [cell, strength] of [[this.hover, 0.55], [this.target, 1]]) {
+      if (cell) this.patches.push({ at: [cell.col - half[0], this.ground(cell.col, folded) + (island.floorAt(cell.col, cell.row, folded) === WALL ? 0.62 : 0.035), cell.row - half[1]], size: 0.5, kind: 1, look: [1.3, 1.05, 0.55, strength] });
+    }
+    for (const { col, row, group } of island.columns) {
+      const own = groups[group];
+      if (own.gone || (group !== "base" && fold > 0 && fold < 1)) continue;
+      const x = col - half[0], z = row - half[1], won = state[5] === 1;
+      this.beams.push({ from: [x, 0.05, z], to: [x, won ? 2.6 : 1.25, z], wide: won ? 0.42 : 0.3, kind: 4, bright: won ? 1.1 : 0.55, start: 0 });
+    }
+    for (const { col, row, group } of island.mists) {
+      if (groups[group].gone) continue;
+      // Gold light burns it away.
+      const thick = 1 - 0.86 * this.#light[(row * 16 + col) * 4];
+      for (let i = 0; i < 5; i++) this.mists.push({ at: [col - half[0], 0.06 + i * 0.13, row - half[1]], size: 0.72 - i * 0.05, kind: 2, seed: i, look: [1.12, 1.08, 1.24, thick * (0.8 - i * 0.09)] });
+    }
+
+    for (let i = 0; i < state[9]; i++) {
+      const at = RAYS + i * 6, [colour, fromCol, fromRow, toCol, toRow] = state.subarray(at, at + 5);
+      this.beams.push({ from: [fromCol - half[0], BEAM_HIGH, fromRow - half[1]], to: [toCol - half[0], BEAM_HIGH, toRow - half[1]], wide: 0.2, kind: colour, bright: state[6], start: 0 });
+    }
+
+    // The tip of a turning flap has to stay in sight.
+    const x = island.width / 2, z = island.height / 2;
+    this.corners = [-1, 1].flatMap((a) => [-1, 1].map((b) => [a * (x - 0.3), -0.7, b * (z - 0.15)]));
+    if (fold > 0 && fold < 1) {
+      const long = island.flap, angle = Math.PI * fold, way = island.foldMode === LEFT_FLAP ? -1 : 1;
+      for (const side of [-z, z]) this.corners.push([island.hinge + way * Math.cos(angle) * long, Math.sin(angle) * long, side]);
+    }
+    this.mark = `${fold} ${Array.from(state.subarray(CAST, RAYS), (n) => n.toFixed(3)).join()} ${[...this.#open.values()].join()} ${this.#figures.map(({ facing }) => facing.toFixed(2))}`;
+  }
+}
+
+export class FoldedRenderer {
+  #gl;
+  #programs = {};
+  #range;
+  #format;
+  #shadow;
+  #noise;
+  #cells;
+  #strip;
+  #blank;
+  #screen = null;
+  #marked = null;
+  #parts;
+  stage;
+  crisp = false;
+
+  constructor(canvas, corners) {
+    const gl = canvas.getContext("webgl2", { antialias: false, depth: false, stencil: false, alpha: false, powerPreference: "high-performance" });
+    if (!gl) throw new Error("WebGL2 is not available");
+    this.#gl = gl;
+    this.canvas = canvas;
+    const float = gl.getExtension("EXT_color_buffer_float"), half = float ?? gl.getExtension("EXT_color_buffer_half_float");
+    [this.#format, this.#range] = half ? [gl.RGBA16F, 1] : [gl.SRGB8_ALPHA8, 0.4];
+    this.packed = Boolean(float);
+    this.#blank = gl.createVertexArray();
+    this.#strip = this.#makeStrip();
+    this.#noise = this.#makeNoise();
+    this.#shadow = this.#makeShadow();
+    this.#cells = this.#texture(gl.RGBA8, 16, 12);
+    this.#parts = Object.fromEntries(Object.entries(corners).map(([name, builder]) => [name, this.#upload(builder)]));
+    // White metal takes the colour it is drawn in.
+    for (const [name, hex] of [["door_leaf", "#ffc24a"]]) this.#parts[name] = this.#upload(new Builder().stamp(corners[name], identity(), { hex }));
+    this.corners = corners;
+    this.stage = new Stage(this.#parts);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+  }
+
+  /** Builds the island of a room, and lets go of the last one. */
+  load(room) {
+    const gl = this.#gl;
+    for (const { vao, buffer } of this.stage.island?.meshes() ?? []) {
+      gl.deleteVertexArray(vao);
+      gl.deleteBuffer(buffer);
+    }
+    this.stage.settle(new Island(room, this.corners, (builder) => this.#upload(builder)));
+    this.#marked = null;
+  }
+
+  #program(name, source, crisp = false) { return (this.#programs[name + (crisp ? " crisp" : "")] ??= link(this.#gl, source, this.#range, crisp)); }
+
+  #upload({ floats }) {
+    const gl = this.#gl, vao = gl.createVertexArray(), buffer = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(floats), gl.STATIC_DRAW);
+    let offset = 0;
+    [3, 3, 2, 3, 2].forEach((size, i) => {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, size, gl.FLOAT, false, STRIDE * 4, offset);
+      offset += size * 4;
+    });
+    gl.bindVertexArray(null);
+    return { vao, buffer, count: floats.length / STRIDE };
+  }
+
+  #makeStrip() {
+    const gl = this.#gl, vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, 0, 1, 0, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    return vao;
+  }
+
+  #texture(format, width, height, filter = this.#gl.LINEAR) {
+    const gl = this.#gl, texture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + PICTURE);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, format, width, height);
+    for (const name of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, name, filter);
+    for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, gl.CLAMP_TO_EDGE);
+    return texture;
+  }
+
+  #makeNoise() {
+    const gl = this.#gl, texture = this.#texture(gl.R8, NOISE_SIZE, NOISE_SIZE);
+    let seed = 11;
+    const numbers = Uint8Array.from({ length: NOISE_SIZE * NOISE_SIZE }, () => ((seed = (seed * 48271) % 2147483647) / 2147483647) * 256);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, NOISE_SIZE, NOISE_SIZE, gl.RED, gl.UNSIGNED_BYTE, numbers);
+    for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, gl.REPEAT);
+    return texture;
+  }
+
+  #check(what) {
+    const gl = this.#gl, status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    if (status !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) throw new Error(`${what} is not complete: 0x${status.toString(16)}`);
+  }
+
+  #makeShadow() {
+    const gl = this.#gl, texture = this.#texture(gl.DEPTH_COMPONENT24, SHADOW_SIZE, SHADOW_SIZE), frame = gl.createFramebuffer();
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    this.#check("The shadow map");
+    return { texture, frame };
+  }
+
+  #target(format, width, height) {
+    const gl = this.#gl, texture = this.#texture(format, width, height), frame = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    return { texture, frame, width, height };
+  }
+
+  #fit(width, height) {
+    const gl = this.#gl, held = this.#screen, { crisp } = this;
+    if (held?.scene.width === width && held.scene.height === height && held.crisp === crisp) return held;
+    if (held) {
+      for (const { frame, texture } of [held.scene, ...held.bloom]) {
+        gl.deleteFramebuffer(frame);
+        gl.deleteTexture(texture);
+      }
+      gl.deleteRenderbuffer(held.depth);
+    }
+    const format = crisp && this.packed ? gl.R11F_G11F_B10F : this.#format, small = [width, height].map((n) => Math.max(1, Math.round(n / 4)));
+    const bloom = crisp ? [] : [this.#target(format, ...small), this.#target(format, ...small)], scene = this.#target(format, width, height), depth = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    this.#check("The picture");
+    return (this.#screen = { scene, bloom, depth, crisp });
+  }
+
+  #bind(unit, texture) {
+    const gl = this.#gl;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+  }
+
+  /** Draws the island as posed. `time` is in seconds. */
+  draw(camera, time) {
+    const gl = this.#gl, { canvas, stage, crisp } = this, { island } = stage;
+    const screen = this.#fit(canvas.width, canvas.height), { width, height } = canvas;
+    const reach = Math.hypot(island.width, island.height) / 2 + 0.9, light = multiply(orthographic(reach, 1, 40), lookAt(TO_SUN.map((n) => n * 20), [0, 0, 0], [0, 1, 0]));
+
+    if (stage.mark !== this.#marked) {
+      this.#marked = stage.mark;
+      const { program, at } = this.#program("shadow", SHADOW);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.#shadow.frame);
+      gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(program);
+      gl.uniformMatrix4fv(at.uLight, false, light);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1.2, 2);
+      for (const { mesh, model, shadow } of stage.items) {
+        if (!shadow) continue;
+        gl.uniformMatrix4fv(at.uModel, false, model);
+        gl.bindVertexArray(mesh.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      }
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, screen.scene.frame);
+    gl.viewport(0, 0, width, height);
+    // The sky fills in all that the island leaves, so only depth has to be cleared, but doing both is what tilers like.
+    gl.clearColor(0.2, 0.4, 0.7, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    this.#bind(0, this.#shadow.texture);
+    this.#bind(1, this.#noise);
+    this.#bind(CELLS, this.#cells);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 16, 12, gl.RGBA, gl.UNSIGNED_BYTE, stage.cells);
+
+    const solid = this.#program("solid", DAY_SOLID, crisp);
+    gl.useProgram(solid.program);
+    gl.uniformMatrix4fv(solid.at.uView, false, camera.view);
+    gl.uniformMatrix4fv(solid.at.uLight, false, light);
+    gl.uniform3fv(solid.at.uEye, camera.eye);
+    gl.uniform3fv(solid.at.uToLight, TO_SUN);
+    gl.uniform2fv(solid.at.uHalf, island.half);
+    gl.uniform1i(solid.at.uShadowMap, 0);
+    gl.uniform1i(solid.at.uNoise, 1);
+    gl.uniform1i(solid.at.uCells, CELLS);
+    gl.uniform1f(solid.at.uTime, time);
+    const paint = ({ mesh, model, tint, glow, alpha, walls }) => {
+      gl.uniformMatrix4fv(solid.at.uModel, false, model);
+      gl.uniform3fv(solid.at.uTint, tint);
+      gl.uniform4f(solid.at.uFade, glow, alpha, walls, 0);
+      gl.bindVertexArray(mesh.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    };
+    // What stands on the island hides some of it, so it comes first.
+    for (let i = stage.items.length - 1; i >= 0; i--) if (stage.items[i].alpha === 1) paint(stage.items[i]);
+
+    const sky = this.#program("sky", SKY, crisp);
+    gl.useProgram(sky.program);
+    gl.uniformMatrix4fv(sky.at.uBack, false, invert(camera.view));
+    gl.uniform3fv(sky.at.uEye, camera.eye);
+    gl.uniform3fv(sky.at.uToLight, TO_SUN);
+    gl.uniform1i(sky.at.uNoise, 1);
+    gl.uniform1f(sky.at.uTime, time);
+    gl.bindVertexArray(this.#blank);
+    gl.depthMask(false);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.enable(gl.BLEND);
+    gl.useProgram(solid.program);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    if (stage.ghosts.length) {
+      gl.enable(gl.CULL_FACE);
+      for (const item of stage.ghosts) paint(item);
+      gl.disable(gl.CULL_FACE);
+    }
+    for (const item of stage.items) {
+      if (item.alpha === 1) continue;
+      // Only the nearest side of a clear figure shows.
+      gl.colorMask(false, false, false, false);
+      gl.depthMask(true);
+      paint(item);
+      gl.colorMask(true, true, true, true);
+      gl.depthMask(false);
+      paint(item);
+    }
+
+    const patch = this.#program("patch", PATCH);
+    gl.useProgram(patch.program);
+    gl.uniformMatrix4fv(patch.at.uView, false, camera.view);
+    gl.uniform1i(patch.at.uNoise, 1);
+    gl.uniform1f(patch.at.uTime, time);
+    gl.bindVertexArray(this.#strip);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
+    const lay = ({ at, size, kind, look, seed = 0 }) => {
+      gl.uniform4f(patch.at.uAt, ...at, size);
+      gl.uniform1i(patch.at.uKind, kind);
+      gl.uniform4fv(patch.at.uLook, look);
+      gl.uniform1f(patch.at.uSeed, seed);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    };
+    stage.patches.forEach(lay);
+
+    const ribbon = this.#program("ribbon", RIBBON);
+    gl.useProgram(ribbon.program);
+    gl.uniformMatrix4fv(ribbon.at.uView, false, camera.view);
+    gl.uniform3fv(ribbon.at.uEye, camera.eye);
+    gl.uniform1i(ribbon.at.uNoise, 1);
+    gl.uniform1f(ribbon.at.uTime, time);
+    for (const { from, to, wide, kind, bright, start } of stage.beams) {
+      gl.uniform3fv(ribbon.at.uFrom, from);
+      gl.uniform3fv(ribbon.at.uTo, to);
+      gl.uniform1f(ribbon.at.uWide, wide);
+      gl.uniform1i(ribbon.at.uKind, kind);
+      gl.uniform1f(ribbon.at.uBright, bright);
+      gl.uniform1f(ribbon.at.uStart, start);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    if (stage.mists.length) {
+      gl.useProgram(patch.program);
+      gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+      stage.mists.forEach(lay);
+    }
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    this.#develop(screen);
+  }
+
+  #develop({ scene, bloom: [a, b] }) {
+    const gl = this.#gl, blur = this.#program("blur", BLUR), bright = this.#program("bright", BRIGHT), develop = this.#program("develop", DEVELOP_DAY, !a);
+    const pass = (target, { program, at }, from) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target?.frame ?? null);
+      gl.viewport(0, 0, target?.width ?? scene.width, target?.height ?? scene.height);
+      gl.useProgram(program);
+      this.#bind(PICTURE, from.texture);
+      gl.uniform1i(at.uScene, PICTURE);
+    };
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(this.#blank);
+    if (a) {
+      for (const [to, how, from, step] of [[a, bright, scene], [b, blur, a, [1 / a.width, 0]], [a, blur, b, [0, 1 / a.height]]]) {
+        pass(to, how, from);
+        if (step) gl.uniform2fv(how.at.uStep, step);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+      this.#bind(GLOW, a.texture);
+    }
+    pass(null, develop, scene);
+    if (a) gl.uniform1i(develop.at.uBloom, GLOW);
+    gl.uniform1f(develop.at.uShade, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    for (const unit of [PICTURE, GLOW]) this.#bind(unit, null);
+    gl.bindVertexArray(null);
+    gl.enable(gl.DEPTH_TEST);
+  }
+}

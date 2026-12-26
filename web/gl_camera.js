@@ -8,6 +8,8 @@ const YAW = 28 * DEGREE, LOWEST = 42 * DEGREE, HIGHEST = 82 * DEGREE;
 const EASE_MS = 260, FIELD = 30 * DEGREE, NEAREST = 1.7, FARTHEST = 0.8;
 
 export class Camera {
+  /** Its two views, and how far it can be pushed: the table's own, unless told otherwise. */
+  limits = { diorama: DIORAMA, overhead: OVERHEAD, yaw: YAW, lowest: LOWEST, highest: HIGHEST, reach: 90 };
   yaw = 0;
   pitch = DIORAMA;
   overhead = false;
@@ -36,15 +38,15 @@ export class Camera {
   /** Glide to one of the two views, straight on and with everything in sight. */
   look(overhead) {
     this.overhead = overhead;
-    this.#ease = { yaw: this.yaw, pitch: this.pitch, zoom: this.zoom, to: overhead ? OVERHEAD : DIORAMA, spent: 0 };
+    this.#ease = { yaw: this.yaw, pitch: this.pitch, zoom: this.zoom, to: overhead ? this.limits.overhead : this.limits.diorama, spent: 0 };
   }
 
   /** Push the view around, by angles. Leaves the overhead view if that was on. */
   drag(yaw, pitch) {
     this.#ease = null;
     this.overhead = false;
-    this.yaw = clamp(this.yaw + yaw, -YAW, YAW);
-    this.pitch = clamp(this.pitch + pitch, LOWEST, HIGHEST);
+    this.yaw = clamp(this.yaw + yaw, -this.limits.yaw, this.limits.yaw);
+    this.pitch = clamp(this.pitch + pitch, this.limits.lowest, this.limits.highest);
   }
 
   /** Come closer, or stand back, by a factor. */
@@ -77,7 +79,7 @@ export class Camera {
       const span = (axis) => [Math.min(...seen.map((p) => p[axis])), Math.max(...seen.map((p) => p[axis]))];
       return { view, x: span(0), y: span(1) };
     };
-    let near = 6, far = 90;
+    let near = 6, far = this.limits.reach;
     for (let i = 0; i < 18; i++) {
       const middle = (near + far) / 2, at = place(middle);
       if (at.x[1] - at.x[0] < 1.96 && at.y[1] - at.y[0] < 1.96 - 2 * (above + under)) far = middle;

@@ -5,7 +5,7 @@
 
 import { DEEP } from "./gl_meshes.js";
 
-const HEAD = `#version 300 es
+export const HEAD = `#version 300 es
 precision highp float;
 precision highp int;
 `;
@@ -13,7 +13,7 @@ precision highp int;
 // Smooth noise, read from a small table of random numbers that the renderer makes when it starts. Working the
 // numbers out for every pixel instead costs several times as much.
 export const NOISE_SIZE = 256;
-const NOISE = `
+export const NOISE = `
 uniform sampler2D uNoise;
 float noise(vec2 p) {
   vec2 i = floor(p), f = p - i;
@@ -787,7 +787,7 @@ void main() {
 // ---- After the scene ----
 
 // One triangle that covers the whole picture.
-const COVER = `${HEAD}
+export const COVER = `${HEAD}
 out vec2 vPlace;
 void main() {
   vPlace = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0;
@@ -874,8 +874,12 @@ void main() {
   colour /= max(1.0 - max(colour.r, max(colour.g, colour.b)), 0.001);
   colour += texture(uBloom, vPlace).rgb * (0.55 / RANGE);
   #endif
+  #ifdef DAY
+  colour = film(colour * 0.7);
+  #else
   float vignette = smoothstep(0.38, 0.86, length(off * vec2(1.0, 1.08))) * 0.62;
   colour = film(colour * 0.86 * mix(vec3(1.0), vec3(0.50, 0.42, 0.40), vignette));
+  #endif
   colour = mix(colour, vec3(0.008, 0.010, 0.022), uShade);
   colour = mix(colour * 12.92, 1.055 * pow(colour, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, colour));
   // A grain finer than one step of the screen's colours hides the steps in the dark.
