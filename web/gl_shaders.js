@@ -676,7 +676,8 @@ uniform vec3 uEye, uToLight;
 uniform vec4 uIsles[5];  // Where each island is, how wide, and how brightly its Beacon burns.
 uniform vec4 uRing;      // The island pointed at, how wide the ring round it is, and how strong.
 uniform vec3 uSweep;     // Which way the Lighthouse looks, and how bright it is.
-uniform float uTime, uWarmth, uEdge;
+uniform vec4 uRisen, uBurning; // How far the cairn of each Confluence has risen, and how brightly it burns: NE, NW, SE, SW.
+uniform float uTime, uWarmth, uEdge, uDawn;
 out vec4 outColour;
 ${NOISE}
 void main() {
@@ -688,8 +689,16 @@ void main() {
     shore = min(shore, d);
     warm += uIsles[i].w * exp(-max(d, 0.0) * 2.6);
   }
+  // The cairns lie where the table's four quarters mirror each other, so one distance does for all.
+  float e = length(abs(p) - vec2(1.72)), high = 0.0, fire = 0.0;
+  int quarter = (p.x < 0.0 ? 1 : 0) + (p.y > 0.0 ? 2 : 0);
+  high = uRisen[quarter];
+  fire = uBurning[quarter];
+  shore = min(shore, e - 0.36 * high + (1.0 - high) * 2.0);
+  warm += fire * exp(-max(e - 0.36, 0.0) * 2.8) * 0.8;
   float wave = swell * 0.65 + chop * 0.35 - 0.5;
   vec3 deep = mix(vec3(0.010, 0.040, 0.075), vec3(0.018, 0.075, 0.105), swell), shallow = vec3(0.075, 0.23, 0.22);
+  deep = mix(deep, vec3(0.030, 0.115, 0.170) * (0.75 + 0.5 * swell), uDawn);
   vec3 base = mix(shallow, deep, smoothstep(0.0, 0.62, shore + wave * 0.25));
   // Engraved as a chart is: lines of foam that follow each coast, waves in rows, and the rhumb lines of the compass.
   float coast = smoothstep(0.55, 0.92, sin(shore * 34.0 - uTime * 1.1 + swell * 5.0)) * smoothstep(0.46, 0.06, shore);
@@ -712,8 +721,12 @@ void main() {
   // Light from the Beacons lies on the water in broken streaks.
   colour += vec3(1.0, 0.36, 0.05) * warm * (0.055 + 0.34 * smoothstep(0.60, 0.88, noise(p * vec2(9.0, 26.0) + uTime * vec2(0.12, -0.35)))) * mix(0.5, 1.0, wet);
   // Far under the four Confluence Waters something golden stirs.
-  float e = length(abs(p) - vec2(1.72)), stir = smoothstep(0.35, 1.0, sin(e * 17.0 - uTime * 1.3)) * exp(-e * e * 3.2) * (0.6 + 0.4 * sin(uTime * 0.5 + angle));
+  float stir = smoothstep(0.35, 1.0, sin(e * 17.0 - uTime * 1.3)) * exp(-e * e * 3.2) * (0.6 + 0.4 * sin(uTime * 0.5 + angle)) * (1.0 - 0.8 * high);
   colour = mix(colour, vec3(1.0, 0.52, 0.09) * 0.62, stir * 0.55 * wet);
+  // The dawn comes in low from behind the table, and lies amber on the backs of the waves.
+  float gild = smoothstep(0.50, 0.72, swell * 0.38 + chop * 0.42 + 0.10 + 0.13 * sin(p.y * 24.0 + swell * 9.0 - uTime * 0.6)) * uDawn * wet;
+  colour = mix(colour, vec3(1.0, 0.60, 0.24) * (0.50 + 0.30 * smoothstep(2.0, -3.4, p.y)), gild * 0.55);
+  colour *= mix(vec3(1.0), vec3(1.22, 1.06, 0.88), uDawn);
   float along = dot(p / max(r, 0.01), uSweep.xy), sweep = smoothstep(0.972, 0.998, along) * smoothstep(0.75, 1.3, r) * uSweep.z;
   colour += vec3(1.0, 0.66, 0.26) * sweep * (0.16 + 0.55 * chop) * (0.35 + 0.65 * wet);
   float ring = smoothstep(0.035, 0.012, abs(length(p - uRing.xy) - uRing.z)) * uRing.w;
@@ -761,9 +774,11 @@ void main() {
   float puff = noise(at * 0.95 - drift * 1.4) * 0.64 + noise(at * 2.5 + drift * 1.9) * 0.36;
   float edge = smoothstep(1.12, 0.52, best + (puff - 0.5) * 0.75);
   float hole = smoothstep(lit * 1.9 - 0.5, lit * 1.9, best + (puff - 0.5) * 0.7);
-  float amount = edge * mix(0.95, smoothstep(0.25, 0.66, puff), 0.62) * hole * (1.0 - lit) * bank.w;
+  float amount = edge * mix(0.95, smoothstep(0.25, 0.66, puff), parting.y < 0.3 ? 0.3 : 0.62) * hole * (1.0 - lit) * bank.w;
   float top = smoothstep(0.32, 0.70, puff);
   vec3 colour = mix(vec3(0.045, 0.055, 0.16), vec3(0.42, 0.47, 0.70), top * (side < 0.0 ? 1.0 : 0.8));
+  // A golden veil lies over the four Confluence Waters, whose fog keeps low.
+  if (parting.y < 0.3) colour = mix(vec3(0.34, 0.225, 0.17), vec3(0.92, 0.62, 0.29), top);
   colour = mix(colour, vec3(1.0, 0.49, 0.11), smoothstep(0.0, 0.7, lit));
   outColour = vec4(colour * amount * RANGE, amount);
 }`,

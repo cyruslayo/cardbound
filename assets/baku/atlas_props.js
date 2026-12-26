@@ -1,4 +1,4 @@
-// The landmarks of the Sunken Atlas, one for each charted island. Each stands on z = 0 about its own middle, and is lit up by the
+// The landmarks of the Sunken Atlas, one for each charted island, and the cairn that rises from each Confluence. Each stands on z = 0 about its own middle, and is lit up by the
 // game once its Beacon is: what glows has a material of its own, "Lamp glass".
 import { around, ball, band, box, deliver, finish, lathe, loft, material, mix, occludeApart, place, plate, reset, together, torus, tube } from "./lib/kit.js";
 
@@ -89,6 +89,20 @@ const foundry_anvil = finish("foundry_anvil", [
   loft([[-0.2, 0.004, 0.36, 0.372], [-0.09, 0.05, 0.33, 0.385], [0.13, 0.055, 0.33, 0.385]].map(([x, y, low, high]) => [[x, -y, low], [x, y, low], [x, y, high], [x, -y, high]]), bronze, { around: true, crease: 20 }),
   place(torus(0.265, 0.02, bronze, { sides: 18, fine: 5 }), { at: [0, 0, 0.13], turn: [0.32, 0.18, 0] }),
 ]);
-const all = [lighthouse, spire_monument, belfry_tower, tidal_gate, foundry_anvil];
+
+// The Confluence Cairn: a carved beacon plinth of sea stone, bound with gold, that carries a basin of light. Its foot is wide and
+// rough, because the sea comes up to the first step.
+const confluence_cairn = finish("confluence_cairn", [
+  lathe([[0, 0], [0.3, 0], [0.28, 0.055], [0.225, 0.07], [0.215, 0.13], [0, 0.13]], sea, { sides: 8, crease: 25 }),
+  // Boulders round the foot.
+  [[0.25, 0.09, 0.4], [-0.2, 0.18, 1.7]].map(([x, y, turned]) => place(ball(0.075, dark, { sides: 6, rings: 4 }), { at: [x, y, 0.045], size: [1.2, 1, 0.8], turn: [0, 0, turned] })),
+  // The shaft: eight sides, narrowing, with a waist where the golden ring holds it.
+  lathe([[0.15, 0.125], [0.118, 0.33], [0.128, 0.345], [0.108, 0.5], [0.142, 0.545], [0.142, 0.575], [0, 0.575]], sea, { sides: 8, crease: 25 }),
+  place(torus(0.13, 0.017, brass, { sides: 10, fine: 4 }), { at: [0, 0, 0.338] }),
+  // The basin, and the light in it.
+  lathe([[0.06, 0.572], [0.1, 0.61], [0.125, 0.655], [0.108, 0.655], [0, 0.63]], brass, { sides: 9, crease: 30 }),
+  place(ball(0.068, lamp, { sides: 6, rings: 4 }), { at: [0, 0, 0.69] }),
+]);
+const all = [lighthouse, spire_monument, belfry_tower, tidal_gate, foundry_anvil, confluence_cairn];
 occludeApart(all, { reach: 0.2 });
-return await deliver(all, { ...params, triangles: 2400, look: [1.6, 0, 0.35], far: 5.2, apart: 1.05 });
+return await deliver(all, { ...params, triangles: 2800, look: [1.6, 0, 0.35], far: 5.2, apart: 1.05 });

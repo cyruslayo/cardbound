@@ -2,7 +2,7 @@
 // plays a sound for each event and remembers best scores. The puzzles, rules, undo and easing live in core/.
 
 import { BUMP, Foley, SECRET_WIN, WIN } from "./audio.js";
-import { Atlas, SOUTH } from "./gl_atlas.js";
+import { Atlas, CALMED_BY, LIGHTHOUSE, OBELISKS, openPlaces } from "./gl_atlas.js";
 import { Camera } from "./gl_camera.js";
 import { apply } from "./gl_math.js";
 import { HALF } from "./gl_meshes.js";
@@ -40,6 +40,7 @@ const ui = {
   hands: $("#hands"), tableTools: $("#table-tools"), key: $("#key"), total: $("#total"),
   archive: $("#spread"), suitTitle: $("#suit-title"), openArchive: $("#open-archive"), openJournal: $("#open-journal"), closeJournal: $("#close-journal"),
   dot: $("#open-journal .dot"), soundLabel: $("#sound-label"), visuals: $("#visuals"), quality: $("#quality"), openMix: $("#open-mix"), mix: $("#mix"), mixCoast: $("#mix-coast"), mixEffects: $("#mix-effects"),
+  epilogue: $("#epilogue"), atlasSeal: $("#atlas-seal"), verse: $("#verse"), lastBeacons: $("#last-beacons"), lastObelisks: $("#last-obelisks"), toArchive: $("#epilogue-archive"),
   plaque: $("#plaque"), isle: $("#isle"), shrine: $("#shrine"), beacon: $("#beacon"), mystery: $("#mystery"), enter: $("#enter"), toAtlas: $("#to-atlas"),
   camera: $("#camera"), view: $("#view"), padToggle: $("#pad-toggle"), pad: $("#pad"), unsupported: $("#unsupported"),
 };
@@ -70,7 +71,13 @@ const PLACES = [
   { name: "The Skyward Spire", mood: [1.2, 1.14, 0.96] },
   { name: "The Amber Belfry", mood: [0.86, 0.8, 1.16] },
   { name: "The Drowned Lock", mood: [0.74, 0.98, 1.26] },
-  { name: "The Gilded Foundry" }, { name: "The Confluence Waters" },
+  { name: "The Gilded Foundry", mood: [1.75, 0.88, 0.46] },
+  // Gold and violet over the four seas, each leaning towards the two islands beside it.
+  { name: "Northeast Confluence", mood: [1.14, 1.0, 1.2] },
+  { name: "Northwest Confluence", mood: [1.12, 0.92, 1.24] },
+  { name: "Southeast Confluence", mood: [1.16, 0.98, 1.1] },
+  { name: "Southwest Confluence", mood: [1.24, 0.92, 1.04] },
+  { name: "The Sunken Lighthouse", mood: [1.5, 1.22, 1.3] },
 ];
 /** How long the camera takes down to an island, and then onto its card; and the same back up. */
 const DIVE_MS = 230, LAND_MS = 170;
@@ -81,9 +88,12 @@ function setText(element, text) {
 
 const readCard = (state, k) => state.subarray(20 + k * 14, 34 + k * 14);
 
-/** Match the canvas to the page, at `sharpness` times its full resolution. */
-function resize(sharpness) {
-  const ratio = Math.min(window.devicePixelRatio || 1, 2) * sharpness;
+/** From this width on, Crisp draws a little under one pixel for each of the page's: integrated graphics can not fill more in time. */
+const WIDE = 1440, WIDE_SHARE = 0.85;
+
+/** Match the canvas to the page, at `sharpness` times its full resolution. Crisp never draws more than one pixel for each of the page's. */
+function resize(sharpness, crisp) {
+  const dense = window.devicePixelRatio || 1, ratio = crisp ? Math.min(dense, 1) * (canvas.clientWidth > WIDE ? WIDE_SHARE : 1) : Math.min(dense, 2) * sharpness;
   const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
   const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
   if (canvas.width === width && canvas.height === height) return;
@@ -136,14 +146,15 @@ function store(key, value) {
   }
 }
 
-/** { visited, beacons, obelisks, seen, at }: islands visited, the fewest moves to each Beacon and obelisk, journal notes read, and where the Cartographer is. */
+/** { visited, beacons, obelisks, seen, at, epilogue, sealed }: islands visited, the fewest moves to each Beacon and obelisk, journal notes read, where the Cartographer is, and whether the Epilogue and the Atlas Seal were shown. Saves from before the last two have neither. */
 function readAtlas(count) {
-  const stored = readStored(ATLAS_KEY), moves = (from) => Object.fromEntries(Object.entries(from ?? {}).filter(([id, n]) => id in PLACES && Number.isInteger(n) && n > 0));
+  const stored = readStored(ATLAS_KEY), moves = (from) => Object.fromEntries(Object.entries(from ?? {}).filter(([id, n]) => /^\d+$/.test(id) && id < count && Number.isInteger(n) && n > 0));
   return {
     visited: Array.isArray(stored.visited) ? stored.visited.filter((id) => Number.isInteger(id) && id >= 0 && id < count) : [],
     beacons: moves(stored.beacons), obelisks: moves(stored.obelisks),
     seen: Array.isArray(stored.seen) ? stored.seen.filter((key) => typeof key === "string") : [],
     at: Number.isInteger(stored.at) && stored.at >= 0 && stored.at < count ? stored.at : 0,
+    epilogue: stored.epilogue === true, sealed: stored.sealed === true,
   };
 }
 
@@ -272,7 +283,7 @@ async function start() {
   }));
 
   const shrines = Array.from({ length: blood.atlas_count() }, (_, id) => ({
-    id: null, shrine: id, numeral: NUMERALS[id], suit: null, crease: 0, glass: false, lantern: false, spread: null,
+    id: null, shrine: id, numeral: NUMERALS[id], suit: null, crease: blood.atlas_crease(id), glass: false, lantern: false, spread: null,
     par: blood.atlas_shrine_par(id), secretPar: blood.atlas_secret_par(id), mood: PLACES[id].mood,
     title: new TextDecoder().decode(readBytes(blood.read_atlas_title(id, bytes, LAYOUT_BYTES))),
   }));
@@ -309,16 +320,18 @@ async function start() {
   let aimed = null; // The island or water under the mouse, or that was tapped last though nobody can go there.
   let told = ""; // What the plaque was last painted from.
 
-  const progress = () => ({
-    visited: shrines.map((_, id) => voyage.visited.includes(id)), lit: shrines.map((_, id) => id in voyage.beacons),
-    awake: 0 in voyage.obelisks,
-  });
+  function progress() {
+    const lit = shrines.map((_, id) => id in voyage.beacons), claimed = shrines.map((_, id) => id in voyage.obelisks);
+    return { visited: shrines.map((_, id) => voyage.visited.includes(id)), lit, claimed, open: openPlaces(lit, claimed), awake: OBELISKS.some((id) => claimed[id]), dawn: lit[LIGHTHOUSE] };
+  }
+  const isOpen = (id) => progress().open[id];
+  const count = (which) => Object.keys(which).length, whole = () => count(voyage.beacons) === shrines.length && count(voyage.obelisks) === OBELISKS.length;
   const saveVoyage = () => store(ATLAS_KEY, voyage);
   /** Hands the state of the voyage to all that shows it. */
   function showVoyage() {
     const now = progress(), lit = now.lit.filter(Boolean).length;
     if (renderer) renderer.atlas.progress = now;
-    foley.setSpirit(now.awake ? 4 : Math.min(lit, 3));
+    foley.setSpirit(now.dawn ? 5 : now.awake ? 4 : Math.min(lit, 3));
     const page = readJournal(now);
     ui.dot.hidden = notesIn(page).every((key) => voyage.seen.includes(key));
     return page;
@@ -339,6 +352,23 @@ async function start() {
     ui.openJournal.setAttribute("aria-expanded", false);
     if (document.activeElement === document.body) ui.openJournal.focus({ focusVisible: false });
   }
+
+  /** The Cartographer's Epilogue. It comes once by itself, with the first dawn, and once more with the Atlas Seal when nothing is left to find. */
+  function showEpilogue() {
+    if (ui.epilogue.open) return;
+    if (journal.open) closeJournal();
+    voyage.epilogue = true;
+    voyage.sealed = whole();
+    saveVoyage();
+    ui.epilogue.classList.toggle("whole", voyage.sealed);
+    ui.atlasSeal.hidden = !voyage.sealed;
+    setText(ui.lastBeacons, `${count(voyage.beacons)} / ${shrines.length}`);
+    setText(ui.lastObelisks, `${count(voyage.obelisks)} / ${OBELISKS.length}`);
+    setText(ui.verse, voyage.sealed ? "Every Beacon burns, and both old stones are awake. There is no fog left on the page, and nothing I would draw again."
+      : "Where I drew fog, there is water. Where I drew water, there are names. I leave the lamp lit, for whoever sails here next.");
+    ui.epilogue.showModal();
+  }
+  journal.onEpilogue = showEpilogue;
 
   /** What the page looks like on the Atlas, or with a card in play. */
   function dress() {
@@ -421,17 +451,20 @@ async function start() {
 
   /** The plaque: where the Cartographer is, or what is pointed at. */
   function showPlaque() {
-    const { atlas } = renderer, id = aimed ?? atlas.heading, here = id === atlas.heading, key = `${id} ${here} ${atlas.moving} ${Object.keys(voyage.beacons)} ${Object.keys(voyage.obelisks)} ${voyage.visited}`;
+    const { atlas } = renderer, id = aimed ?? atlas.heading, here = id === atlas.heading, key = `${id} ${atlas.heading} ${atlas.moving} ${Object.keys(voyage.beacons)} ${Object.keys(voyage.obelisks)} ${voyage.visited}`;
     if (key === told) return;
     told = key;
     const shrine = shrines[id], lit = id in voyage.beacons, mystery = Boolean(shrine?.secretPar) && lit && !(id in voyage.obelisks);
-    setText(ui.isle, PLACES[Math.min(id, 5)].name);
-    setText(ui.shrine, shrine ? `${shrine.numeral} · ${shrine.title}` : "The fog is too thick to sail");
-    setText(ui.beacon, !shrine ? "" : lit ? "Beacon Lit" : voyage.visited.includes(id) ? "Beacon Dark" : "Uncharted");
+    const open = isOpen(id);
+    setText(ui.isle, PLACES[id].name);
+    setText(ui.shrine, open ? `${shrine.numeral} · ${shrine.title}` : id === LIGHTHOUSE ? "Its brass door waits for the four outer Beacons, and for one Ancient Obelisk."
+      : `Veiled. The Beacons of ${CALMED_BY[id].map((k) => PLACES[k].name.replace(/^T/, "t")).join(" and ")} calm these waters.`);
+    setText(ui.beacon, !open ? "" : lit ? "Beacon Lit" : voyage.visited.includes(id) ? "Beacon Dark" : "Uncharted");
     ui.beacon.classList.toggle("lit", lit);
     ui.mystery.hidden = !mystery;
-    ui.enter.hidden = !shrine;
-    setText(ui.enter, here ? "Enter Shrine" : "Set Sail");
+    ui.enter.hidden = !open;
+    // The Lighthouse stands on the Hearth, so one walks between them.
+    setText(ui.enter, here ? "Enter Shrine" : id + atlas.heading === LIGHTHOUSE && !(id && atlas.heading) ? "Walk Over" : "Set Sail");
   }
 
   /** Sails to an island, or goes in if the Cartographer is there. */
@@ -439,7 +472,7 @@ async function start() {
     const { atlas } = renderer;
     aimed = null;
     eager = false;
-    if (id >= SOUTH) return void (aimed = id);
+    if (!isOpen(id)) return void (aimed = id);
     if (id === atlas.heading) return enter();
     atlas.go(id);
     foley.play(1);
@@ -452,12 +485,13 @@ async function start() {
   function chartKey(event) {
     const key = event.key.toLowerCase(), way = ARROWS[key];
     if (way) {
-      const next = Atlas.beside(aimed !== null && aimed <= SOUTH ? aimed : renderer.atlas.heading, way);
+      const next = Atlas.beside(aimed ?? renderer.atlas.heading, way);
+      point = null; // A mouse that only lies there does not point at anything now.
       if (next !== null && next !== renderer.atlas.heading) visit(next);
       else if (next !== null) aimed = null;
     } else if (key === "enter" || key === " ") {
       if (event.target.closest?.("button, input, dialog")) return false;
-      if (aimed === null || aimed < SOUTH) visit(aimed ?? renderer.atlas.heading);
+      visit(aimed ?? renderer.atlas.heading);
     } else return false;
     return true;
   }
@@ -968,7 +1002,7 @@ async function start() {
   ui.back.addEventListener("click", putAway);
   ui.toAtlas.addEventListener("click", putAway);
   ui.enter.addEventListener("click", () => {
-    visit(aimed !== null && aimed < SOUTH ? aimed : renderer.atlas.heading);
+    visit(aimed ?? renderer.atlas.heading);
     ui.enter.blur();
   });
   // The mouse never gives a button up there the focus, not even when a dialog hands it back: Enter and Space belong to the table.
@@ -976,6 +1010,10 @@ async function start() {
     if (!event.target.closest("#mix")) event.preventDefault();
   });
   ui.openArchive.addEventListener("click", showArchive);
+  ui.toArchive.addEventListener("click", () => {
+    ui.epilogue.close();
+    showArchive();
+  });
   ui.openJournal.addEventListener("click", showJournal);
   ui.closeJournal.addEventListener("click", closeJournal);
   ui.openMix.addEventListener("click", () => {
@@ -1029,7 +1067,7 @@ async function start() {
     window.addEventListener(gesture, () => foley.unlock(), { capture: true });
   }
   window.addEventListener("keydown", (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey || ui.archive.open || !renderer) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || ui.archive.open || ui.epilogue.open || !renderer) return;
     if (event.key.toLowerCase() === "j" && (charting || active?.shrine !== undefined) && !passage) {
       event.preventDefault();
       if (!event.repeat) journal.open ? closeJournal() : showJournal();
@@ -1077,6 +1115,8 @@ async function start() {
   showSuit(suit);
   // A tall screen has room to look at the chart from higher up.
   if (innerHeight > innerWidth) chart.pitch = 1.2;
+  if (!isOpen(voyage.at)) voyage.at = 0;
+  renderer.atlas.progress = progress();
   renderer.atlas.land(voyage.at);
   showSound();
   showAtlas();
@@ -1089,6 +1129,7 @@ async function start() {
   });
   canvas.addEventListener("webglcontextrestored", () => {
     renderer = new Renderer(canvas, parts);
+    renderer.atlas.progress = progress();
     renderer.atlas.land(voyage.at);
     passage = chart.dive = null;
     camera.approach = 1;
@@ -1102,7 +1143,7 @@ async function start() {
   // screen of 60 a second, as one long pause says nothing about how fast the picture is drawn.
   const LOT = 60, LATE_MS = 21;
   function pace(ms) {
-    // Crisp is crisp: it always draws every pixel of the screen.
+    // Crisp keeps to the one size that it has for this window.
     if (crisp || document.hidden || ms > 250) return;
     seen++;
     if (ms > LATE_MS) late++;
@@ -1125,9 +1166,11 @@ async function start() {
     const over = point && !passage && !fingers.size ? atlas.pick(chart.screenToWorldRay(...point, wide, high)) : null;
     if (over !== null || point) aimed = over !== null && over !== atlas.heading ? over : point ? null : aimed;
     atlas.hover = over;
-    canvas.classList.toggle("open", over !== null && over < SOUTH);
+    canvas.classList.toggle("open", over !== null && isOpen(over));
     atlas.still = calm.matches;
+    atlas.held = Boolean(passage);
     atlas.pose(ms, clock);
+    if (atlas.dawn === 1 && !passage && !journal.open && (!voyage.epilogue || (whole() && !voyage.sealed))) showEpilogue();
     if (eager && !atlas.moving) enter();
     showPlaque();
     chart.tick(ms);
@@ -1161,7 +1204,7 @@ async function start() {
     }
     if (renderer) {
       pace(ms);
-      resize(sharpness);
+      resize(sharpness, crisp);
       if (!calm.matches) clock += Math.min(ms, 100) / 1000;
       if (charting) {
         drawAtlas(Math.min(ms, 100));

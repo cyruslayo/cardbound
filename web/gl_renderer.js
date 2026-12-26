@@ -52,7 +52,7 @@ const MODEL_PARTS = {
   bridge: ["arch_kit", ["bridge_deck"]],
   portalGems: ["arch_kit", ["portal_gems"]],
   // The landmarks of the Atlas, each apart from the lamp in it.
-  ...Object.fromEntries(["lighthouse", "spire_monument", "belfry_tower", "tidal_gate", "foundry_anvil"].flatMap((name) => [
+  ...Object.fromEntries(["lighthouse", "spire_monument", "belfry_tower", "tidal_gate", "foundry_anvil", "confluence_cairn"].flatMap((name) => [
     [name, ["atlas_props", [name], undefined, "body"]], ...(name === "foundry_anvil" ? [] : [[`${name}Lamp`, ["atlas_props", [name], undefined, "lamp"]]]),
   ])),
 };
@@ -174,6 +174,9 @@ export class Renderer {
     gl.uniform4fv(at["uIsles[0]"], atlas.isles);
     gl.uniform4fv(at.uRing, atlas.ring);
     gl.uniform3fv(at.uSweep, atlas.sweep);
+    gl.uniform4fv(at.uRisen, atlas.risen);
+    gl.uniform4fv(at.uBurning, atlas.burning);
+    gl.uniform1f(at.uDawn, atlas.dawn);
     gl.bindVertexArray(this.#sea.vao);
     gl.drawArrays(gl.TRIANGLES, 0, this.#sea.count);
   }
@@ -501,7 +504,7 @@ export class Renderer {
     gl.uniform3fv(solid.at.uEye, camera.eye);
     gl.uniform3fv(solid.at.uToLight, TO_LIGHT);
     gl.uniform2fv(solid.at.uMat, scene.mat);
-    const warmth = 1 + 0.02 * Math.sin(time * 1.7) + 0.014 * Math.sin(time * 4.3 + 1);
+    const warmth = 1 + 0.3 * (scene.dawn ?? 0) + 0.02 * Math.sin(time * 1.7) + 0.014 * Math.sin(time * 4.3 + 1);
     gl.uniform1f(solid.at.uWarmth, warmth);
     gl.uniform4fv(solid.at.uLamp, scene.lamp ?? CLEAR);
     gl.uniform4fv(solid.at.uMoon, scene.moon ?? CLEAR);
@@ -533,7 +536,7 @@ export class Renderer {
 
     gl.enable(gl.BLEND);
     gl.depthMask(false);
-    if (scene === this.atlas) this.#drawBanks({ camera, time });
+    if (scene === this.atlas && scene.foggy) this.#drawBanks({ camera, time });
     const glows = scene.lamp || scene.moon;
     if (glows) {
       this.#drawLight(scene, camera, time, true);
@@ -567,7 +570,7 @@ export class Renderer {
     gl.bindVertexArray(this.#fogPlane.vao);
     for (const [height, density, speed] of [[0.15, 0.4, 0.035], [0.65, 0.27, -0.05]].slice(crisp ? 2 : 0)) {
       gl.uniform1f(fog.at.uHeight, height);
-      gl.uniform1f(fog.at.uDensity, density);
+      gl.uniform1f(fog.at.uDensity, density * (1 - 0.8 * (scene.dawn ?? 0)));
       gl.uniform2f(fog.at.uDrift, time * speed + height * 9, time * speed * 0.4);
       gl.drawArrays(gl.TRIANGLES, 0, this.#fogPlane.count);
     }

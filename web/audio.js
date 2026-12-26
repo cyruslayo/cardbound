@@ -198,6 +198,8 @@ export function playEvents(ctx, out, events, now = ctx.currentTime) {
 const midi = (note) => 440 * 2 ** ((note - 69) / 12);
 /** D Dorian without its half steps, from the D below middle C, and what the pad plays under it, a chord every twelve seconds. */
 const HARP = [50, 53, 55, 57, 60, 62, 65, 67, 69, 72, 74], CHORDS = [[38, 45, 53, 57], [41, 48, 53, 60], [36, 43, 52, 60], [43, 50, 55, 59]];
+/** By dawn the coast has gone over to D major: wide chords of the major ninth, and a harp that keeps to the open notes of them. */
+const DAWN_HARP = [50, 54, 57, 59, 62, 64, 66, 69, 71, 74, 76], DAWN_CHORDS = [[38, 45, 54, 61, 64], [43, 50, 59, 66, 69], [38, 45, 57, 61, 64], [45, 52, 61, 68, 71]];
 const CHORD = 12, THEME = [[0, 62], [1.5, 65], [2.25, 67], [3, 69], [4.5, 72], [6, 69], [7.5, 67], [8.25, 65], [9, 64], [10.5, 62]];
 
 /** Six seconds of pink noise, by Paul Kellet's filter, whose end runs into its beginning. */
@@ -220,7 +222,8 @@ function pinkNoise(ctx) {
 
 /**
  * Surf, the hum of the observatory's hearth, and a harp that never plays the same thing twice. `spirit` is how far the Atlas has
- * come alive: 0 a harp alone, 1 a warm pad under it, 2 or 3 glass bells above, and 4 the theme of the awakened Lighthouse.
+ * come alive: 0 a harp alone, 1 a warm pad under it, 2 or 3 glass bells above, 4 the theme of the awakened Lighthouse,
+ * and 5 the Golden Dawn: long major ninths and sea bells over a calm morning surf.
  * All of it is planned a little ahead of time by `plan`, so that it can also be rendered without a loudspeaker.
  */
 export class Soundscape {
@@ -284,7 +287,7 @@ export class Soundscape {
     // After a pause, go on from now and not from all that was missed.
     for (const key in at) if (at[key] < until - 4) at[key] = until - 0.5;
     while (at.swell < until) {
-      const long = 8 + Math.random() * 4, high = 0.10 + Math.random() * 0.05;
+      const calm = this.spirit >= 5, long = (calm ? 11 : 8) + Math.random() * 4, high = (0.10 + Math.random() * 0.05) * (calm ? 0.62 : 1);
       this.#surf.gain.setTargetAtTime(high, at.swell, long * 0.16);
       this.#surf.gain.setTargetAtTime(0.035, at.swell + long * 0.42, long * 0.2);
       // The wave breaks as it is highest, and hisses back down the shingle.
@@ -293,20 +296,23 @@ export class Soundscape {
       at.swell += long;
     }
     while (at.chord < until) {
-      if (this.spirit >= 1) this.#pad(at.chord, CHORDS[this.#chord % CHORDS.length]);
-      if (this.spirit >= 4 && this.#chord % 2 === 0) for (const [beat, note] of THEME) this.#pluck(at.chord + beat, note + 12, 0.055);
+      const chords = this.spirit >= 5 ? DAWN_CHORDS : CHORDS;
+      if (this.spirit >= 1) this.#pad(at.chord, chords[this.#chord % chords.length]);
+      if (this.spirit === 4 && this.#chord % 2 === 0) for (const [beat, note] of THEME) this.#pluck(at.chord + beat, note + 12, 0.055);
       this.#chord++;
       at.chord += CHORD;
     }
     while (at.note < until) {
       // It wanders by small steps, and now and then lets a second string ring with the first.
       this.#last = Math.min(Math.max(this.#last + Math.floor(Math.random() * 5) - 2, 0), HARP.length - 1);
-      this.#pluck(at.note, HARP[this.#last], 0.075);
-      if (Math.random() < 0.3) this.#pluck(at.note + 0.19, HARP[Math.min(this.#last + 2, HARP.length - 1)], 0.05);
+      const harp = this.spirit >= 5 ? DAWN_HARP : HARP;
+      this.#pluck(at.note, harp[this.#last], 0.075);
+      if (Math.random() < 0.3) this.#pluck(at.note + 0.19, harp[Math.min(this.#last + 2, HARP.length - 1)], 0.05);
       at.note += (this.spirit >= 4 ? 2.4 : 2.8) + Math.random() * 2.6;
     }
     while (at.bell < until) {
-      if (this.spirit >= 2) this.#bell(at.bell, HARP[5 + Math.floor(Math.random() * 6)] + 24);
+      if (this.spirit >= 5) this.#seaBell(at.bell, DAWN_HARP[4 + Math.floor(Math.random() * 6)] + 12);
+      else if (this.spirit >= 2) this.#bell(at.bell, HARP[5 + Math.floor(Math.random() * 6)] + 24);
       at.bell += (this.spirit >= 3 ? 3.5 : 5.5) + Math.random() * 4;
     }
   }
@@ -324,10 +330,19 @@ export class Soundscape {
     for (const [ratio, gain, length] of [[1, 0.011, 3.4], [2.76, 0.004, 1.7], [5.4, 0.0015, 0.8]]) tone(this.#ctx, this.#echo, at, { from: midi(note) * ratio, gain, attack: 0.006, length });
   }
 
+  /** A bell on a buoy, far out: a soft strike with the uneven overtones of cast bronze, rocked once more by the swell. */
+  #seaBell(at, note) {
+    for (const [delay, loud] of [[0, 1], [0.9 + Math.random() * 0.5, 0.4]]) {
+      for (const [ratio, gain, length] of [[0.5, 0.008, 4.2], [1, 0.013, 3.8], [1.19, 0.006, 2.9], [2, 0.005, 2.2], [2.74, 0.003, 1.5]]) {
+        tone(this.#ctx, this.#echo, at + delay, { from: midi(note) * ratio, gain: gain * loud, attack: 0.012, length });
+      }
+    }
+  }
+
   #pad(at, chord) {
-    const ctx = this.#ctx, soft = ctx.createBiquadFilter(), swell = ctx.createGain(), loud = this.spirit >= 4 ? 0.02 : 0.012;
+    const ctx = this.#ctx, soft = ctx.createBiquadFilter(), swell = ctx.createGain(), dawn = this.spirit >= 5, loud = dawn ? 0.017 : this.spirit >= 4 ? 0.02 : 0.012;
     soft.type = "lowpass";
-    soft.frequency.value = this.spirit >= 4 ? 900 : 560;
+    soft.frequency.value = dawn ? 1150 : this.spirit >= 4 ? 900 : 560;
     swell.gain.setValueAtTime(0, at);
     swell.gain.linearRampToValueAtTime(loud, at + 3.5);
     swell.gain.setValueAtTime(loud, at + CHORD - 1.5);
@@ -396,7 +411,7 @@ export class Foley {
     this.#coast.gain.setTargetAtTime(this.balance.coast, this.#ctx.currentTime, 0.1);
   }
 
-  /** How far the Atlas has come alive, from 0 to 4. */
+  /** How far the Atlas has come alive, from 0 to 5. */
   setSpirit(spirit) {
     this.#spirit = spirit;
     if (this.#scape) this.#scape.spirit = spirit;

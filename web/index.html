@@ -89,19 +89,24 @@
     #journal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     #journal h2 { margin: 0; color: #f0d08a; font: italic 22px/1.2 Georgia, serif; }
     #journal-head button { padding: 2px 14px; background: rgb(48 29 18 / 0.7); }
-    #web { position: relative; aspect-ratio: 1 / 0.82; margin-top: 4px; }
+    #web { position: relative; aspect-ratio: 1 / 0.91; margin-top: 4px; }
     #sightlines { position: absolute; inset: 0; width: 100%; height: 100%; }
     #sightlines path { vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-width: 2; stroke: #a98553; }
     #sightlines .fog { stroke: #7d735f; stroke-dasharray: 1 8; opacity: 0.6; }
     #sightlines .sight { stroke: #c9a2ff; stroke-dasharray: 2 7; stroke-width: 2.6; }
     #sightlines .gold { stroke: #ffc552; stroke-width: 2.6; }
-    .node { position: absolute; display: grid; justify-items: center; width: 126px; min-height: 0; padding: 5px 4px; border: 0; border-radius: 12px; background: none; color: #ecdcbc; line-height: 1.2; transform: translate(-50%, -30px); }
+    #sightlines .rumour { stroke: #ffc552; stroke-dasharray: 2 7; stroke-width: 2.6; }
+    #sightlines .known { stroke-dasharray: none; stroke-width: 2.2; opacity: 0.8; }
+    .node { position: absolute; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; width: 126px; min-height: 0; padding: 5px 4px; border: 0; border-radius: 12px; background: none; color: #ecdcbc; line-height: 1.2; transform: translate(-50%, -30px); }
     .node:hover:not(:disabled) { background: rgb(255 214 140 / 0.09); }
     .node[aria-pressed="true"] { background: rgb(255 214 140 / 0.15); }
     .node svg { width: 50px; height: 50px; padding: 9px; border: 2px solid #a98553; border-radius: 50%; background: #34221a; fill: none; stroke: #e6c98f; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .node .place { margin-top: 3px; font: italic 14px/1.15 Georgia, serif; text-shadow: 0 1px 3px #1a0f08, 0 0 5px #1a0f08; }
+    .node .place { margin-top: 3px; font: italic 14px/1.15 Georgia, serif; text-shadow: 0 1px 3px #1a0f08, 0 0 5px #1a0f08; padding: 0 3px; border-radius: 6px; background: rgb(50 35 23 / 0.86); }
     .node .badge { margin-top: 2px; white-space: nowrap; padding: 1px 7px; border-radius: 8px; background: #201510; color: #cbb692; font-size: 12px; }
     .node.uncharted svg { border-style: dashed; border-color: #7d735f; stroke: #94876d; background: #2a201a; }
+    .node.veiled svg { border-style: dotted; border-color: #b08a45; stroke: #a98f5e; background: #33261a; }
+    .node.sealed svg { border-color: #8a6a3c; stroke: #b79a63; }
+    .node.open svg { border-color: #ffc552; stroke: #ffd98a; animation: ember 2.2s ease-in-out infinite; }
     .node.lit svg, .node.charted svg { border-color: #ffc552; stroke: #ffd98a; }
     .node.charted svg { background: #6a4412; box-shadow: 0 0 16px rgb(255 190 70 / 0.55); }
     .node.lit .badge { color: #ffcf70; }
@@ -110,22 +115,26 @@
     .node.more .badge { background: #5a3608; color: #ffc85c; }
     @keyframes ember { 50% { box-shadow: 0 0 20px 6px rgb(255 170 30 / 0.6); } }
     .node.fresh::after { content: ""; position: absolute; top: 5px; left: calc(50% + 18px); width: 11px; height: 11px; border-radius: 50%; background: #ffb52e; }
-    .rumor { position: absolute; z-index: 1; width: 132px; margin: 0; color: #dcc2ff; font: italic 13px/1.2 Georgia, serif; text-align: center; text-shadow: 0 1px 3px #1a0f08, 0 0 6px #1a0f08; transform: translate(-50%, -50%); pointer-events: none; }
-    .rumor.belfry-hearth { left: 32%; top: 63%; }
-    .rumor.hearth-lighthouse { left: 67%; top: 36%; }
+    .rumor { position: absolute; z-index: 1; width: 128px; margin: 0; color: #dcc2ff; font: italic 13px/1.2 Georgia, serif; text-align: center; text-shadow: 0 1px 3px #1a0f08, 0 0 6px #1a0f08; transform: translate(-50%, -50%); pointer-events: none; }
+    .rumor.rumour { color: #ffd27a; }
+    .rumor.of-hearth { left: 15%; top: 65%; }
+    .rumor.of-foundry { left: 85%; top: 65%; }
     #field-note { min-height: 118px; padding: 10px 14px 12px; border-top: 1px solid rgb(214 170 100 / 0.45); }
     #field-note h3 { margin: 0 0 4px; color: #f0d08a; font: 17px/1.3 Georgia, serif; }
     #field-note p { margin: 0 0 5px; font: italic 16px/1.4 Georgia, serif; }
+    #field-note button { min-height: 38px; margin-top: 2px; border-color: #e2b65c; }
     #field-note .fresh::before { content: "•"; margin-right: 7px; color: #ffb52e; }
     @media (max-width: 600px) {
       #journal, body.charting #journal { inset: 0; margin: auto; width: calc(100% - 22px); max-height: calc(100% - 22px); padding: 12px 10px 12px; }
       body.charting #journal { inset-block: 62px 0; max-height: calc(100% - 76px); }
-      #web { aspect-ratio: 1 / 1.14; }
+      #web { aspect-ratio: 1 / 1.3; }
       .node { width: 108px; }
       .node svg { width: 44px; height: 44px; padding: 7px; }
       .node .place { font-size: 13px; }
-      .rumor.belfry-hearth { left: 21%; top: 72%; width: 118px; }
-      .rumor.hearth-lighthouse { left: 79%; top: 36.5%; width: 108px; }
+      .node.more .badge { white-space: normal; max-width: 92px; }
+      .rumor { width: 100px; font-size: 12px; }
+      .rumor.of-hearth { left: 15.5%; }
+      .rumor.of-foundry { left: 84.5%; }
       body:has(#journal[open]) #plaque { visibility: hidden; }
       #field-note { min-height: 128px; padding-inline: 8px; }
     }
@@ -152,10 +161,34 @@
       body.charting #title { font-size: 12px; letter-spacing: 0.05em; }
       body.charting #subtitle { font-size: 12px; }
       #pills { gap: 2px; }
-      #web { aspect-ratio: 1 / 1.28; }
+      #web { aspect-ratio: 1 / 1.44; }
+      .node { width: 102px; }
       .node .badge { padding-inline: 5px; font-size: 11px; }
     }
-    @media (prefers-reduced-motion: reduce) { .dot, .node.more svg { animation: none; } #plaque { transition: none; } }
+    @media (prefers-reduced-motion: reduce) { .dot, .node.more svg, .node.open svg { animation: none; } #plaque { transition: none; } }
+
+    /* The Epilogue lies low on the table, so that the dawn can be seen over it. */
+    #epilogue { width: min(560px, calc(100% - 24px)); margin: auto auto max(26px, env(safe-area-inset-bottom)); padding: 22px 30px 24px; border: 3px double #f0cd74; border-radius: 12px; color: #f3e4c4; text-align: center;
+      background: radial-gradient(110% 100% at 50% 0%, rgb(255 178 80 / 0.3), transparent 70%), rgb(36 22 16 / 0.93); box-shadow: 0 18px 60px rgb(0 0 0 / 0.55), 0 0 70px rgb(255 190 90 / 0.3); }
+    #epilogue[open] { animation: rise 0.7s ease-out; }
+    #epilogue::backdrop { background: linear-gradient(transparent 30%, rgb(30 14 6 / 0.5)); }
+    @keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+    #epilogue h2 { margin: 0; color: #ffdf98; font: 27px/1.2 Georgia, serif; text-wrap: balance; }
+    #verse { margin: 9px auto 14px; max-width: 27em; font: italic 17px/1.45 Georgia, serif; text-wrap: pretty; }
+    #tally { display: flex; justify-content: center; gap: 34px; margin: 0 0 18px; }
+    #tally div { display: flex; flex-direction: column-reverse; }
+    #tally dt { color: #dcc7a0; font-size: 14px; }
+    #tally dd { margin: 0; color: #ffd27a; font: 25px/1.2 Georgia, serif; font-variant-numeric: tabular-nums; }
+    #tally div + div dd { color: #d9bbff; }
+    #atlas-seal { margin: 0 auto 8px; }
+    #atlas-seal svg { display: block; width: 92px; margin: 0 auto 2px; filter: drop-shadow(0 0 16px rgb(255 190 70 / 0.65)); }
+    #atlas-seal p { margin: 0; color: #ffd27a; font: italic 16px/1.2 Georgia, serif; }
+    #epilogue form { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    #sail-on { border-color: #e2b65c; background: #e2b65c; color: #2a190e; font-weight: 600; }
+    #sail-on:hover { background: #f0c871; }
+    #sail-on:active { background: #cda14a; }
+    @media (max-width: 480px) { #epilogue { padding: 16px 14px 16px; } #epilogue h2 { font-size: 22px; } #verse { font-size: 16px; } #epilogue form button { flex: 1 1 100%; } }
+    @media (prefers-reduced-motion: reduce) { #epilogue[open] { animation: none; } }
 
     main { flex: 1; min-height: 0; position: relative; }
     canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
@@ -549,6 +582,13 @@
       <div id="web"><svg id="sightlines" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg></div>
       <div id="field-note" role="status"></div>
     </dialog>
+    <dialog id="epilogue" aria-labelledby="epilogue-title">
+      <div id="atlas-seal" hidden><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#gold-seal"/></svg><p>The Atlas Seal</p></div>
+      <h2 id="epilogue-title">The Sunken Atlas Remembers Its Shores</h2>
+      <p id="verse"></p>
+      <dl id="tally"><div><dt>Beacons Lit</dt><dd id="last-beacons"></dd></div><div><dt>Ancient Obelisks</dt><dd id="last-obelisks"></dd></div></dl>
+      <form method="dialog"><button id="sail-on">Sail the Dawn Atlas</button><button type="button" id="epilogue-archive">Explore the Archive</button></form>
+    </dialog>
     <div id="banner">
       <div id="seal"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#gold-seal"/></svg></div>
       <div role="status">
@@ -598,17 +638,17 @@
   </footer>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=22",
-    "./gl_atlas.js": "./gl_atlas.js?v=22",
-    "./gl_camera.js": "./gl_camera.js?v=22",
-    "./gl_gltf.js": "./gl_gltf.js?v=22",
-    "./gl_math.js": "./gl_math.js?v=22",
-    "./gl_meshes.js": "./gl_meshes.js?v=22",
-    "./gl_renderer.js": "./gl_renderer.js?v=22",
-    "./gl_scene.js": "./gl_scene.js?v=22",
-    "./gl_shaders.js": "./gl_shaders.js?v=22",
-    "./journal.js": "./journal.js?v=22"
+    "./audio.js": "./audio.js?v=23",
+    "./gl_atlas.js": "./gl_atlas.js?v=23",
+    "./gl_camera.js": "./gl_camera.js?v=23",
+    "./gl_gltf.js": "./gl_gltf.js?v=23",
+    "./gl_math.js": "./gl_math.js?v=23",
+    "./gl_meshes.js": "./gl_meshes.js?v=23",
+    "./gl_renderer.js": "./gl_renderer.js?v=23",
+    "./gl_scene.js": "./gl_scene.js?v=23",
+    "./gl_shaders.js": "./gl_shaders.js?v=23",
+    "./journal.js": "./journal.js?v=23"
   } }</script>
-  <script type="module" src="./main.js?v=22" onerror="document.querySelector('#unloaded').hidden = false"></script>
+  <script type="module" src="./main.js?v=23" onerror="document.querySelector('#unloaded').hidden = false"></script>
 </body>
 </html>

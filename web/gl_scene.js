@@ -397,7 +397,8 @@ export class Scene {
   /** What floats or lies in the water of one side, for its ripples. `place` turns a room into a place on the table. */
   #ripples(model, face, { state, fold, tide, realms, poses }, place, k = 0) {
     const out = new Float32Array(12);
-    if (!tide?.[0]) return out;
+    // A single card may have water without a moon to pull at it.
+    if (realms && !tide?.[0]) return out;
     let n = 0;
     if (realms) {
       const float = (at, col, row, kind, speed) => {
@@ -417,7 +418,7 @@ export class Scene {
       const [x, , z] = place(col, row);
       out.set([x, z, kind, speed], 4 * n++);
     };
-    if (tide[1] && tide[2] === face) put(tide[3], tide[4], 2, this.#skiff.speed);
+    if (tide?.[1] && tide[2] === face) put(tide[3], tide[4], 2, this.#skiff.speed);
     for (const [col, row] of this.#sunken(model, state, face, fold)) put(col, row, 1, 0);
     return out;
   }
@@ -937,7 +938,7 @@ export class Scene {
         if (size < 0.02) return;
         up = [stood.sheet[4], stood.sheet[5], stood.sheet[6]];
         at = stood.at;
-        if (tide?.[0]) high = mix(BEAD, SUNK, this.#sink(poses[bead.k].model, face, bead.col, bead.row, fold));
+        if (tide?.[0] || single) high = mix(BEAD, SUNK, this.#sink(poses[bead.k].model, face, bead.col, bead.row, fold));
       }
       const middle = at.map((n, axis) => n + up[axis] * high * size);
       this.#rollBead(i, middle, size);
@@ -984,7 +985,7 @@ export class Scene {
         ({ tilt } = stood.pose);
         const s = stood.sheet;
         recoil = [s[0] * bumpX + s[8] * bumpY, s[2] * bumpX + s[10] * bumpY];
-        if (tide?.[0] && who === WALKER) {
+        if ((tide?.[0] || single) && who === WALKER) {
           // Stepping up onto a sunken bead, or over the skiff's rail. The step comes early enough to clear them.
           const over = [];
           if (realms) this.#footholds(over, poses, { at: [at[0], at[2]], recoil, bead, skiff: afloat && (realms[REALM.SKIFF + 3] === 1 || realms[REALM.SKIFF] < 0) });
