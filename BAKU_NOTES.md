@@ -115,8 +115,8 @@ bumps from Blood's state.
 
 ## The landmarks of the Atlas
 
-`assets/baku/atlas_props.js` makes `web/assets/atlas_props.glb`: 5 nodes, 2,318 triangles, 134 KB, 11 materials, base at y = 0, corners shaded by
-cast rays. `lighthouse` has 678 triangles, `foundry_anvil` 438, `belfry_tower` 420, `tidal_gate` 410 and `spire_monument` 372.
+`assets/baku/atlas_props.js` makes `web/assets/atlas_props.glb`: 6 nodes, 2,721 triangles, 157 KB, 11 materials, base at y = 0, corners shaded by
+cast rays. `lighthouse` has 678 triangles, `foundry_anvil` 438, `confluence_cairn` 403 (one mesh, drawn in all four seas), `belfry_tower` 420, `tidal_gate` 410 and `spire_monument` 372.
 
 - **The part that lights up has a material of its own**, `Lamp glass`. The game splits a landmark by that name (`share` in `gl_renderer.js`) and
   paints the lamp apart from the rest, so that a Beacon can be lit without a second model. Renaming the material stops the game with an error.

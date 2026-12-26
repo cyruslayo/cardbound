@@ -577,7 +577,7 @@ Everything new is off unless a spread sets `lantern` or `tide` or has the tiles 
 
 ## The Sunken Atlas (Milestone 2A)
 
-- **The engine** is `core/atlas.blood`: four `Shrine`s of a card and a secret par. They are not in `CARDS`, so the Archive's ids 0 to 53 and
+- **The engine** is `core/atlas.blood`: ten `Shrine`s (four in Milestone 2A) of a card and a secret par. They are not in `CARDS`, so the Archive's ids 0 to 53 and
   everything counted over them stay as they were. `load_atlas_shrine(handle, id)` deals one, and from then on every reader for a single card,
   `input`, `tick` and `init` work on it. `load_card` leaves the Atlas again.
 - **Two ways to win.** Tile 15 is `SECRET_EXIT`, drawn `Z`. Which exit was reached is worked out from the tile under the pawn
@@ -593,7 +593,8 @@ Everything new is off unless a spread sets `lantern` or `tide` or has the tiles 
 - **Fog as one sheet.** A patch with its own noise for each layer of each bank overlapped up to 11 deep. All banks are now in the shader `BANKS`, on two
   planes, where only the nearest bank counts. The Atlas also keeps its shadow map from frame to frame while the Cartographer stands.
 - **`Visuals: Crisp`** has no bloom, no FXAA, no room fog and no light shafts (the fog banks of the Atlas stay), one shadow sample in place of nine, and an R11F_G11F_B10F target of half
-  the size. It always draws at the full resolution of the screen, where `High` lowers its own when frames come late.
+  the size. It draws one pixel for each CSS pixel at most, and 0.85 of that in a window wider than 1440 (1632 across at 1920), and
+  never changes that size, where `High` lowers its own when frames come late. Until 2B it drew every pixel of the screen.
 - **Storage.** `cardbound.save` belongs to the Archive and keeps its form. The Atlas uses `cardbound.atlas`, `cardbound.visuals` and
   `cardbound.balance`. The obelisk and the Beacon are kept apart, for either may come first.
 - **`dialog` and Escape.** Calling `showModal()` while handling a key press of Escape opens the dialog, and the browser then closes it for the same
@@ -601,7 +602,7 @@ Everything new is off unless a spread sets `lantern` or `tide` or has the tiles 
 - **Testing in headless Edge.** The process that is started hands over to another and ends, so killing it leaves the browser running. Send
   `Browser.close` to the socket named in `/json/version`; the socket of a page does not know it. Run one browser at a time on this PC, and wait
   about 6 s before measuring: the first scene is always the slowest.
-- **Speed** on the UHD 620 in headless Edge over 150 frames. The PC was slow that day: other programs were running and the processor read 0.8 of its
+- **Speed** on the UHD 620 in headless Edge over 150 frames, as it was in 2A (the 2B section has the present state). The PC was slow that day: other programs were running and the processor read 0.8 of its
   2.0 GHz. Milestone 1B, measured in between the same runs, gave 25 frames a second on Card LIV at 1280x800, where an idle PC had given 60. So compare the
   columns, and not with other tables. Each cell is median frame / GPU time in ms, best of two runs (one for a shrine and LIV in Crisp at 1280x800). `High`
   had lowered its own resolution to the width given, and `Crisp` draws every pixel. The mean is much lower than the median suggests, as whole frames were lost to the
@@ -618,6 +619,33 @@ Everything new is off unless a spread sets `lantern` or `tide` or has the tiles 
   alone takes 20 to 29 ms, in `Crisp` too, so other programs are not the reason there. `Crisp` costs less for each pixel, but on the Atlas its
   times are no better than those of `High`, which draws fewer. Card LIV at 1920x1080 costs what it did in 1B for each pixel: 36.5 ms at 1536 wide against
   29.4 ms at 1344.
+
+## The full Atlas (Milestone 2B)
+
+- **Ten shrines, all drawn by hand.** No search made them up: the solver only judges. `core/atlas_tests.blood` holds par, secret par, the number of
+  states, and that no state is a dead end. The rules asserted for shrines 0 to 3 are unchanged; only the bounds that said "there are four" now say ten.
+- **Tap to walk** (`find_plain_route`) also avoids Dense Mist that is dark as the walk begins and an Umbral Door on a folded flap. The routes of
+  the 54 cards and of shrines 0 to 3 were compared with 2A over 246,400 taps, with no difference.
+- **What is open** is worked out from the Beacons and obelisks by `openPlaces` in `web/gl_atlas.js` and never stored, so a 2A save needs no conversion.
+  A sea opens with both its neighbours (`CALMED_BY`), the Lighthouse with the four outer Beacons and one obelisk. The dawn is just Beacon 9;
+  `epilogue` and `sealed` only say which plaque has been shown.
+- **Water without a moon** can be on a single card. `gl_scene.js` used to tie ripples and sinking beads to the tide.
+- **A shrine takes no keys while the dive lasts**, and the banner is marked `won` a moment before it can be seen. A test has to wait for both.
+- **Measuring speed.** With `--disable-frame-rate-limit` the browser counts frames that are handed over, not drawn: it said 140 a second for a frame that takes
+  17 ms. Call `readPixels` for one pixel after the draw, which waits for the GPU, and time that. Pin `High` by letting `document.hidden` be true from the start.
+- **Speed in 2B** on the UHD 620 in headless Edge. Work is the median of 5 lots of 35 frames, `High` and `Crisp` in turn, `High` pinned at full size.
+  The frame rates are at 60 Hz, the median of 3 runs of 1.2 s, with `High` choosing its own size:
+
+| Scene | Window | High, work | Crisp, work | High, frames/s | Crisp, frames/s |
+| --- | --- | --- | --- | --- | --- |
+| Full Atlas | 1280x800 | 17.7 ms | 15.6 ms | 60, 1280 wide | 60 |
+| Shrine X | 1280x800 | 22.3 ms | 16.8 ms | 57.5, 1280 wide | 55.8 |
+| Golden Dawn | 1280x800 | 20.4 ms | 17.3 ms | 60, 1280 wide | 60 |
+| Full Atlas | 1920x1080 | 37.3 ms | 21.6 ms | 60, 1536 wide | 60, 1632 wide |
+| Shrine X | 1920x1080 | 24.3 ms | 16.5 ms | 59.2, 1536 wide | 60, 1632 wide |
+| Golden Dawn | 1920x1080 | 31.3 ms | 19.2 ms | 55.1, 1344 wide | 60, 1632 wide |
+
+  Work is the processor and the GPU one after the other. Normally they overlap, so 17 to 21 ms still reaches 60 frames a second.
 
 ## Adding or changing a card
 
