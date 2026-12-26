@@ -123,6 +123,20 @@ cast rays. `lighthouse` has 678 triangles, `foundry_anvil` 438, `confluence_cair
 - The first draft had 3,186 triangles, and the budget of the build refused it. Most of the saving came from fewer sides on small round parts.
 - The islands, the frame and the obelisk are not from Baku. They are built in `gl_atlas.js` and `gl_meshes.js` from the same `Builder` as the cards.
 
+## The sunlit islands (Grand Phase 1)
+
+| File | Triangles | Bytes | Pieces |
+| --- | --- | --- | --- |
+| `mason.glb` | 2,996 | 197,300 | the Iron Mason |
+| `citadel_kit.glb` | 1,512 | 129,936 | tile, wall, skirt, pillar, push_block, ivy, plate, shrine |
+| `canyon_kit.glb` | 1,466 | 122,348 | tile, wall, skirt, emitter, lens, mirror, crimson_posts, crimson_bars, seal |
+
+- `build.mjs` refuses a piece of either kit over 280 triangles. A bevel in two segments is what most often breaks that.
+- The two kits stay under the 1,800 triangles that the brief guessed at, because every piece is repeated up to 100 times.
+- `skirt` is 1 high and hollow, open at the top. The game stretches it to a depth that grows inland. `lib/rock.js` takes its roughness from the place of each corner, so a rebuild gives the same rock.
+- `lens` is white and apart from its `emitter`, so that one model serves all four colours.
+- To build only some: `node assets/baku/build.mjs mason citadel_kit canyon_kit`. The older models were not rebuilt.
+
 ## Quirks
 
 - `budget.textures: 0` is refused: `budget.textures must be a positive integer`. Leave it out.

@@ -657,6 +657,37 @@ one with portals or the wraith. **That file, `core/spreads.blood`,
 solvability, par, reachable states and dead ends for any level, and `Level.needs()` says which mechanics it
 cannot be solved without. `blood test` fails if a stored par is not the exact shortest solution.
 
+## The Folded Atlas (Grand Phase 1)
+
+- **Two pages.** `web/index.html` with `folded.js` is the Folded Atlas. The Sunken Atlas and its archive are on `web/classic.html` with `main.js`, unchanged but for a
+  link back; `?mode=classic` goes there. Both are on one address, so saved scores stay readable. The new game keeps everything under one key, `folded_atlas_v1`.
+- **The engine** is `core/folded_*.blood`, in the namespace `cardbound.folded` of the same package. Rooms are 5 to 16 wide and 5 to 12 high, one byte a cell. It has its own handles.
+- **`FOLD` v1**, a room as a file: "FOLD", version, width, height, fold mode, flap width, title length, number of things (11 bytes); a byte for each cell
+  (floor + 16 * biome); the back of the flap as it lies once folded; 2 bytes for each thing, 3 for an emitter; the title; a Fletcher-16 checksum. The six rooms take 78, 100,
+  89, 93, 111 and 140 bytes. `folded_load_binary` refuses anything malformed and never traps; every one of 20,000 one-byte changes was refused in the browser.
+- **The rooms were drawn by hand** and only judged by the solver. `folded_tests.blood` holds each exact par, the number of states, no dead end that can be reached, light that
+  always settles, and for each room that it can not be won without each mechanic it is about.
+- **A dead end has a way in.** `Report.lost` is a shortest walk into one. It pointed at a single spare cell in room VI: taking that away removed all 65,652 dead ends.
+- **Only the Cartographer may stand on the Exit.** Otherwise another companion can be shut in there for good.
+- **Room V has a fixed Violet emitter** that the brief did not name. The Wraith casts no shadow, pushes nothing and weighs nothing, so stopping a flight is the only way it can matter.
+- **Solver time** is about 20 us a state, nearly all of it light. Room VI (69,326 states) takes 11 s on a busy PC; a test case may take 30 s.
+- **Drawing order** was worth more than any shader change. The triangles of each island are sorted from the top down when it is built, and its rock is drawn last. That
+  cut the GPU time of room VI in Crisp at 1920x1080 from 18.3 to 10.4 ms.
+- **Metal under a blue sky turns green.** Brass reflects mostly white light in `DAY_SOLID`.
+- **Bathed walls** are left out of the solid pass and drawn again as clear ones. Which cells are bathed comes from a 16x12 texture that also tints whatever is near a beam.
+- **Testing.** `glimpse` in `folded.js` gives a page's own checks the camera, the state and a way to deal a file. Close every other page first: only the page in front gets frames.
+- **Speed** on the UHD 620 in headless Edge over 240 frames, with other programs using 54 to 100% of the processor, which ran at 36 to 63% of its nominal clock. The game's own script
+  takes about 1 ms a frame, 4 ms at most. The low means come from a few frames of 130 to 350 ms; the classic Atlas had them too, at 44 frames a second in the same minutes.
+  Each cell is mean fps / GPU ms. The median frame was 16.7 ms everywhere.
+
+| Room | 1280x800 High | 1280x800 Crisp | 1920x1080 High | 1920x1080 Crisp (1632x918) |
+| --- | --- | --- | --- | --- |
+| I | 37 / 12.1 | 53 / 6.8 | 27 / 16.9, 1536 wide | 54 / 9.1 |
+| IV | 45 / 10.1 | 36 / 6.1 | 26 / 10.1, 1152 wide | 54 / 9.1 |
+| VI | 53 / 9.9 | 55 / 8.5 | 21 / 10.8, 1152 wide | 37 to 54 / 8.5 to 10.1 |
+
+  Not shown yet: a steady 55 to 60 mean. The GPU has room for it in all but `High` at 1920x1080, but that needs an idle PC to confirm.
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.
