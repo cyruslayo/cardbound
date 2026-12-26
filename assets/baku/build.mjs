@@ -13,7 +13,9 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { inspect } from "./verify.mjs";
 
-const VERSION = "0.7.5", ASSETS = ["cartographer", "skiff", "lantern_prop", "moon_prop"], MOST_TRIANGLES = 4000;
+const VERSION = "0.7.5", ASSETS = ["cartographer", "skiff", "lantern_prop", "moon_prop", "wraith", "key_prop", "arch_kit", "observatory_props"], MOST_TRIANGLES = 4000;
+/** Tighter limits for what is new since the first four. Each piece of the arch kit is repeated all over a card, so it has a limit of its own. */
+const LIMITS = { wraith: 3500, key_prop: 450, observatory_props: 2000 }, MOST_IN_A_PIECE = 320;
 const here = dirname(fileURLToPath(import.meta.url)), web = join(here, "../../web/assets"), run = promisify(execFile);
 const ba = [process.env.BAKU_BA, join(homedir(), ".local/baku/current/bin/ba.exe"), join(process.env.LOCALAPPDATA ?? "", "baku/current/bin/ba.exe")].find((path) => path && existsSync(path));
 if (!ba) throw new Error(`Baku ${VERSION} was not found. See cardbound/BAKU_NOTES.md, or set BAKU_BA to ba.exe.`);
@@ -35,7 +37,12 @@ async function build(name) {
     const { stdout } = await run(ba, ["--session", session, "script", join(here, `${name}.js`), "--root", work, "--params", JSON.stringify(params)], { maxBuffer: 1 << 26 });
     const reply = JSON.parse(stdout), seen = inspect(path);
     if (seen.triangles !== reply.result.triangles) throw new Error(`Baku counted ${reply.result.triangles} triangles, but the file has ${seen.triangles}`);
-    if (seen.triangles > MOST_TRIANGLES) throw new Error(`${seen.triangles} triangles is over ${MOST_TRIANGLES}`);
+    const most = LIMITS[name] ?? MOST_TRIANGLES;
+    if (seen.triangles > most) throw new Error(`${seen.triangles} triangles is over ${most}`);
+    if (name === "arch_kit") {
+      const heavy = Object.entries(seen.parts).filter(([, count]) => count > MOST_IN_A_PIECE).map(([piece, count]) => `${piece} has ${count}`);
+      if (heavy.length) throw new Error(`over ${MOST_IN_A_PIECE} triangles in a piece: ${heavy.join(", ")}`);
+    }
     if (seen.faults.length) throw new Error(seen.faults.join("; "));
     return { name, path, seen };
   } catch (error) {

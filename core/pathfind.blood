@@ -1,0 +1,145 @@
+/// Tap to walk: the shortest way for the traveller that has the move to a room that is face up. Pure logic.
+///
+/// Every step is asked of `Level.stride` or `Spread.stride`, so a way obeys the very rules that the keys do, and nothing here
+/// knows any of them. On the way, a step may only move the traveller. It never enters a room that does something, and it
+/// never sets a bead, the skiff or a card moving. The last step is the player's own choice, so it may do anything.
+namespace cardbound
+
+/// More steps than any way can have: 25 rooms are face up on each of three cards.
+pub const MAX_ROUTE: u64 = 75
+
+/// Screen moves from a traveller to a room, as `input` takes them: 1 up, 2 right, 3 down, 4 left. Empty if there is no way.
+pub struct Route {
+    steps: [u8; 75] = [0; 75]
+    length: u64 = 0
+}
+
+/// How each room was first come to: from which room, and by which move. 0 for a room nobody has come to.
+priv struct Trail {
+    from: [u8; 75] = [0; 75]
+    by: [u8; 75] = [0; 75]
+}
+
+/// The way to `last` and then one more move, read backwards from the trail.
+priv fn Trail.route(trail: Trail, begin: u64, last: u64, move_in: u8) -> Route {
+    let route = Route { length: 1 }
+    let room = last
+    while room != begin {
+        route.length += 1
+        room = trail.from[room].to_u64()
+    }
+    let at = route.length - 1
+    route.steps[at] = move_in
+    room = last
+    while room != begin {
+        at -= 1
+        route.steps[at] = trail.by[room]
+        room = trail.from[room].to_u64()
+    }
+    route
+}
+
+/// Whether entering a room does more than stand in it, so that a way may end here but never lead through.
+priv fn acts_when_entered(tile: u8) -> bool {
+    match tile {
+        SPIN_CW | SPIN_CCW | PINHOLE | PORTAL_A | PORTAL_B | KEY | EXIT => true
+        _ => false
+    }
+}
+
+/// Whether a step did nothing but move one traveller.
+priv fn Place.only_moved(from: Place, to: Place, who: u8) -> bool {
+    let plain = from
+    plain.moves = to.moves
+    plain.active = to.active
+    if who == WRAITH { plain.wraith = to.wraith }
+    else {
+        plain.col = to.col
+        plain.row = to.row
+    }
+    plain == to
+}
+
+/// The same on a spread. The Umbral Doors may change, as they follow from where the shadows fall.
+priv fn Table.only_moved(from: Table, to: Table, who: u8) -> bool {
+    let plain = from
+    plain.moves = to.moves
+    plain.active = to.active
+    plain.umbra = to.umbra
+    if who == WRAITH {
+        plain.wraith_card = to.wraith_card
+        plain.wraith = to.wraith
+    } else {
+        plain.card = to.card
+        plain.col = to.col
+        plain.row = to.row
+    }
+    plain == to
+}
+
+/// The shortest way to the room at a column and row of the side facing up.
+pub fn Level.find_route(level: Level, start: Place, col: i32, row: i32) -> Route {
+    let who = start.active
+    if start.won || !on_card(col, row) || !start.on_top(who) { return Route {} }
+    let goal = room_index(0, col, row)
+    let begin = start.room_of(who).to_u64() % 25
+    if goal == begin { return Route {} }
+    let trail = Trail {}
+    let queue: Vec<Place> = [start]
+    let next: u64 = 0
+    while next < queue.len() {
+        let at = queue[next]
+        next += 1
+        let here = at.room_of(who)
+        for screen_dir in 0..4i32 {
+            let dir = local_dir(screen_dir, at.rot)
+            let .Some(done) = level.stride(at, who, dir) else { continue }
+            // The room walked into, and not where a Pinhole or a portal then leads.
+            let to_col = room_col(here) + step_col(dir)
+            let to_row = room_row(here) + step_row(dir)
+            let room = room_index(0, to_col, to_row)
+            let code = (screen_dir + 1).to_u8()
+            if room == goal { return trail.route(begin, here.to_u64() % 25, code) }
+            if room == begin || trail.by[room] != 0 { continue }
+            if acts_when_entered(level.feature_at(at.face, to_col, to_row, at.cover(at.face))) { continue }
+            if !at.only_moved(done.place, who) { continue }
+            trail.from[room] = here % 25
+            trail.by[room] = code
+            queue.push(done.place)
+        }
+    }
+    Route {}
+}
+
+/// A room that is face up, by its card and its place on it.
+priv fn Spot.number(spot: Spot) -> u64 { spot.card * 25 + room_index(0, spot.col, spot.row) }
+
+/// The shortest way to a room on the side facing up of any card, over Margin Bridges that meet.
+pub fn Spread.find_route(spread: Spread, start: Table, goal: Spot) -> Route {
+    let who = start.active
+    if start.won || goal.card >= spread.count || !on_card(goal.col, goal.row) || !start.on_top(who) { return Route {} }
+    let begin = start.spot_of(who).number()
+    if goal.number() == begin { return Route {} }
+    let trail = Trail {}
+    let queue: Vec<Table> = [start]
+    let next: u64 = 0
+    while next < queue.len() {
+        let at = queue[next]
+        next += 1
+        let from = at.spot_of(who)
+        for screen_dir in 0..4i32 {
+            let .Some(done) = spread.stride(at, who, screen_dir) else { continue }
+            let .Some(spot) = spread.ahead(at, from, screen_dir) else { continue }
+            let room = spot.number()
+            let code = (screen_dir + 1).to_u8()
+            if spot == goal { return trail.route(begin, from.number(), code) }
+            if room == begin || trail.by[room] != 0 { continue }
+            if acts_when_entered(spread.cards[spot.card].level.tiles[at.room_at(spot).to_u64()]) { continue }
+            if !at.only_moved(done.table, who) { continue }
+            trail.from[room] = from.number().to_u8()
+            trail.by[room] = code
+            queue.push(done.table)
+        }
+    }
+    Route {}
+}

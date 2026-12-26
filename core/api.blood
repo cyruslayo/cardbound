@@ -169,6 +169,29 @@ pub fn input(handle: u64, action: i32) -> bool {
     true
 }
 
+/// The shortest way for the traveller that has the move to a room that is face up, as `input` codes: 1 up, 2 right, 3 down,
+/// 4 left on the screen. The room is given by its card (0 on a single card) and by the column and row on the side of it that
+/// is up, as the state is. No step but the last enters a Spin, a Pinhole, a portal, the key or the exit, or sets a bead, the
+/// skiff or a card moving. Changes nothing. Returns the number of steps written, or 0 if there is no such way, the traveller
+/// is there already, the puzzle is won, the handle is invalid or the buffer is too short. 75 bytes are always enough.
+@export("find_walk_path")
+pub fn find_walk_path(handle: u64, target_card: u32, target_col: u32, target_row: u32, mut steps_out: [u8]) -> u32 {
+    if target_col >= SIZE.to_u32() || target_row >= SIZE.to_u32() { return 0 }
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    let col = target_col.to_i32()
+    let row = target_row.to_i32()
+    let route = Route {}
+    if spread_of(session.id) is .Some(spread) {
+        route = SPREADS[spread].find_route(session.table.table, Spot { card: target_card.to_u64(), col, row })
+    } else if target_card == 0 {
+        route = CARDS[session.game.card].level.find_route(session.game.place, col, row)
+    }
+    if route.length > steps_out.len() { return 0 }
+    for i in 0..route.length { steps_out[i] = route.steps[i] }
+    route.length.to_u32()
+}
+
 /// Returns false for an invalid handle.
 @export("tick")
 pub fn tick(handle: u64, dt_ms: f32) -> bool {

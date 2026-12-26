@@ -289,8 +289,16 @@ export function occlude(objects, { reach = 0.22, strength = 0.85, rays = draft ?
   }
 }
 
-/** Writes the .glb, refusing one over `triangles`, and optionally a contact sheet to look at. Returns what Baku measured. */
-export async function deliver(objects, { path, sheet, triangles = 4000, look = [0, 0, 0.35], far = 2.2 }) {
+/** Paints each piece of a kit by itself. They all stand in the same place, so each is moved clear of the others while it is painted. */
+export function occludeApart(objects, settings) {
+  const shift = (ob, x) => ob.data.transform(Matrix([[1, 0, 0, x], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]));
+  objects.forEach((ob, i) => shift(ob, i * 4));
+  occlude(objects, settings);
+  objects.forEach((ob, i) => shift(ob, i * -4));
+}
+
+/** Writes the .glb, refusing one over `triangles`, and optionally a contact sheet to look at, with the pieces `apart`. Returns what Baku measured. */
+export async function deliver(objects, { path, sheet, triangles = 4000, look = [0, 0, 0.35], far = 2.2, apart = 0 }) {
   const names = objects.map((ob) => ob.name);
   // Stand the whole model exactly on z = 0.
   const heights = objects.flatMap((ob) => Array.from(ob.data.vertices).map(({ co }) => co.z)), base = Math.min(...heights);
@@ -298,6 +306,8 @@ export async function deliver(objects, { path, sheet, triangles = 4000, look = [
   C.view_layer.update();
   const { gltf, bytes } = await ba.asset.export({ path, objects: names, export_animations: false, ...(!draft && { budget: { triangles } }) });
   if (sheet) {
+    // Four to a row, for the picture only.
+    if (apart) objects.forEach((ob, i) => { ob.location = [(i % 4) * apart, Math.floor(i / 4) * -apart, 0]; });
     const sun = (energy, turn, colour) => {
       const data = D.lights.new("sun", "SUN"), ob = add("sun", data);
       Object.assign(data, { energy, angle: 0.1 });

@@ -33,7 +33,7 @@ blood build cardbound --emit cdylib --target wasm32-unknown-unknown -o ../web/ca
 
 ## Tests
 
-`blood test` **works natively on Windows**, from `cardbound/core`. All 246 test runs pass on the default
+`blood test` **works natively on Windows**, from `cardbound/core`. All 268 test runs (246, and 22 for the pathfinder) pass on the default
 engine (which is `native`). `--engine vm` also works but took over a minute for Checkpoint 2's 14 tests,
 and has not been run since, so use the default. Unchanged tests are reported as `cached`. Tests go in `*_tests.blood` and are left out of the build. A test that takes
 `(seed: u64)` runs 8 times, with seeds 0 to 7. One test may take 30 seconds, also when the PC is busy, so the proofs of the
@@ -172,6 +172,7 @@ const s = new Float32Array(e.memory.buffer, p, 30);      // make a new view ever
 | `load_card(handle, card_id) -> ok` | Deals a card fresh; returns 1, or 0 (and changes nothing) for an invalid handle or id |
 | `take_events(handle) -> bits` | Returns and clears the events since the last call |
 | `input(handle, action) -> bool` | 1 up, 2 right, 3 down, 4 left (on screen), 5 undo, 6 animated reset, 7 fold or unfold, 8 lay or lift the glass, 9 give the move to the other traveller. On a spread, 7 to 9 do nothing, 10 to 12 turn card 0 to 2 by hand, and 20 to 22 slide it (or swap a pair) |
+| `find_walk_path(handle, card, col, row, ptr, len) -> steps` | The shortest walk to a room, as one `input` action (1 to 4) a byte. It changes nothing. See *Tap to walk* |
 | `tick(handle, dt_ms) -> bool` | Advances the easing; `dt_ms` is limited to 0 to 50 |
 | `read_card_layout(handle, ptr, 250) -> count` | Writes the current card's 250 bytes, once per `load_card`; returns 0 on failure or for a spread |
 | `read_render_state(handle, ptr, 30) -> count` | Writes 30 floats; returns 0 on failure or for a spread |
@@ -327,32 +328,33 @@ Suit V runs beside the single-card engine and shares only `Level`, the artwork. 
 ## 3D host (WebGL2)
 
 Act One replaced the 2D canvas with WebGL2 and GLSL. There are no libraries, texture files or
-build step. Four miniatures come from `.glb` files made with Baku; the rest is built in code (see *Miniatures* below).
+build step. The miniatures, walls, gates, doors and bridges come from `.glb` files made with Baku; the rest is built in code.
 Blood still decides everything; the host only draws the snapshots it reads.
 
 | File in `web/` | Job |
 | --- | --- |
 | `main.js` | Loads the wasm, input, HUD, saves, and keeps the on-table buttons over their cards |
 | `gl_math.js` | Matrices and easing |
-| `gl_meshes.js` | Builds geometry in code: cards, walls, gates, doors and the rest |
+| `gl_meshes.js` | Builds each card: its sheet, water and signs in code, with walls, gates and doors stamped in from the kit |
 | `gl_gltf.js` | Reads `.glb` files, with no library |
-| `assets/*.glb` | The traveller, skiff, lantern and moon astrolabe |
+| `assets/*.glb` | The two travellers, skiff, lantern, astrolabe, key, table props, and the kit of walls, gates, doors, bridges and mirror frames |
 | `gl_shaders.js` | All GLSL, including the procedural wood, paper, slate and metal |
 | `gl_camera.js` | Diorama (57 degrees) and Overhead (87) views, orbit limits, automatic framing |
 | `gl_scene.js` | Turns a Blood snapshot into a list of meshes and matrices |
 | `gl_renderer.js` | The context and the drawing passes |
 
-- **Context:** `{ antialias: true, depth: true, stencil: true, alpha: false }`. The stencil buffer marks the Pinholes that
-  can be seen through (see below).
+- **Context:** no antialiasing, depth or stencil of its own: the scene is drawn into a texture that has them (see *Light and film*). The stencil
+  buffer marks the Pinholes that can be seen through (see below).
 - **Passes:** (1) depth from the lantern into a 2048 x 2048 shadow map; (2) solid objects, table last so hidden wood
   costs nothing, with 3x3 PCF shadows; (3) what lies below each open Pinhole; (4) the blended glass; (5) two fog sheets, light shafts
-  and dust motes.
+  and dust motes; (6) bloom, and the film curve that writes the canvas.
 - **Units:** 1 is one room; x right, y up, z towards the player. A card's back is its front rolled half a turn.
 - **Flips:** the tilt is `acos(flip scale x)`, negative once `flip_progress` reaches 0.5. Walls on the face turned
   down flatten, so the card can lie on the table; so does whatever a folded flap covers.
 - **Noise is read from a 256 x 256 table** made at start-up. Computing it per pixel cost 13 to 17 ms a frame on this PC's
   Intel UHD 620; the table brought that to about 8 to 10 ms at 1280 wide.
-- **Sharpness adapts:** if frames stay slow the canvas drops resolution, and tries again later.
+- **Sharpness adapts:** frames are judged 60 at a time. If over a tenth took more than 21 ms, the canvas drops a tenth of its resolution, down to
+  60%. After four smooth lots it tries a tenth more, and waits twice as long before each later try.
 - A lost graphics context is rebuilt. Without WebGL2 the page shows a message instead of the table.
 - **After changing files in `web/`, reload with Ctrl+F5.** The plain Python server lets browsers keep old modules, and a
   mix of old and new ones fails with a `SyntaxError` about a missing export.
@@ -366,11 +368,11 @@ The traveller, skiff, lantern and moon astrolabe are sculpted in Baku and saved 
 version, the commands, what Baku can and can not do, and each file's size. Nothing in `core/` changed, and playing needs only the `.glb` files.
 
 - **Rebuild:** `node assets/baku/build.mjs` from `cardbound/`, then raise `?v=` in `web/index.html`. **Check the files:** `node assets/baku/verify.mjs`.
-- **Loading:** `main.js` fetches all four before it makes the renderer, with the same `?v=` as the scripts. A file that fails is tried once more. If
+- **Loading:** `main.js` fetches all eight before it makes the renderer, with the same `?v=` as the scripts. A file that fails is tried once more. If
   it fails again the title says `Could not start:` and names the file. There is no stand-in mesh.
 - **`gl_gltf.js`** reads the header, both chunks, node transforms, normals, UVs, vertex colours, 8, 16 and 32-bit indices, and material factors. It
   refuses sparse accessors, outside files and required extensions it does not know. Embedded images are read but **not drawn**, and skins and
-  animations are left out; each gives a console warning. The four files have none of these.
+  animations are left out; each gives a console warning. None of the files has any of these.
 - **Drawing:** the parts join the same vertex buffer as everything else, so they cast shadows and are hidden by walls and portals like any piece.
   Surface 8 (`MODEL`) in the shader reads metalness and roughness from the corner.
 - **Motion** is still the renderer's: the files are static.
@@ -387,6 +389,65 @@ At 1280 wide the median frame was 16.7 ms on both builds. **1080p missed the 50 
 40 to 48 everywhere, at both sizes and on both builds. One run with GPU timers, also on battery, gave these median milliseconds a frame, before and after: at 1280
 wide XXXVI 9.4 and 8.5, XLI 8.5 and 9.8, LIV 9.8 and 10.0; at 1080p 13.2 and 17.5, 17.7 and 21.2, 19.3 and 20.7. So the miniatures probably cost
 1 to 4 ms at 1080p. Time it again with the processor at full speed.
+
+## Light and film (Milestone 1B)
+
+- **Target:** `RGBA16F` with `DEPTH24_STENCIL8`, one sample a pixel. Without `EXT_color_buffer_float` it is `SRGB8_ALPHA8`, with light stored at 0.4 of
+  its strength so that glows still have room (tried in Edge with the extension hidden: no errors, and it looks almost the same). It is made again when the
+  canvas changes size, and after a lost context.
+- **Shading:** Cook-Torrance with GGX, Smith and Schlick, from each model's colour x baked occlusion, metalness and roughness. The lantern casts the 3x3 PCF
+  shadows; parchment bounce, a twilight sky and a cold rim fill in. The room that metal mirrors is worked out, not a texture.
+- **Alpha is not opacity in the scene target.** Each solid writes how much it blooms there, and blended things leave it alone
+  (`blendFuncSeparate`). That keeps bright parchment out of the bloom.
+- **Bloom:** a quarter of the width and height, one bright pass and two blur passes.
+- **Film:** bloom, exposure, vignette, Narkowicz's ACES fit, sRGB and dither in one pass, with FXAA. FXAA replaces the canvas's own antialiasing: four
+  samples in `RGBA16F` cost 5 to 10 ms on this GPU. It looks for edges in cheaply squeezed light and develops each pixel once; running the
+  film curve on every sample took 4.3 ms instead of 2.5.
+- **The kit is stamped into each card's one mesh** when the card is loaded, so walls, posts, piers and mirror frames cost no draw calls. Only leaves, arches
+  and signs that move or change colour are drawn by themselves. Calls a frame, 1A and 1B: V 36 and 39, XXXVI 64 and 68, XLI 35 and 41, LIV 119 and 115.
+- **Card XLVI's pale square** was the light of a Lantern Window with no window: the edge had no mesh on that side. Window edges are now always listed.
+
+**Cost** at 1280x800 (a 1280x622 canvas), from GPU timers: bright pass and both blurs 0.75 ms; film 2.5 ms, of which FXAA 0.95. So all of the post work is about
+3.3 ms, **over the 1 to 1.5 ms aimed for**; the bloom alone is within it.
+
+Measured in headless Edge on the UHD 620, on mains power. Windows reported a performance limit of 39%, so the processor ran at 0.8 to 1.5 of its 2.0 GHz,
+with other programs open. **Time it again with the processor at full speed.**
+
+Median GPU milliseconds a frame, sharpness pinned to 100%, one run each:
+
+| Card | 1280x800, 1A | 1280x800, 1B | 1920x1080, 1A | 1920x1080, 1B |
+| --- | --- | --- | --- | --- |
+| V | 9.6 | 16.3 | 23.2 | 30.3 |
+| XXXVI | 12.0 | 16.3 | 27.8 | 32.4 |
+| XLI | 11.5 | 16.9 | 26.9 | 34.9 |
+| LIV | 14.6 | 20.6 | 26.3 | 42.6 |
+
+So 1B costs 4 to 7 ms more a frame at 1280 and 5 to 16 ms at 1080p. Drawing the scene itself costs about the same; the rest is the `RGBA16F` target and the post work.
+
+Frames a second as played, with sharpness free to adapt, over 4 s: without pauses of over 100 ms / with them, then the sharpness. The pauses (3 to 8 in 4 s)
+came on both builds, and at 1080p on a blank page too.
+
+| Card | 1280x800, 1A | 1280x800, 1B | 1920x1080, 1A | 1920x1080, 1B |
+| --- | --- | --- | --- | --- |
+| V | 60 / 54, 100% | 60 / 50, 100% | 49 / 26, 80% | 34 / 18, 80% |
+| XXXVI | 60 / 46, 100% | 60 / 45, 100% | 41 / 17, 80% | 59 / 39, 60% |
+| XLI | 60 / 52, 100% | 60 / 42, 80% | 48 / 34, 80% | 47 / 20, 60% |
+| LIV | 56 / 35, 100% | 59 / 39, 60% | 59 / 41, 60% | 41 / 21, 60% |
+
+Between pauses 1B keeps 55 to 60 at 1280x800 by softening the heavy cards. **At 1080p neither build holds 55 here.**
+
+## Tap to walk (Milestone 1B)
+
+- **Rules stay in Blood.** `core/pathfind.blood` tries steps on a copy of the game, breadth first. A walk never passes through anything that would change the
+  table on the way (a spin, a flip, a bead, a key, a drift): such a room can only be its last step. The room is counted on the side that faces up, as
+  the player sees it. It returns 0 if there is no way, the traveller is there already, the card is won or the numbers are wrong. 75 bytes is always enough.
+- **In `main.js`** a tap sends a ray through the card tops (`screenToWorldRay` in `gl_camera.js`, `pick` in `gl_scene.js`), then takes a step every 115 ms.
+  Any tap, key or button stops the walk. **Taps while a card is turning are ignored**, as the finger could land on the wrong room. A test must wait until
+  `scene.busy` is false.
+- Under 10 px is a tap; more is a drag. Two fingers pinch. Two taps on bare wood within 350 ms look straight on again.
+- **Touch screens and narrow windows** hide the arrow pad behind `Pad` and put the buttons in one pill.
+- **Checked** with pointer clicks and touches alone: I, V and XXXVII by taps on rooms only; XIII, XXV and XLIX with taps and their own Fold, turn and slide
+  buttons. One card of each suit was won by keyboard. 54 puzzles gave the same states on the old and new wasm through 99,156 random moves on the final build.
 
 ## Pinhole portals (Act Two)
 

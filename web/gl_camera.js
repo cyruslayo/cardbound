@@ -1,11 +1,11 @@
 // The camera: it frames whatever is on the table, tilts between two views, and can be pushed around a little.
 
-import { apply, clamp, lookAt, mix, multiply, perspective, translate } from "./gl_math.js";
+import { apply, clamp, invert, lookAt, mix, multiply, normalize, perspective, translate } from "./gl_math.js";
 
 const DEGREE = Math.PI / 180;
 export const DIORAMA = 57 * DEGREE, OVERHEAD = 87 * DEGREE;
 const YAW = 28 * DEGREE, LOWEST = 42 * DEGREE, HIGHEST = 82 * DEGREE;
-const EASE_MS = 260, FIELD = 30 * DEGREE;
+const EASE_MS = 260, FIELD = 30 * DEGREE, NEAREST = 1.7, FARTHEST = 0.8;
 
 export class Camera {
   yaw = 0;
@@ -20,13 +20,15 @@ export class Camera {
   corners = [];
   /** Room for something beside the mat, to its left and to its right. */
   beside = [0, 0];
+  /** How much closer than needed it stands. */
+  zoom = 1;
   eye = [0, 10, 6];
   view = translate(0, 0, 0);
 
-  /** Glide to one of the two views, straight on. */
+  /** Glide to one of the two views, straight on and with everything in sight. */
   look(overhead) {
     this.overhead = overhead;
-    this.#ease = { yaw: this.yaw, pitch: this.pitch, to: overhead ? OVERHEAD : DIORAMA, spent: 0 };
+    this.#ease = { yaw: this.yaw, pitch: this.pitch, zoom: this.zoom, to: overhead ? OVERHEAD : DIORAMA, spent: 0 };
   }
 
   /** Push the view around, by angles. Leaves the overhead view if that was on. */
@@ -37,6 +39,9 @@ export class Camera {
     this.pitch = clamp(this.pitch + pitch, LOWEST, HIGHEST);
   }
 
+  /** Come closer, or stand back, by a factor. */
+  pinch(by) { this.zoom = clamp(this.zoom * by, FARTHEST, NEAREST); }
+
   tick(ms) {
     const ease = this.#ease;
     if (!ease) return;
@@ -44,6 +49,7 @@ export class Camera {
     const t = clamp(ease.spent / EASE_MS), along = t * t * (3 - 2 * t);
     this.yaw = mix(ease.yaw, 0, along);
     this.pitch = mix(ease.pitch, ease.to, along);
+    this.zoom = mix(ease.zoom, 1, along);
     if (t === 1) this.#ease = null;
   }
 
@@ -69,9 +75,16 @@ export class Camera {
       if (at.x[1] - at.x[0] < 1.96 && at.y[1] - at.y[0] < 1.96) far = middle;
       else near = middle;
     }
-    const at = place(far);
+    const at = place(far / this.zoom);
     // Shifting the lens centres the mat without turning the camera.
     this.view = multiply(translate(-(at.x[0] + at.x[1]) / 2, -(at.y[0] + at.y[1]) / 2, 0), at.view);
     return this.view;
+  }
+
+  /** The line of sight through a point on the screen, in pixels from its top left corner: { from, way }, on the table. */
+  screenToWorldRay(x, y, width, height) {
+    const back = invert(this.view), at = [(2 * x) / width - 1, 1 - (2 * y) / height];
+    const near = apply(back, [...at, -1]), far = apply(back, [...at, 1]), way = normalize(far.map((n, i) => n - near[i]));
+    return { from: near, way };
   }
 }

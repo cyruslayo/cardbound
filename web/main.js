@@ -1,7 +1,7 @@
 // A dumb shell: sends action codes and frame times to Blood, reads flat buffers, hands them to the renderer,
 // plays a sound for each event and remembers best scores. The puzzles, rules, undo and easing live in core/.
 
-import { Foley, WIN } from "./audio.js";
+import { BUMP, Foley, WIN } from "./audio.js";
 import { Camera } from "./gl_camera.js";
 import { apply } from "./gl_math.js";
 import { HALF } from "./gl_meshes.js";
@@ -24,7 +24,9 @@ const KEYS = {
 };
 
 // Buffer layouts and codes, matching core/api.blood and core/level.blood.
-const LAYOUT_BYTES = 250, SNAPSHOT_FLOATS = 30, SPREAD_FLOATS = 63, INFO_FLOATS = 6, LANTERN_FLOATS = 272, TIDAL_FLOATS = 7, GLASSY_FLOATS = 18, REALM_FLOATS = 547;
+const LAYOUT_BYTES = 250, SNAPSHOT_FLOATS = 30, SPREAD_FLOATS = 63, INFO_FLOATS = 6, LANTERN_FLOATS = 272, TIDAL_FLOATS = 7, GLASSY_FLOATS = 18, REALM_FLOATS = 547, ROUTE_BYTES = 75;
+/** How long each step of a walk takes, how far a finger may wobble in a tap, and how soon a second tap makes a double. */
+const STEP_MS = 115, WOBBLE = 10, DOUBLE_MS = 350;
 const $ = (selector) => document.querySelector(selector);
 const canvas = $("#table");
 const ui = {
@@ -34,7 +36,7 @@ const ui = {
   banner: $("#banner"), seal: $("#seal"), result: $("#result"), detail: $("#detail"),
   next: $("#next"), replay: $("#replay"), back: $("#back"),
   hands: $("#hands"), tableTools: $("#table-tools"), key: $("#key"), total: $("#total"),
-  camera: $("#camera"), unsupported: $("#unsupported"),
+  camera: $("#camera"), view: $("#view"), padToggle: $("#pad-toggle"), pad: $("#pad"), unsupported: $("#unsupported"),
 };
 
 const NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII",
@@ -201,6 +203,7 @@ async function start() {
   const tidalFloats = alloc(TIDAL_FLOATS * 4);
   const glassyFloats = alloc(GLASSY_FLOATS * 4);
   const realmFloats = alloc(REALM_FLOATS * 4);
+  const routeBytes = alloc(ROUTE_BYTES);
   // Views are made fresh each time: older ones break if WebAssembly memory grows.
   const readBytes = (length) => new Uint8Array(blood.memory.buffer, bytes, length).slice();
 
@@ -240,6 +243,7 @@ async function start() {
 
   function showTable() {
     const left = active;
+    halt();
     active = null;
     painted = "";
     showSuit(left ? SUITS[left.suit - 1] : suit);
@@ -286,6 +290,7 @@ async function start() {
 
   function play(id) {
     if (blood.load_card(game, id) !== 1) throw new Error(`load_card(${id}) failed`);
+    halt();
     active = cards[id];
     const { spread } = active;
     layouts = Array.from({ length: spread?.cards ?? 1 }, (_, k) => {
@@ -352,8 +357,102 @@ async function start() {
 
   const hasWraith = () => (confluence()?.[14] ?? lookingGlass()?.[0]) === 1;
 
+  // ---- Walking to where one taps ----
+
+  let route = []; // The steps still to take.
+  let rested = 0; // How long ago the last one was.
+  let point = null; // Where the mouse is over the table, in pixels.
+  let looked = ""; // The room and the state that the mouse was last looked at in.
+
+  function halt() {
+    route = [];
+    if (renderer) renderer.scene.target = null;
+  }
+
+  /** The way to a room, as Blood finds it: action codes, or none if it can not be walked to. */
+  function wayTo({ k, col, row }) {
+    const length = blood.find_walk_path(game, k, col, row, routeBytes, ROUTE_BYTES);
+    return [...new Uint8Array(blood.memory.buffer, routeBytes, length)];
+  }
+
+  /** The travellers that show, with the one to move first: { who, k, col, row }. */
+  function travellers() {
+    const state = snapshot(), realms = confluence(), glassy = lookingGlass(), list = [];
+    if (active.spread) {
+      if (!realms || realms[23] === 1) list.push({ who: 0, k: state[8], col: state[9], row: state[10] });
+      if (realms?.[14] && realms[19] === 1) list.push({ who: 1, k: realms[16], col: realms[17], row: realms[18] });
+    } else {
+      if (!glassy || glassy[17] === state[0]) list.push({ who: 0, k: 0, col: state[6], row: state[7] });
+      if (glassy?.[0] && glassy[2] === state[0]) list.push({ who: 1, k: 0, col: glassy[3], row: glassy[4] });
+    }
+    const turn = mover();
+    return list.sort((a, b) => Math.abs(a.who - turn) - Math.abs(b.who - turn));
+  }
+  const mover = () => (hasWraith() ? confluence()?.[15] ?? lookingGlass()[1] : 0);
+
+  const rayAt = ([x, y]) => camera.screenToWorldRay(x, y, canvas.clientWidth, canvas.clientHeight);
+  /** Whether a place on the screen is the traveller that is waiting, or its room. */
+  function isWaiting(ray, room) {
+    const turn = mover(), other = travellers().find(({ who }) => who !== turn);
+    if (!other) return false;
+    const hit = renderer.scene.strikes(other.who, ray);
+    if (hit < renderer.scene.strikes(turn, ray)) return true;
+    return room.room && room.k === other.k && Math.abs(room.col - other.col) < 0.1 && Math.abs(room.row - other.row) < 0.1;
+  }
+
+  /** A tap or a click on the table. Returns false if it was beside all the cards. */
+  function tap(at) {
+    halt();
+    const ray = rayAt(at), room = renderer.scene.pick(ray);
+    // What a finger points at must stay under it.
+    if (renderer.scene.busy) return true;
+    if (hasWraith() && isWaiting(ray, room)) send(SWAP);
+    else if (room.room) {
+      const way = wayTo(room);
+      if (way.length) {
+        route = way;
+        rested = STEP_MS;
+        renderer.scene.target = { ...room, who: mover() };
+      }
+    }
+    return room.k >= 0;
+  }
+
+  /** Takes the next step once it is time. */
+  function walk(ms) {
+    rested += ms;
+    if (!route.length || rested < STEP_MS) return;
+    // Evenly, as long as frames come in time.
+    rested = Math.min(rested - STEP_MS, STEP_MS / 2);
+    if (act(route.shift()) & BUMP) route = [];
+  }
+
+  /** Follows the mouse with a faint frame round the room under it. */
+  function hover(state) {
+    const { scene } = renderer, room = point && active && !route.length && !scene.busy ? scene.pick(rayAt(point)) : null;
+    if (!room?.room || state[active.spread ? 2 : 12] === 1) {
+      scene.hover = null;
+      looked = "";
+      canvas.classList.remove("open");
+      return;
+    }
+    const key = `${room.k} ${room.col} ${room.row} ${painted}`;
+    if (key === looked) return;
+    looked = key;
+    const here = travellers()[0], own = here && here.k === room.k && Math.round(here.col) === room.col && Math.round(here.row) === room.row;
+    const open = wayTo(room).length > 0 || (hasWraith() && isWaiting(rayAt(point), room));
+    scene.hover = own ? null : { ...room, open };
+    canvas.classList.toggle("open", open);
+  }
+
+  /** What the player asks for. It stops any walk at once. */
   function send(action) {
-    if (!active) return;
+    halt();
+    act(action);
+  }
+
+  function act(action) {
+    if (!active) return 0;
     blood.input(game, action);
     const events = blood.take_events(game);
     foley.play(events);
@@ -362,15 +461,16 @@ async function start() {
       save.best[active.id] = Math.min(moves, save.best[active.id] ?? Infinity);
       writeSave(save);
     }
+    return events;
   }
 
   function showState(state, light, glassy) {
     const moves = state[10], won = state[12] === 1;
     const folded = state[25] === 1, glazed = state[29] === 1;
     setText(ui.face, (state[4] === 1 ? "Back" : "Front") + (folded ? " · Folded" : "") + (glazed ? " · Glass" : ""));
-    setText(ui.fold, folded ? "Unfold" : "Fold");
+    setText(ui.fold.lastElementChild, folded ? "Unfold" : "Fold");
     ui.fold.disabled = ui.glass.disabled = won;
-    setText(ui.glass, glazed ? "Lift Glass" : "Glass");
+    setText(ui.glass.lastElementChild, glazed ? "Lift Glass" : "Glass");
     ui.glass.classList.toggle("laid", glazed);
     setText(ui.moves, `Moves: ${moves}`);
     ui.undo.disabled = state[11] !== 1;
@@ -463,42 +563,49 @@ async function start() {
     return [((x + 1) / 2) * canvas.clientWidth, ((1 - y) / 2) * canvas.clientHeight];
   };
 
-  // The loose card under a tap, on a spread with an empty slot, or -1.
-  function looseCardAt(event) {
-    if (active?.spread?.cards !== 3) return -1;
-    const state = snapshot();
-    return layouts.findIndex((_, k) => {
-      const [slotX, slotY, , angle, , , pinned] = readCard(state, k);
-      if (pinned === 1) return false;
-      const [x, z] = renderer.scene.slot(slotX, slotY), c = Math.cos(angle) * HALF, s = Math.sin(angle) * HALF;
-      // Inside if it is on the same side of all four edges.
-      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => project([x + a * c - b * s, 0.1, z + a * s + b * c]));
-      return corners.every(([ax, ay], i) => {
-        const [bx, by] = corners[(i + 1) % 4];
-        return (bx - ax) * (event.offsetY - ay) - (by - ay) * (event.offsetX - ax) > 0;
-      });
-    });
-  }
-
   const toggleCamera = () => camera.look(!camera.overhead);
   ui.camera.addEventListener("click", (event) => {
     toggleCamera();
     if (event.detail > 0) ui.camera.blur();
   });
-  let grip = null; // The pointer that is pushing the view around.
-  let dragged = false;
+  ui.view.addEventListener("click", toggleCamera);
+  ui.padToggle.addEventListener("click", () => {
+    const open = ui.controls.classList.toggle("pad-open");
+    ui.padToggle.setAttribute("aria-expanded", open);
+  });
+  const fingers = new Map(); // Every pointer that is down on the table, and where.
+  let grip = null; // Where a single one went down, and whether it has moved since.
+  let gap = 0; // How far apart two are.
+  let missed = { at: -Infinity, x: 0, y: 0 }; // The last tap beside the cards.
+  const apart = () => {
+    const [[ax, ay], [bx, by]] = fingers.values();
+    return Math.hypot(ax - bx, ay - by);
+  };
   canvas.addEventListener("pointerdown", (event) => {
-    if (!active || grip || event.button !== 0) return;
-    grip = { id: event.pointerId, x: event.clientX, y: event.clientY, moving: false };
-    dragged = false;
+    if (!active || event.button !== 0 || fingers.size > 1) return;
+    fingers.set(event.pointerId, [event.clientX, event.clientY]);
     canvas.setPointerCapture(event.pointerId);
+    if (fingers.size === 1) grip = { x: event.clientX, y: event.clientY, moving: false };
+    else {
+      // From here on it is a pinch, whichever finger lifts first.
+      grip.moving = true;
+      gap = apart();
+    }
   });
   canvas.addEventListener("pointermove", (event) => {
-    if (event.pointerId !== grip?.id) return;
+    if (event.pointerType === "mouse") point = fingers.size ? null : [event.offsetX, event.offsetY];
+    if (!fingers.has(event.pointerId)) return;
+    fingers.set(event.pointerId, [event.clientX, event.clientY]);
+    if (fingers.size === 2) {
+      const now = apart();
+      if (gap > 0) camera.pinch(now / gap);
+      gap = now;
+      return;
+    }
     const dx = event.clientX - grip.x, dy = event.clientY - grip.y;
     // A tap may wobble a little.
-    if (!grip.moving && Math.hypot(dx, dy) < 7) return;
-    grip.moving = dragged = true;
+    if (!grip.moving && Math.hypot(dx, dy) < WOBBLE) return;
+    grip.moving = true;
     grip.x = event.clientX;
     grip.y = event.clientY;
     camera.drag(-dx * 0.0045, dy * 0.0045);
@@ -506,22 +613,23 @@ async function start() {
   });
   for (const over of ["pointerup", "pointercancel", "lostpointercapture"]) {
     canvas.addEventListener(over, (event) => {
-      if (event.pointerId !== grip?.id) return;
-      grip = null;
+      if (!fingers.delete(event.pointerId)) return;
+      const [last] = fingers.values();
+      if (last) {
+        // The finger that stays goes on from where it is.
+        [grip.x, grip.y] = last;
+        return;
+      }
       canvas.classList.remove("held");
+      if (event.type !== "pointerup" || grip.moving || !active || !renderer) return;
+      if (tap([event.offsetX, event.offsetY])) return;
+      // Two taps on the bare table look straight at it again.
+      const twice = event.timeStamp - missed.at < DOUBLE_MS && Math.hypot(event.clientX - missed.x, event.clientY - missed.y) < 40;
+      missed = twice ? { at: -Infinity, x: 0, y: 0 } : { at: event.timeStamp, x: event.clientX, y: event.clientY };
+      if (twice) camera.look(false);
     });
   }
-  // Tapping a loose card slides it into the empty slot.
-  canvas.addEventListener("click", (event) => {
-    if (dragged) return;
-    const k = looseCardAt(event);
-    if (k >= 0) send(SLIDE_CARD + k);
-  });
-  canvas.addEventListener("dblclick", (event) => {
-    // On a loose card, two taps are two slides.
-    if (active?.spread?.cards !== 3 || !dragged && looseCardAt(event) < 0) camera.look(false);
-  });
-
+  canvas.addEventListener("pointerleave", () => (point = null));
   // Keep the buttons on the table beside their cards, wherever the camera is.
   function placeHands(state) {
     const { spread } = active, { scene } = renderer;
@@ -542,7 +650,9 @@ async function start() {
     slides.forEach((button, k) => {
       if (button.hidden) return;
       const [slotX, slotY, , , , , , , , , dir] = readCard(state, k), [x, z] = scene.slot(slotX, slotY);
-      move(button, x + [0, 1, 0, -1][dir] * (HALF + 0.6), z + [-1, 0, 1, 0][dir] * (HALF + 0.6));
+      // On a phone the cards are small, and it must not cover the rooms at their edge.
+      const off = canvas.clientWidth < 600 ? 14 : 0;
+      move(button, x + [0, 1, 0, -1][dir] * (HALF + 0.6), z + [-1, 0, 1, 0][dir] * (HALF + 0.6), [0, off, 0, -off][dir], [-off, 0, off, 0][dir]);
     });
     if (swap.hidden) return;
     if (spread.cols === 2) move(swap, 0, -HALF, 0, -28);
@@ -615,6 +725,7 @@ async function start() {
   }
   window.addEventListener("keydown", (event) => {
     if (!active || event.ctrlKey || event.metaKey || event.altKey) return;
+    halt();
     if (event.key === "Escape") return showTable();
     if (event.key.toLowerCase() === "v") {
       event.preventDefault();
@@ -651,19 +762,23 @@ async function start() {
 
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   let previous = performance.now(), clock = 0;
-  // On a slow machine the picture gets a little softer instead of jerky.
-  let sharpness = 1, slow = 0, quick = 0, patience = 240;
+  // On a slow machine the picture gets a little softer instead of jerky. Frames are judged in lots, by how many came late for a
+  // screen of 60 a second, as one long pause says nothing about how fast the picture is drawn.
+  const LOT = 60, LATE_MS = 21;
+  let sharpness = 1, seen = 0, late = 0, smooth = 0, patience = 4;
   function pace(ms) {
     if (document.hidden || ms > 250) return;
-    slow = ms > 24 ? slow + 1 : Math.max(slow - 1, 0);
-    quick = ms > 24 ? 0 : quick + 1;
-    if (slow > 45 && sharpness > 0.7) {
-      sharpness -= 0.2;
-      slow = 0;
-    } else if (quick > patience && sharpness < 0.9) {
+    seen++;
+    if (ms > LATE_MS) late++;
+    if (seen < LOT) return;
+    const share = late / seen;
+    seen = late = 0;
+    smooth = share < 0.03 ? smooth + 1 : 0;
+    if (share > 0.1 && sharpness > 0.65) sharpness -= 0.1;
+    else if (smooth >= patience && sharpness < 0.95) {
       // Sharpen again, but wait twice as long before the next try, in case it can not keep up.
-      sharpness += 0.2;
-      quick = 0;
+      sharpness += 0.1;
+      smooth = 0;
       patience *= 2;
     }
   }
@@ -671,6 +786,7 @@ async function start() {
   function frame(now) {
     const ms = now - previous;
     previous = now;
+    walk(ms);
     blood.tick(game, ms);
     if (active) {
       const state = snapshot(), light = lanternLight(), glassy = lookingGlass(), realms = confluence();
@@ -687,6 +803,7 @@ async function start() {
       if (!calm.matches) clock += Math.min(ms, 100) / 1000;
       renderer.scene.still = calm.matches;
       const progress = blood.flip_progress(game), state = active && snapshot();
+      if (active) hover(state);
       renderer.scene.pose(state, progress, Math.min(ms, 100), clock, lanternLight(), tidal(), lookingGlass(), confluence());
       camera.tick(ms);
       camera.headroom = renderer.scene.raised;
@@ -695,6 +812,7 @@ async function start() {
       renderer.draw(camera, clock);
       if (active?.spread) placeHands(state);
       setText(ui.camera.firstElementChild, camera.overhead ? "3D View" : "Overhead");
+      ui.view.setAttribute("aria-pressed", camera.overhead);
     }
     requestAnimationFrame(frame);
   }

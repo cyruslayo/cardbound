@@ -184,7 +184,6 @@
       padding: 10px 16px;
       border-top: 1px solid #55371f;
     }
-    @media (max-aspect-ratio: 7/10) { footer { gap: 8px; padding: 10px; } }
     #hud { justify-self: end; text-align: right; font-variant-numeric: tabular-nums; }
     #hud p { margin: 0; }
     #hud span, #plates, #shadows, #key { white-space: nowrap; }
@@ -219,19 +218,6 @@
     #table-tools { display: grid; grid-template-columns: auto auto; gap: 8px; }
     #table-tools button { border-color: #d9ad55; white-space: nowrap; }
     kbd { margin-left: 4px; padding: 1px 5px; border: 1px solid #8a6a3c; border-radius: 4px; color: #d8c19a; font: 12px/1.2 "Segoe UI", system-ui, sans-serif; }
-    @media (max-aspect-ratio: 7/10) {
-      kbd { display: none; }
-      .for-spread { grid-template-columns: auto auto 1fr; }
-      .for-spread #tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-      .for-spread #table-tools { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; gap: 6px; }
-      .for-spread #tools button { padding: 4px 2px; font-size: 14px; }
-      .for-spread #pad { grid-template-columns: repeat(3, 44px); }
-    }
-    @media (max-width: 385px) {
-      .for-spread { gap: 6px; padding: 10px 6px; }
-      .for-spread #pad { grid-template-columns: repeat(3, 40px); gap: 3px; }
-      .for-spread #tools button { font-size: 13px; padding-inline: 1px; }
-    }
     #pad { display: grid; grid-template-columns: repeat(3, 48px); gap: 4px; }
     #pad [data-action="1"] { grid-column: 2; }
     #pad [data-action="4"] { grid-column: 1; }
@@ -240,12 +226,11 @@
     #tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     #fold { min-width: 78px; border-color: #d9ad55; }
     #glass { min-width: 98px; padding-inline: 8px; border-color: #e0834f; white-space: nowrap; }
-    @media (max-width: 385px) { #glass { min-width: 78px; padding-inline: 2px; } }
     #glass.laid, #glass.laid:hover:not(:disabled) { background: #b5512a; color: #fff1de; }
 
     /* Which of two travellers has the next move. */
     #swap-traveller { min-width: 148px; padding: 3px 10px; border-color: #e2b65c; line-height: 1.2; white-space: nowrap; }
-    #swap-traveller span { display: block; }
+    #swap-traveller > span { display: block; }
     #swap-traveller .chosen { font-weight: 600; color: #ffd773; }
     #swap-traveller .chosen::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border: 2px solid currentColor; border-radius: 50%; }
     #swap-traveller #who { display: inline; }
@@ -253,15 +238,55 @@
     #swap-traveller.wraith { border-color: #86dcea; }
     #swap-traveller.wraith .chosen { color: #a6f1fb; }
     #swap-traveller.apart #other { color: #cdb9ff; }
-    @media (max-aspect-ratio: 7/10) {
-      /* The score gets a line of its own, so that both travellers fit on the button. */
-      .for-pair { grid-template-columns: auto 1fr; }
-      .for-pair #hud { grid-column: 1 / -1; justify-self: center; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 14px; }
-      .for-pair #tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-      .for-pair #tools { grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); }
-      .for-pair #tools button { min-width: 0; padding-inline: 2px; }
-      .for-pair #swap-traveller { grid-column: 1 / -1; order: -1; }
-      .for-pair #pad { grid-template-columns: repeat(3, 44px); }
+    /* Only the dock of a touch screen has pictures on its buttons, and a button for the view. */
+    #tools button svg, #view, #pad-toggle { display: none; }
+    canvas.open { cursor: pointer; }
+
+    /* Touch screens and narrow windows: the table gets all the room there is. One pill of buttons lies under the thumbs, the
+       score is a line under the title, and the arrows wait behind a small button, as a tap on a room walks there. */
+    @media (pointer: coarse), (max-aspect-ratio: 7/10), (max-width: 600px) {
+      kbd { display: none; }
+      header { height: 54px; gap: 8px; padding: 4px 8px; }
+      header button { padding-inline: 10px; }
+      #title { min-width: 0; font-size: clamp(14px, 4.3vw, 18px); line-height: 1.15; text-wrap: balance; }
+      header { grid-template-columns: auto minmax(0, 1fr) auto; }
+      #sound { min-width: 0; font-size: 14px; }
+      #camera { display: none; }
+      footer { position: relative; display: flex; justify-content: center; padding: 4px 6px max(8px, env(safe-area-inset-bottom)); border: 0; }
+      #tools { flex-wrap: nowrap; gap: 2px; max-width: 100%; padding: 3px 6px; border: 1px solid #8a6a3c; border-radius: 30px; background: #3b2416; box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); }
+      #tools button { display: grid; justify-items: center; align-content: center; gap: 1px; min-width: 50px; min-height: 50px; padding: 2px 4px; border: 0; border-radius: 25px; background: none; font-size: 12px; line-height: 1.2; white-space: nowrap; }
+      #tools button:active:not(:disabled) { background: #5a3a22; }
+      #tools button svg { display: block; width: 21px; height: 21px; }
+      #view[aria-pressed="true"] { color: #ffd773; }
+      #table-tools { display: contents; }
+      /* On a table of three, each card has these on itself. */
+      #table-tools [data-mat="3"] { display: none; }
+      #tools #swap-traveller { min-width: 54px; }
+      #swap-traveller svg { color: #ffd773; }
+      #swap-traveller.wraith svg { color: #a6f1fb; }
+      #swap-traveller .chosen::before, #swap-traveller #other { display: none; }
+      #tools #swap-traveller.apart { outline: 1px dashed #cdb9ff; outline-offset: -3px; }
+
+      #hud { position: fixed; z-index: 1; top: 54px; left: 0; right: 0; justify-self: stretch; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 12px; padding: 3px 8px 8px; background: linear-gradient(rgb(24 14 8 / 0.75), transparent); font-size: 14px; pointer-events: none; }
+      #pad-toggle { position: absolute; right: 8px; bottom: calc(100% + 6px); display: block; min-height: 30px; padding: 2px 11px; border-color: #8a6a3c; border-radius: 15px; background: rgb(48 29 18 / 0.72); color: #d8c19a; font-size: 13px; }
+      /* A finger finds it from a little way off. */
+      #pad-toggle::after { content: ""; position: absolute; inset: -8px; }
+      .pad-open #pad-toggle { background: #c08a2c; color: #2a1604; }
+      #pad { display: none; }
+      .pad-open #pad { position: absolute; right: 8px; bottom: calc(100% + 44px); display: grid; opacity: 0.92; }
+      #hands button { opacity: 0.94; }
+    }
+    /* A phone on its side: the card is as high as the screen, so everything else goes beside it. */
+    @media (pointer: coarse) and (min-aspect-ratio: 1/1) and (max-height: 520px) {
+      header { height: 46px; padding-block: 1px; }
+      footer { position: absolute; top: 46px; right: 6px; bottom: 0; padding: 0; align-items: center; pointer-events: none; }
+      footer button { pointer-events: auto; }
+      #tools { flex-direction: column; gap: 0; padding: 6px 3px; }
+      #tools button { min-height: 44px; }
+      #tools button svg { width: 18px; height: 18px; }
+      #hud { justify-self: start; top: 46px; left: 8px; right: auto; flex-direction: column; align-items: flex-start; background: none; text-align: left; text-shadow: 0 1px 3px #000; }
+      #pad-toggle { position: fixed; right: auto; left: 8px; bottom: 8px; }
+      .pad-open #pad { position: fixed; right: auto; left: 8px; bottom: 46px; }
     }
 
     #banner {
@@ -354,7 +379,7 @@
   <main>
     <canvas id="table"></canvas>
     <div id="hands" hidden></div>
-    <button type="button" id="camera" title="V. Drag the table to look around; double-click it to look straight on." hidden><span>Overhead</span> <kbd>V</kbd></button>
+    <button type="button" id="camera" title="V. Drag to look around; double-click the bare table to look straight on." hidden><span>Overhead</span> <kbd>V</kbd></button>
     <div id="unsupported" hidden>
       <h2>This table needs WebGL2</h2>
       <p>Cardbound draws its cards in 3D, and this browser can not do that right now. Try a current version of Edge, Chrome, Firefox or Safari, and check that graphics acceleration is turned on in its settings. Your scores are safe.</p>
@@ -398,15 +423,17 @@
       <button type="button" data-action="3" aria-label="Move down"><svg viewBox="0 0 10 10"><path d="M5 9 1 2h8z"/></svg></button>
       <button type="button" data-action="2" aria-label="Move right"><svg viewBox="0 0 10 10"><path d="M9 5 2 9V1z"/></svg></button>
     </div>
+    <button type="button" id="pad-toggle" aria-expanded="false" aria-controls="pad">Pad</button>
     <div id="tools">
-      <button type="button" id="undo" data-action="5" title="Z or Backspace">Undo</button>
-      <button type="button" data-action="6" title="R">Reset</button>
-      <button type="button" id="fold" data-action="7" title="F or Space" hidden>Fold</button>
-      <button type="button" id="glass" data-action="8" title="G" hidden>Glass</button>
-      <button type="button" id="swap-traveller" data-action="9" title="Tab" hidden><span class="chosen"><span id="who"></span> <kbd>Tab</kbd></span><span id="other"></span></button>
+      <button type="button" id="undo" data-action="5" title="Z or Backspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11H9"/></svg><span>Undo</span></button>
+      <button type="button" data-action="6" title="R"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 12a7 7 0 1 0 2.2-5.1M4.5 4v4.4h4.4"/></svg><span>Reset</span></button>
+      <button type="button" id="view" aria-pressed="false" aria-label="Overhead view"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg><span>View</span></button>
+      <button type="button" id="fold" data-action="7" title="F or Space" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 5l8 3v12l-8-3zM12 8l8-3v12l-8 3"/></svg><span>Fold</span></button>
+      <button type="button" id="glass" data-action="8" title="G" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 4h16v16H4zM8 14l6-6M12 16l4-4"/></svg><span>Glass</span></button>
+      <button type="button" id="swap-traveller" data-action="9" title="Tab" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" cx="12" cy="6.5" r="3.5"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 20c.6-5 3-7.5 7-7.5s6.400 2.500 7 7.500z"/></svg><span class="chosen"><span id="who"></span> <kbd>Tab</kbd></span><span id="other"></span></button>
       <div id="table-tools" hidden>
-        <button type="button" data-hand="20" data-mat="2">Swap <kbd>Space</kbd></button>
-        <button type="button" data-hand="turn" data-mat="2">Turn <kbd>T</kbd></button>
+        <button type="button" data-hand="20" data-mat="2"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#swap"/></svg><span>Swap <kbd>Space</kbd></span></button>
+        <button type="button" data-hand="turn" data-mat="2"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#turn"/></svg><span>Turn <kbd>T</kbd></span></button>
         <button type="button" data-hand="20" data-mat="3">Slide 1 <kbd>1</kbd></button>
         <button type="button" data-hand="10" data-mat="3">Turn 1 <kbd>Q</kbd></button>
         <button type="button" data-hand="21" data-mat="3">Slide 2 <kbd>2</kbd></button>
@@ -416,15 +443,15 @@
   </footer>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=19",
-    "./gl_camera.js": "./gl_camera.js?v=19",
-    "./gl_gltf.js": "./gl_gltf.js?v=19",
-    "./gl_math.js": "./gl_math.js?v=19",
-    "./gl_meshes.js": "./gl_meshes.js?v=19",
-    "./gl_renderer.js": "./gl_renderer.js?v=19",
-    "./gl_scene.js": "./gl_scene.js?v=19",
-    "./gl_shaders.js": "./gl_shaders.js?v=19"
+    "./audio.js": "./audio.js?v=21",
+    "./gl_camera.js": "./gl_camera.js?v=21",
+    "./gl_gltf.js": "./gl_gltf.js?v=21",
+    "./gl_math.js": "./gl_math.js?v=21",
+    "./gl_meshes.js": "./gl_meshes.js?v=21",
+    "./gl_renderer.js": "./gl_renderer.js?v=21",
+    "./gl_scene.js": "./gl_scene.js?v=21",
+    "./gl_shaders.js": "./gl_shaders.js?v=21"
   } }</script>
-  <script type="module" src="./main.js?v=19" onerror="document.querySelector('#unloaded').hidden = false"></script>
+  <script type="module" src="./main.js?v=21" onerror="document.querySelector('#unloaded').hidden = false"></script>
 </body>
 </html>

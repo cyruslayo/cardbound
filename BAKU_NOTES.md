@@ -33,7 +33,7 @@ From `cardbound/`:
 node assets/baku/build.mjs
 ```
 
-About 17 seconds for all four. `node assets/baku/build.mjs skiff` builds one, and `--sheet` also renders contact sheets (slow, on the CPU).
+About 17 seconds for the four of Milestone 1A; the four of 1B come on top. `node assets/baku/build.mjs skiff` builds one, and `--sheet` also renders contact sheets (slow, on the CPU).
 `node assets/baku/verify.mjs` checks the finished files byte by byte, without Baku.
 
 - `assets/baku/<name>.js` is the source of each model, and `assets/baku/lib/kit.js` holds the shared tools.
@@ -50,6 +50,16 @@ About 17 seconds for all four. `node assets/baku/build.mjs skiff` builds one, an
 | `skiff.glb` | 145,992 | 2,844 | 3,438 | skiff | 5 | -0.451 to 0.480 | 0 to 0.479 | -0.308 to 0.308 |
 | `lantern_prop.glb` | 167,080 | 3,996 | 3,829 | lantern, flame | 5 | -0.322 to 0.323 | 0 to 1.150 | -0.322 to 0.322 |
 | `moon_prop.glb` | 186,264 | 3,848 | 4,363 | astrolabe, crescent | 6 | -0.407 to 0.541 | 0 to 0.666 | -0.398 to 0.312 |
+
+| `wraith.glb` | 198,616 | 2,168 | 4,976 | core, wraith | 6 | -0.222 to 0.222 | 0 to 0.878 | -0.238 to 0.354 |
+| `key_prop.glb` | 35,688 | 440 | 860 | key | 2 | -0.319 to 0.290 | 0 to 0.086 | -0.142 to 0.134 |
+| `arch_kit.glb` | 226,068 | 2,740 | 5,227 | 13 pieces, below | 12 | -0.515 to 0.515 | 0 to 0.530 | -0.449 to 0.449 |
+| `observatory_props.glb` | 92,184 | 1,968 | 2,068 | chart, dividers | 6 | -0.762 to 0.762 | 0 to 0.275 | -0.615 to 0.363 |
+
+**`arch_kit.glb`** holds the repeated pieces, each at most 320 triangles (`MOST_IN_A_PIECE` in `build.mjs`): wall 140, pillar 104, gate_posts 252, gate_arch 228,
+gate_chevron 40, door_posts 200, door_leaf 232, umbra_posts 180, umbra_leaf 180, bridge_piers 260, bridge_deck 300, portal_frame 320, portal_gems 304. A gate, door
+or bridge is made of two or three of them, so that what stands still can be stamped into the card and what moves can not. Pieces are shaded apart
+(`occludeApart`), or they would darken each other where they lie in the file.
 
 None of them has images or UVs: colour, metalness and roughness are material factors, and creases are darkened by `COLOR_0`.
 

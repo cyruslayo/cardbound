@@ -6,7 +6,7 @@
 // Refused, with a reason: other required extensions, sparse accessors, files beside the .glb, and lines, points or strips.
 // Skins and animations are left out, and `warnings` says so.
 
-import { identity, multiply, normalize } from "./gl_math.js";
+import { cofactors, identity, multiply, normalize } from "./gl_math.js";
 import { MODEL } from "./gl_meshes.js";
 
 const MAGIC = 0x46546c67, JSON_CHUNK = 0x4e4f534a, BIN_CHUNK = 0x004e4942, TRIANGLES = 4;
@@ -117,27 +117,18 @@ export function parseGlb(buffer) {
   return { meshes, warnings };
 }
 
-/** Turns directions the right way under a matrix that may stretch or mirror: its cofactors. */
-function normalMatrix(m) {
-  return [
-    m[5] * m[10] - m[6] * m[9], m[6] * m[8] - m[4] * m[10], m[4] * m[9] - m[5] * m[8],
-    m[9] * m[2] - m[10] * m[1], m[10] * m[0] - m[8] * m[2], m[8] * m[1] - m[9] * m[0],
-    m[1] * m[6] - m[2] * m[5], m[2] * m[4] - m[0] * m[6], m[0] * m[5] - m[1] * m[4],
-  ];
-}
-
 /**
  * The named meshes of a model as one list of corners, in the layout of gl_meshes.js. Where that has a place on a face,
- * these have their roughness and metalness. `placing` moves all of it.
+ * these have their roughness and metalness. `placing` moves all of it, and `surfaceOf` picks a surface by a material's name.
  */
-export function toCorners({ meshes }, names, placing = identity()) {
+export function toCorners({ meshes }, names, placing = identity(), surfaceOf = () => MODEL) {
   const floats = [];
   for (const name of names) {
     const mesh = meshes.find((each) => each.name === name);
     if (!mesh) throw new Error(`it has no "${name}", only ${meshes.map((each) => `"${each.name}"`).join(", ")}`);
-    const m = multiply(placing, mesh.matrix), n = normalMatrix(m), mirrored = m[0] * n[0] + m[1] * n[1] + m[2] * n[2] < 0;
+    const m = multiply(placing, mesh.matrix), n = cofactors(m), mirrored = m[0] * n[0] + m[1] * n[1] + m[2] * n[2] < 0;
     for (const { positions, normals, colours, colourWidth, indices, material } of mesh.primitives) {
-      const { colour, metallic, roughness, emissive } = material, count = indices ? indices.length : positions.length / 3;
+      const { colour, metallic, roughness, emissive } = material, count = indices ? indices.length : positions.length / 3, surface = surfaceOf(material.name);
       // The shader's glow is a share of the colour, so something that glows takes the colour of its light.
       const light = Math.max(...emissive), brightest = Math.max(...colour.slice(0, 3));
       const [hue, glow] = light === 0 ? [colour, 0] : brightest === 0 ? [emissive.map((c) => c / light), light] : [colour, light / brightest];
@@ -153,7 +144,7 @@ export function toCorners({ meshes }, names, placing = identity()) {
         corners.forEach((c, k) => {
           const way = flat ?? normalize([0, 1, 2].map((a) => (n[a] * normals[c * 3] + n[3 + a] * normals[c * 3 + 1] + n[6 + a] * normals[c * 3 + 2]) * (mirrored ? -1 : 1)));
           const shade = (a) => hue[a] * (colours ? colours[c * colourWidth + a] : 1); // Both are linear light already.
-          floats.push(...spots[k], ...way, roughness, metallic, shade(0), shade(1), shade(2), MODEL, glow);
+          floats.push(...spots[k], ...way, roughness, metallic, shade(0), shade(1), shade(2), surface, glow);
         });
       }
     }
