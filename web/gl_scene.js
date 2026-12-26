@@ -2,7 +2,7 @@
 // only poses cards and pieces, and eases things that Blood switches at once, such as a gate that opens.
 
 import { apply, clamp, identity, invert, mix, multiply, nod, roll, scale, smooth, spin, translate, turn } from "./gl_math.js";
-import { BOARD, CREASE, DEEP, EDGE_BYTES, EXIT, HALF, HOLE, KEY, MIST, PINHOLE, PLATE, PORTAL_A, PORTAL_B, SHADOW_SEAL, SIZE, THICK, WATER, WATERLINE, WINDOW, buildCard, buildCrossViews, buildPane, linear, notches } from "./gl_meshes.js";
+import { BOARD, CREASE, DEEP, EDGE_BYTES, EXIT, HALF, HOLE, KEY, MIST, PINHOLE, PLATE, PORTAL_A, PORTAL_B, SECRET_EXIT, SHADOW_SEAL, SIZE, THICK, WATER, WATERLINE, WINDOW, buildCard, buildCrossViews, buildPane, linear, notches } from "./gl_meshes.js";
 
 const TOP = THICK / 2;
 /** Space left between the sheets of a folded card, so that they never touch. */
@@ -109,6 +109,8 @@ export class Scene {
   corners = [];
   /** Half the width and depth of the cards. */
   mat = [HALF, HALF];
+  /** What the evening light of the room and its mist are tinted by. White leaves them as they are. */
+  mood = [1, 1, 1];
 
   constructor(parts, upload, release) {
     this.#parts = parts;
@@ -126,6 +128,7 @@ export class Scene {
     this.#skiff = { at: null, speed: 0 };
     this.#stage = this.hover = this.target = null;
     this.puzzle = puzzle;
+    this.mood = puzzle?.mood ?? [1, 1, 1];
     this.mat = [HALF, HALF];
     const keep = (builder) => {
       if (builder.floats.length === 0) return null;
@@ -727,6 +730,8 @@ export class Scene {
       const open = needsKey ? this.#ease(`${name}.seal`, hasKey ? 1 : 0, ms) : 1;
       if (open > 0.5) this.#add(parts.seal, multiply(at, scale(mix(0.7, 1, open * 2 - 1))), { glow: 0.12 + 0.1 * Math.sin(time * 1.9), shadow: false });
       else this.#add(parts.vault, multiply(at, scale(mix(1, 0.7, open * 2))), { shadow: false });
+    } else if (thing.kind === "tile" && thing.tile === SECRET_EXIT) {
+      this.#add(parts.obelisk, at, { glow: 0.12 + 0.12 * Math.sin(time * 1.3) });
     } else if (thing.kind === "tile" && thing.tile === PLATE) {
       const pressed = single ? state[26] === thing.room || state[27] === thing.room : state[18] === thing.room && state[19] === k;
       const lit = this.#ease(name, pressed ? 1 : 0, ms);

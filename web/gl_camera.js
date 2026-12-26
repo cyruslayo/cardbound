@@ -22,6 +22,14 @@ export class Camera {
   beside = [0, 0];
   /** How much closer than needed it stands. */
   zoom = 1;
+  /** Like `zoom`, but the game's own: a card is come down to from further off. */
+  approach = 1;
+  /** What to come right down to, as { to: [x, y, z], t }, with `t` from 0 to 1. */
+  dive = null;
+  /** The share of the picture's height that is kept free at its top and bottom. */
+  room = [0, 0];
+  /** How far the picture is moved to the left, for what lies over its right: a share of half its width. */
+  aside = 0;
   eye = [0, 10, 6];
   view = translate(0, 0, 0);
 
@@ -60,11 +68,11 @@ export class Camera {
     this.beside.forEach((far, i) => {
       if (far) for (const y of [0, i ? 0.68 : 1.16]) for (const depth of [-0.35, 0.35]) corners.push([i ? far : -far, y, depth]);
     });
+    const lensAt = (distance) => perspective(FIELD, aspect, Math.max(distance * 0.25, 0.5), distance + 70), [above, under] = this.room;
     const place = (distance) => {
       const flat = Math.cos(this.pitch) * distance;
       this.eye = [Math.sin(this.yaw) * flat, Math.sin(this.pitch) * distance, Math.cos(this.yaw) * flat];
-      const lens = perspective(FIELD, aspect, Math.max(distance * 0.25, 0.5), distance + 70);
-      const view = multiply(lens, lookAt(this.eye, [0, 0, 0], [0, 1, 0]));
+      const view = multiply(lensAt(distance), lookAt(this.eye, [0, 0, 0], [0, 1, 0]));
       const seen = corners.map((corner) => apply(view, corner));
       const span = (axis) => [Math.min(...seen.map((p) => p[axis])), Math.max(...seen.map((p) => p[axis]))];
       return { view, x: span(0), y: span(1) };
@@ -72,12 +80,20 @@ export class Camera {
     let near = 6, far = 90;
     for (let i = 0; i < 18; i++) {
       const middle = (near + far) / 2, at = place(middle);
-      if (at.x[1] - at.x[0] < 1.96 && at.y[1] - at.y[0] < 1.96) far = middle;
+      if (at.x[1] - at.x[0] < 1.96 && at.y[1] - at.y[0] < 1.96 - 2 * (above + under)) far = middle;
       else near = middle;
     }
-    const at = place(far / this.zoom);
+    const at = place(far / (this.zoom * this.approach));
     // Shifting the lens centres the mat without turning the camera.
-    this.view = multiply(translate(-(at.x[0] + at.x[1]) / 2, -(at.y[0] + at.y[1]) / 2, 0), at.view);
+    const shift = [-(at.x[0] + at.x[1]) / 2 - this.aside, under - above - (at.y[0] + at.y[1]) / 2];
+    if (this.dive?.t > 0) {
+      const { to, t } = this.dive, way = normalize(this.eye), close = to.map((n, i) => n + way[i] * 2.1);
+      this.eye = this.eye.map((n, i) => mix(n, close[i], t));
+      const look = to.map((n) => n * t);
+      this.view = multiply(translate(shift[0] * (1 - t), shift[1] * (1 - t), 0), lensAt(Math.hypot(...this.eye.map((n, i) => n - look[i]))), lookAt(this.eye, look, [0, 1, 0]));
+      return this.view;
+    }
+    this.view = multiply(translate(...shift, 0), at.view);
     return this.view;
   }
 

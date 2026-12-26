@@ -10,7 +10,7 @@ import { cofactors, identity, multiply, translate, turn, scale, nod } from "./gl
 export const SIZE = 5, EDGE_BYTES = 200;
 export const OPEN = 0, WALL = 1, SKY_GATE = 2, GILDED_DOOR = 3, AMBER = 4, MOON = 5, BRIDGE = 6, WINDOW = 7, UMBRA_DOOR = 8;
 export const START = 1, EXIT = 2, SPIN_CW = 3, SPIN_CCW = 4, PINHOLE = 5, PLATE = 6, KEY = 7, MIST = 8, SHADOW_SEAL = 9,
-  MIRROR_SLASH = 10, MIRROR_BACK = 11, WATER = 12, PORTAL_A = 13, PORTAL_B = 14;
+  MIRROR_SLASH = 10, MIRROR_BACK = 11, WATER = 12, PORTAL_A = 13, PORTAL_B = 14, SECRET_EXIT = 15;
 
 // Surfaces, matching gl_shaders.js.
 export const PLAIN = 0, PAPER = 1, SLATE = 2, METAL = 3, WOOD = 4, GLASS = 5, SHAFT = 6, CRYSTAL = 7, MODEL = 8;
@@ -483,7 +483,7 @@ function buildFace(layout, face, crease, below = false, within = () => true, dee
       const place = translate(col - 2, 0, row - 2), here = within(col, row);
       if (!here && !within(col + 1, row) && !within(col, row + 1)) continue;
       if (here) {
-        if ([EXIT, PLATE, KEY, MIST, SHADOW_SEAL].includes(tile)) moving.push({ kind: "tile", tile, group, room, place });
+        if ([EXIT, SECRET_EXIT, PLATE, KEY, MIST, SHADOW_SEAL].includes(tile)) moving.push({ kind: "tile", tile, group, room, place });
         if (tile === PINHOLE) moving.push({ kind: "lid", group, room, place, single: !crease || col - 2 === -side * 2 });
         if (tile === MIRROR_SLASH || tile === MIRROR_BACK) b.at(multiply(place, turn(((tile === MIRROR_BACK ? 1 : -1) * Math.PI) / 4)), () => mirrorStrip(b));
         if (tile === START) b.paint(look.etch).at(place, () => compass(b));
@@ -877,6 +877,16 @@ export function buildParts() {
         b.paint("#7a4300").raise(CROWN.map(([x, z]) => [x * 0.95, z * 1.0]), 0.05, 0.07);
         b.paint("#fff8dc", PLAIN, 0.6).raise(CROWN.map(([x, z]) => [x * 0.78, z * 0.74 + 0.004]), 0.07, 0.105, { bevel: 0.012 });
       });
+    }),
+    // The Ancient Obelisk: carved amethyst on a stepped foot, in gold bands, with a crescent on its tip.
+    obelisk: part((b) => {
+      b.paint("#5c5370").raise(octagon(0.35), 0, 0.045, { bevel: 0.012 }).raise(octagon(0.25), 0.045, 0.085, { bevel: 0.012 });
+      b.paint("#e0a93c", METAL, 0.25).ring(0.285, 0.31, 0.045, 0.058, 24);
+      b.at(turn(Math.PI / 4), () => {
+        b.paint("#8a45e6", PLAIN, 0.55).lathe([[0.15, 0.085], [0.125, 0.2]], 4, true).lathe([[0.121, 0.225], [0.088, 0.4]], 4, true).lathe([[0.084, 0.42], [0.066, 0.5], [0, 0.58]], 4, true);
+        b.paint("#f0b445", METAL, 0.35).lathe([[0.132, 0.2], [0.14, 0.206], [0.137, 0.225], [0.12, 0.23]], 4, true).lathe([[0.094, 0.4], [0.1, 0.405], [0.097, 0.42], [0.08, 0.425]], 4, true);
+      });
+      b.paint("#ffdf8a", METAL, 0.7).at(multiply(translate(0.02, 0.655, 0.016), nod(-Math.PI / 2), turn(-Math.PI / 2)), () => b.raise(crescent(0.1), 0, 0.032, { bevel: 0.008 }));
     }),
     vault: part((b) => {
       b.paint("#c0923f", METAL).raise(diamond(0.375), 0, 0.03, { bevel: 0.012 });

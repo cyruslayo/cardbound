@@ -1,12 +1,14 @@
 // A dumb shell: sends action codes and frame times to Blood, reads flat buffers, hands them to the renderer,
 // plays a sound for each event and remembers best scores. The puzzles, rules, undo and easing live in core/.
 
-import { BUMP, Foley, WIN } from "./audio.js";
+import { BUMP, Foley, SECRET_WIN, WIN } from "./audio.js";
+import { Atlas, SOUTH } from "./gl_atlas.js";
 import { Camera } from "./gl_camera.js";
 import { apply } from "./gl_math.js";
 import { HALF } from "./gl_meshes.js";
 import { loadGlb } from "./gl_gltf.js";
 import { CONTEXT, MODELS, Renderer, readParts } from "./gl_renderer.js";
+import { Journal, notesIn, readJournal } from "./journal.js";
 
 const UP = 1, RIGHT = 2, DOWN = 3, LEFT = 4, UNDO = 5, RESET = 6, FOLD = 7, GLASS = 8, SWAP = 9;
 // On a spread: added to a card's number, from 0.
@@ -36,6 +38,9 @@ const ui = {
   banner: $("#banner"), seal: $("#seal"), result: $("#result"), detail: $("#detail"),
   next: $("#next"), replay: $("#replay"), back: $("#back"),
   hands: $("#hands"), tableTools: $("#table-tools"), key: $("#key"), total: $("#total"),
+  archive: $("#spread"), suitTitle: $("#suit-title"), openArchive: $("#open-archive"), openJournal: $("#open-journal"), closeJournal: $("#close-journal"),
+  dot: $("#open-journal .dot"), soundLabel: $("#sound-label"), visuals: $("#visuals"), quality: $("#quality"), openMix: $("#open-mix"), mix: $("#mix"), mixCoast: $("#mix-coast"), mixEffects: $("#mix-effects"),
+  plaque: $("#plaque"), isle: $("#isle"), shrine: $("#shrine"), beacon: $("#beacon"), mystery: $("#mystery"), enter: $("#enter"), toAtlas: $("#to-atlas"),
   camera: $("#camera"), view: $("#view"), padToggle: $("#pad-toggle"), pad: $("#pad"), unsupported: $("#unsupported"),
 };
 
@@ -58,6 +63,17 @@ const SUITS = [
   { id: 8, tab: ["VIII", "Looking-Glass"], name: "The Looking-Glass Realm", title: "Suit VIII: The Looking-Glass Realm" },
   { id: 9, tab: ["IX", "Confluence"], name: "The Grand Confluence", title: "Suit IX: The Grand Confluence" },
 ];
+
+/** The islands by name, with the light of each: what the evening in its shrine is tinted by. */
+const PLACES = [
+  { name: "Hearth Sanctuary", mood: [1.18, 1.0, 0.8] },
+  { name: "The Skyward Spire", mood: [1.2, 1.14, 0.96] },
+  { name: "The Amber Belfry", mood: [0.86, 0.8, 1.16] },
+  { name: "The Drowned Lock", mood: [0.74, 0.98, 1.26] },
+  { name: "The Gilded Foundry" }, { name: "The Confluence Waters" },
+];
+/** How long the camera takes down to an island, and then onto its card; and the same back up. */
+const DIVE_MS = 230, LAND_MS = 170;
 
 function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
@@ -99,6 +115,36 @@ function writeSave(save) {
   } catch (error) {
     console.warn("Progress could not be saved:", error);
   }
+}
+
+/** Progress in the Atlas has a key of its own, so that it never touches the scores of the Archive. */
+const ATLAS_KEY = "cardbound.atlas", LOOKS_KEY = "cardbound.visuals", MIX_KEY = "cardbound.balance";
+
+function readStored(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? {};
+  } catch {
+    return {}; // Unreadable or blocked storage: start afresh.
+  }
+}
+
+function store(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (error) {
+    console.warn("This could not be saved:", error);
+  }
+}
+
+/** { visited, beacons, obelisks, seen, at }: islands visited, the fewest moves to each Beacon and obelisk, journal notes read, and where the Cartographer is. */
+function readAtlas(count) {
+  const stored = readStored(ATLAS_KEY), moves = (from) => Object.fromEntries(Object.entries(from ?? {}).filter(([id, n]) => id in PLACES && Number.isInteger(n) && n > 0));
+  return {
+    visited: Array.isArray(stored.visited) ? stored.visited.filter((id) => Number.isInteger(id) && id >= 0 && id < count) : [],
+    beacons: moves(stored.beacons), obelisks: moves(stored.obelisks),
+    seen: Array.isArray(stored.seen) ? stored.seen.filter((key) => typeof key === "string") : [],
+    at: Number.isInteger(stored.at) && stored.at >= 0 && stored.at < count ? stored.at : 0,
+  };
 }
 
 // ---- The spread ----
@@ -180,11 +226,10 @@ async function start() {
     renderer = new Renderer(canvas, parts);
   } catch (error) {
     if (canvas.getContext("webgl2")) throw error; // A fault of ours, not of the browser.
-    ui.spread.hidden = true;
     ui.unsupported.hidden = false;
     return;
   }
-  const camera = new Camera();
+  const camera = new Camera(), chart = new Camera(); // One for cards, and one for the Atlas.
   const response = await fetch("./cardbound.wasm", { cache: "no-store" });
   if (!response.ok) throw new Error(`HTTP ${response.status} loading cardbound.wasm`);
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
@@ -226,7 +271,21 @@ async function start() {
     title: new TextDecoder().decode(readBytes(blood.read_card_title(id, bytes, LAYOUT_BYTES))),
   }));
 
-  const save = readSave();
+  const shrines = Array.from({ length: blood.atlas_count() }, (_, id) => ({
+    id: null, shrine: id, numeral: NUMERALS[id], suit: null, crease: 0, glass: false, lantern: false, spread: null,
+    par: blood.atlas_shrine_par(id), secretPar: blood.atlas_secret_par(id), mood: PLACES[id].mood,
+    title: new TextDecoder().decode(readBytes(blood.read_atlas_title(id, bytes, LAYOUT_BYTES))),
+  }));
+
+  // How sharp the picture is, and how the last frames went. The Atlas and the cards take different time, so each starts afresh.
+  let sharpness = 1, seen = 0, late = 0, smooth = 0, patience = 4;
+  function freshPace() {
+    sharpness = 1;
+    seen = late = smooth = 0;
+    patience = 4;
+  }
+
+  const save = readSave(), voyage = readAtlas(shrines.length);
   const foley = new Foley();
   // Open the first suit that still has an unsolved card.
   let suit = SUITS.find(({ id }) => cards.some((card) => card.suit === id && !save.best[card.id])) ?? SUITS[0];
@@ -236,22 +295,192 @@ async function start() {
 
   function showSound() {
     foley.setMuted(save.muted);
-    setText(ui.sound, save.muted ? "Muted" : "Sound On");
+    setText(ui.soundLabel, save.muted ? "Muted" : "Sound On");
+    ui.sound.setAttribute("aria-pressed", save.muted);
+    ui.sound.setAttribute("aria-label", save.muted ? "Sound: muted" : "Sound: on");
+  }
+
+  // ---- The Atlas ----
+
+  const journal = new Journal($("#journal"));
+  let charting = false; // Whether the Atlas is on the table, and not a card.
+  let passage = null; // On the way between the two: { spent, turned, island, down, swap }.
+  let eager = false; // Whether to go in as soon as the Cartographer is there.
+  let aimed = null; // The island or water under the mouse, or that was tapped last though nobody can go there.
+  let told = ""; // What the plaque was last painted from.
+
+  const progress = () => ({
+    visited: shrines.map((_, id) => voyage.visited.includes(id)), lit: shrines.map((_, id) => id in voyage.beacons),
+    awake: 0 in voyage.obelisks,
+  });
+  const saveVoyage = () => store(ATLAS_KEY, voyage);
+  /** Hands the state of the voyage to all that shows it. */
+  function showVoyage() {
+    const now = progress(), lit = now.lit.filter(Boolean).length;
+    if (renderer) renderer.atlas.progress = now;
+    foley.setSpirit(now.awake ? 4 : Math.min(lit, 3));
+    const page = readJournal(now);
+    ui.dot.hidden = notesIn(page).every((key) => voyage.seen.includes(key));
+    return page;
+  }
+
+  function showJournal() {
+    const page = showVoyage(), keys = notesIn(page);
+    journal.toggle(page, keys.filter((key) => !voyage.seen.includes(key)));
+    if (journal.open) {
+      voyage.seen = keys;
+      saveVoyage();
+      ui.dot.hidden = true;
+    }
+    ui.openJournal.setAttribute("aria-expanded", journal.open);
+  }
+  function closeJournal() {
+    journal.close();
+    ui.openJournal.setAttribute("aria-expanded", false);
+    if (document.activeElement === document.body) ui.openJournal.focus({ focusVisible: false });
+  }
+
+  /** What the page looks like on the Atlas, or with a card in play. */
+  function dress() {
+    document.body.classList.toggle("charting", charting);
+    document.body.classList.toggle("playing", !charting);
+    document.body.classList.toggle("archived", !charting && active?.shrine === undefined);
+    ui.controls.hidden = ui.toTable.hidden = ui.camera.hidden = charting;
+    ui.plaque.hidden = !charting;
+    ui.mix.hidden = true;
+    ui.openMix.setAttribute("aria-expanded", false);
+    freshPace();
+  }
+
+  /** Puts the Atlas on the table at once. */
+  function showAtlas() {
+    halt();
+    active = null;
+    painted = told = "";
+    charting = true;
+    aimed = null;
+    ui.hands.hidden = true;
+    ui.banner.classList.remove("won");
+    canvas.classList.remove("open");
+    if (renderer) renderer.scene.deal(null);
+    setText(ui.title, "Cardbound");
+    document.title = "Cardbound: The Sunken Atlas";
+    showVoyage();
+    dress();
+  }
+
+  /** Goes down into the shrine that the Cartographer stands at. */
+  function enter() {
+    if (!charting || passage || !renderer) return;
+    if (renderer.atlas.moving) return void (eager = true);
+    eager = false;
+    passage = { spent: 0, turned: false, down: true, island: renderer.atlas.at };
+  }
+
+  /** Comes back up from a shrine to the Atlas. */
+  function leave() {
+    if (passage || !active) return;
+    halt();
+    passage = { spent: 0, turned: false, down: false, island: active.shrine };
+  }
+
+  function playShrine(id) {
+    if (blood.load_atlas_shrine(game, id) !== 1) throw new Error(`load_atlas_shrine(${id}) failed`);
+    if (!voyage.visited.includes(id)) voyage.visited.push(id);
+    voyage.at = id;
+    saveVoyage();
+    active = shrines[id];
+    if (blood.read_lantern_state(game, lanternFloats, LANTERN_FLOATS) !== LANTERN_FLOATS) throw new Error("reading the light failed");
+    active.lantern = new Float32Array(blood.memory.buffer, lanternFloats, 1)[0] === 1;
+    setOut();
+    showVoyage();
+  }
+
+  /** Moves the camera between the Atlas and a card. The one gives way to the other halfway, in the dark. */
+  function pass(ms) {
+    if (!passage) return;
+    const { down, island } = passage, first = down ? DIVE_MS : LAND_MS, last = down ? LAND_MS : DIVE_MS;
+    passage.spent += ms;
+    if (!passage.turned && passage.spent >= first) {
+      passage.turned = true;
+      // Dealing a card may take a frame. The way goes on from there.
+      passage.spent = first;
+      if (down) {
+        charting = false;
+        playShrine(island);
+      } else showAtlas();
+    }
+    const t = passage.turned ? (passage.spent - first) / last : passage.spent / first, over = passage.turned && t >= 1;
+    // How near the camera is to the island, or how far still from the card: both 0 when all is still.
+    const near = Math.min(passage.turned ? 1 - t : t, 1), eased = calm.matches ? 0 : near;
+    chart.dive = charting && !over ? { to: renderer.atlas.focus(island), t: down ? eased * eased : 1 - (1 - eased) ** 2 } : null;
+    camera.approach = charting || over ? 1 : 1 - 0.42 * eased * eased;
+    renderer.shade = over ? 0 : near ** 2.2;
+    if (over) passage = null;
+  }
+
+  /** The plaque: where the Cartographer is, or what is pointed at. */
+  function showPlaque() {
+    const { atlas } = renderer, id = aimed ?? atlas.heading, here = id === atlas.heading, key = `${id} ${here} ${atlas.moving} ${Object.keys(voyage.beacons)} ${Object.keys(voyage.obelisks)} ${voyage.visited}`;
+    if (key === told) return;
+    told = key;
+    const shrine = shrines[id], lit = id in voyage.beacons, mystery = Boolean(shrine?.secretPar) && lit && !(id in voyage.obelisks);
+    setText(ui.isle, PLACES[Math.min(id, 5)].name);
+    setText(ui.shrine, shrine ? `${shrine.numeral} · ${shrine.title}` : "The fog is too thick to sail");
+    setText(ui.beacon, !shrine ? "" : lit ? "Beacon Lit" : voyage.visited.includes(id) ? "Beacon Dark" : "Uncharted");
+    ui.beacon.classList.toggle("lit", lit);
+    ui.mystery.hidden = !mystery;
+    ui.enter.hidden = !shrine;
+    setText(ui.enter, here ? "Enter Shrine" : "Set Sail");
+  }
+
+  /** Sails to an island, or goes in if the Cartographer is there. */
+  function visit(id) {
+    const { atlas } = renderer;
+    aimed = null;
+    eager = false;
+    if (id >= SOUTH) return void (aimed = id);
+    if (id === atlas.heading) return enter();
+    atlas.go(id);
+    foley.play(1);
+    voyage.at = id;
+    saveVoyage();
+  }
+
+  const ARROWS = { arrowup: "up", w: "up", arrowdown: "down", s: "down", arrowleft: "left", a: "left", arrowright: "right", d: "right" };
+  /** The keys of the Atlas. Returns whether the key was one of them. */
+  function chartKey(event) {
+    const key = event.key.toLowerCase(), way = ARROWS[key];
+    if (way) {
+      const next = Atlas.beside(aimed !== null && aimed <= SOUTH ? aimed : renderer.atlas.heading, way);
+      if (next !== null && next !== renderer.atlas.heading) visit(next);
+      else if (next !== null) aimed = null;
+    } else if (key === "enter" || key === " ") {
+      if (event.target.closest?.("button, input, dialog")) return false;
+      if (aimed === null || aimed < SOUTH) visit(aimed ?? renderer.atlas.heading);
+    } else return false;
+    return true;
   }
 
   const countSeals = () => cards.filter((card) => save.best[card.id] <= card.par).length;
 
-  function showTable() {
+  /** Opens the drawer of the 54 prototypes, over whatever is on the table. */
+  function showArchive() {
+    const left = active?.id;
+    if (journal.open) closeJournal();
+    showSuit(left == null ? suit : SUITS[active.suit - 1]);
+    if (!ui.archive.open) ui.archive.showModal();
+    if (left != null) ui.cards.querySelector(`[data-card="${left}"]`).focus();
+  }
+
+  /** Leaves the card in play: a shrine for its island, and a prototype for the drawer it came from, with the Atlas beneath. */
+  function putAway() {
+    if (active?.shrine !== undefined) return leave();
     const left = active;
-    halt();
+    showAtlas();
+    active = left;
+    showArchive();
     active = null;
-    painted = "";
-    showSuit(left ? SUITS[left.suit - 1] : suit);
-    ui.spread.hidden = false;
-    ui.controls.hidden = ui.toTable.hidden = ui.hands.hidden = ui.camera.hidden = true;
-    lay();
-    ui.banner.classList.remove("won");
-    if (left) ui.cards.querySelector(`[data-card="${left.id}"]`).focus();
   }
 
   function showSuit(chosen) {
@@ -268,8 +497,7 @@ async function start() {
     ui.spread.classList.toggle("confluent", suit.id === 9);
     setText(ui.total, `Total Seals: ${countSeals()} / ${cards.length}`);
     $("#cards-panel").setAttribute("aria-labelledby", `suit-${suit.id}`);
-    setText(ui.title, suit.title);
-    document.title = `Cardbound: ${suit.name}`;
+    setText(ui.suitTitle, suit.title);
   }
 
   function pickSuit(chosen) {
@@ -290,22 +518,36 @@ async function start() {
 
   function play(id) {
     if (blood.load_card(game, id) !== 1) throw new Error(`load_card(${id}) failed`);
-    halt();
+    ui.archive.close();
+    charting = false;
+    passage = null;
+    renderer.shade = 0;
+    camera.approach = 1;
     active = cards[id];
-    const { spread } = active;
+    setOut();
+  }
+
+  /** Sets out the puzzle that Blood has just dealt. */
+  function setOut() {
+    halt();
+    const { id, spread } = active;
     layouts = Array.from({ length: spread?.cards ?? 1 }, (_, k) => {
       const read = spread ? blood.read_spread_layout(id, k, bytes, LAYOUT_BYTES) : blood.read_card_layout(game, bytes, LAYOUT_BYTES);
-      if (read !== LAYOUT_BYTES) throw new Error(`reading the layout of card ${id} failed`);
+      if (read !== LAYOUT_BYTES) throw new Error(`reading the layout of ${active.title} failed`);
       return readBytes(LAYOUT_BYTES);
     });
     painted = "";
     lay();
-    ui.spread.hidden = true;
-    ui.controls.hidden = ui.toTable.hidden = ui.camera.hidden = false;
+    dress();
+    const shrine = active.shrine !== undefined;
+    setText(ui.toTable, shrine ? "Atlas" : "Archive");
     setText(ui.title, `${active.numeral} · ${active.title}`);
     setText(ui.par, `Par: ${active.par}`);
     document.title = `Cardbound: ${active.title}`;
-    ui.next.hidden = id + 1 >= cards.length;
+    ui.next.hidden = shrine || id + 1 >= cards.length;
+    ui.back.hidden = shrine;
+    ui.toAtlas.hidden = !shrine;
+    ui.banner.classList.remove("secret", "won");
     ui.fold.hidden = !active.crease;
     ui.glass.hidden = !active.glass;
     ui.swap.hidden = !hasWraith();
@@ -452,12 +694,19 @@ async function start() {
   }
 
   function act(action) {
-    if (!active) return 0;
+    if (!active || passage) return 0;
     blood.input(game, action);
     const events = blood.take_events(game);
     foley.play(events);
     if (events & WIN) {
       const moves = snapshot()[active.spread ? 0 : 10];
+      if (active.shrine !== undefined) {
+        const won = events & SECRET_WIN ? voyage.obelisks : voyage.beacons;
+        won[active.shrine] = Math.min(moves, won[active.shrine] ?? Infinity);
+        saveVoyage();
+        showVoyage();
+        return events;
+      }
       save.best[active.id] = Math.min(moves, save.best[active.id] ?? Infinity);
       writeSave(save);
     }
@@ -482,8 +731,9 @@ async function start() {
   }
 
   function showShadows(light) {
-    ui.shadows.hidden = !light?.[3];
-    if (light?.[3]) setText(ui.shadows, `Shadows: ${light[2]} / ${light[3]}`);
+    // A shrine explains nothing.
+    ui.shadows.hidden = !light?.[3] || active.shrine !== undefined;
+    if (!ui.shadows.hidden) setText(ui.shadows, `Shadows: ${light[2]} / ${light[3]}`);
   }
 
   // Which of the two has the next move, and whether the other is out of sight on the far side of a card.
@@ -496,7 +746,13 @@ async function start() {
   }
 
   function showResult(won, moves) {
-    if (won) {
+    if (won && active.shrine !== undefined) {
+      const secret = blood.atlas_win_kind(game) === 2, par = secret ? active.secretPar : active.par;
+      ui.banner.classList.toggle("secret", secret);
+      ui.seal.hidden = moves > par;
+      setText(ui.result, secret ? "The Obelisk Wakes" : "Beacon Lit");
+      setText(ui.detail, `${active.title} in ${moves} moves${moves > par ? `. Par is ${par}` : ", at par"}`);
+    } else if (won) {
       const sealed = moves <= active.par, last = active.id === cards.length - 1;
       ui.seal.hidden = !sealed && !last;
       setText(ui.result, last ? "The Grand Confluence is yours!" : sealed ? "Par Sealed!" : `Solved — Par is ${active.par}`);
@@ -582,7 +838,9 @@ async function start() {
     return Math.hypot(ax - bx, ay - by);
   };
   canvas.addEventListener("pointerdown", (event) => {
-    if (!active || event.button !== 0 || fingers.size > 1) return;
+    if ((!active && !charting) || passage || event.button !== 0 || fingers.size > 1) return;
+    ui.mix.hidden = true;
+    ui.openMix.setAttribute("aria-expanded", false);
     fingers.set(event.pointerId, [event.clientX, event.clientY]);
     canvas.setPointerCapture(event.pointerId);
     if (fingers.size === 1) grip = { x: event.clientX, y: event.clientY, moving: false };
@@ -598,7 +856,7 @@ async function start() {
     fingers.set(event.pointerId, [event.clientX, event.clientY]);
     if (fingers.size === 2) {
       const now = apart();
-      if (gap > 0) camera.pinch(now / gap);
+      if (gap > 0) (charting ? chart : camera).pinch(now / gap);
       gap = now;
       return;
     }
@@ -608,7 +866,7 @@ async function start() {
     grip.moving = true;
     grip.x = event.clientX;
     grip.y = event.clientY;
-    camera.drag(-dx * 0.0045, dy * 0.0045);
+    (charting ? chart : camera).drag(-dx * 0.0045, dy * 0.0045);
     canvas.classList.add("held");
   });
   for (const over of ["pointerup", "pointercancel", "lostpointercapture"]) {
@@ -621,7 +879,14 @@ async function start() {
         return;
       }
       canvas.classList.remove("held");
-      if (event.type !== "pointerup" || grip.moving || !active || !renderer) return;
+      if (event.type !== "pointerup" || grip.moving || !renderer || passage) return;
+      if (charting) {
+        const isle = renderer.atlas.pick(chart.screenToWorldRay(event.offsetX, event.offsetY, canvas.clientWidth, canvas.clientHeight));
+        aimed = null;
+        if (isle !== null) visit(isle);
+        return;
+      }
+      if (!active) return;
       if (tap([event.offsetX, event.offsetY])) return;
       // Two taps on the bare table look straight at it again.
       const twice = event.timeStamp - missed.at < DOUBLE_MS && Math.hypot(event.clientX - missed.x, event.clientY - missed.y) < 40;
@@ -699,13 +964,49 @@ async function start() {
   for (const button of document.querySelectorAll("button[data-action]")) {
     button.addEventListener("click", () => send(Number(button.dataset.action)));
   }
-  ui.toTable.addEventListener("click", showTable);
-  ui.back.addEventListener("click", showTable);
+  ui.toTable.addEventListener("click", putAway);
+  ui.back.addEventListener("click", putAway);
+  ui.toAtlas.addEventListener("click", putAway);
+  ui.enter.addEventListener("click", () => {
+    visit(aimed !== null && aimed < SOUTH ? aimed : renderer.atlas.heading);
+    ui.enter.blur();
+  });
+  ui.openArchive.addEventListener("click", showArchive);
+  ui.openJournal.addEventListener("click", showJournal);
+  ui.closeJournal.addEventListener("click", closeJournal);
+  ui.openMix.addEventListener("click", () => {
+    ui.mix.hidden = !ui.mix.hidden;
+    ui.openMix.setAttribute("aria-expanded", !ui.mix.hidden);
+  });
+  const mix = { effects: 1, coast: 0.6 }, storedMix = readStored(MIX_KEY);
+  for (const [input, name] of [[ui.mixCoast, "coast"], [ui.mixEffects, "effects"]]) {
+    if (storedMix[name] >= 0 && storedMix[name] <= 1) mix[name] = storedMix[name];
+    input.value = mix[name] * 100;
+    input.addEventListener("input", () => {
+      mix[name] = input.valueAsNumber / 100;
+      foley.setBalance(mix);
+      store(MIX_KEY, mix);
+    });
+  }
+  foley.setBalance(mix);
+  let crisp = readStored(LOOKS_KEY).crisp === true;
+  function showLooks() {
+    if (renderer) renderer.crisp = crisp;
+    setText(ui.quality, crisp ? "Crisp" : "High");
+    ui.visuals.setAttribute("aria-pressed", crisp);
+    ui.visuals.setAttribute("aria-label", `Visuals: ${crisp ? "Crisp" : "High"}`);
+    freshPace();
+  }
+  ui.visuals.addEventListener("click", () => {
+    crisp = !crisp;
+    store(LOOKS_KEY, { crisp });
+    showLooks();
+  });
   ui.next.addEventListener("click", () => play(active.id + 1));
   ui.tabs.addEventListener("keydown", (event) => {
     const last = SUITS.length - 1, here = SUITS.indexOf(suit);
     const to = { ArrowLeft: here ? here - 1 : last, ArrowRight: here < last ? here + 1 : 0, Home: 0, End: last }[event.key];
-    if (active || to === undefined) return;
+    if (to === undefined) return;
     event.preventDefault();
     pickSuit(SUITS[to]);
   });
@@ -717,16 +1018,37 @@ async function start() {
   // Lets Enter carry on to the next card once the banner has faded in.
   ui.banner.addEventListener("transitionend", (event) => {
     if (event.target !== ui.banner || event.propertyName !== "opacity") return;
-    if (ui.banner.classList.contains("won")) (ui.next.hidden ? ui.back : ui.next).focus();
+    if (ui.banner.classList.contains("won")) (!ui.next.hidden ? ui.next : ui.toAtlas.hidden ? ui.back : ui.toAtlas).focus();
   });
 
   for (const gesture of ["pointerdown", "pointerup", "keydown"]) {
     window.addEventListener(gesture, () => foley.unlock(), { capture: true });
   }
   window.addEventListener("keydown", (event) => {
-    if (!active || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || ui.archive.open || !renderer) return;
+    if (event.key.toLowerCase() === "j" && (charting || active?.shrine !== undefined) && !passage) {
+      event.preventDefault();
+      if (!event.repeat) journal.open ? closeJournal() : showJournal();
+      return;
+    }
+    if (event.key === "Escape" && (journal.open || !ui.mix.hidden)) {
+      if (!ui.mix.hidden) ui.openMix.click();
+      else closeJournal();
+      return;
+    }
+    // The way down or up can not be broken off.
+    if (passage) return;
+    if (charting) {
+      if (!event.repeat && !event.target.closest?.("input") && chartKey(event)) event.preventDefault();
+      return;
+    }
+    if (!active) return;
     halt();
-    if (event.key === "Escape") return showTable();
+    if (event.key === "Escape") {
+      // Or the same press would shut the drawer that it opens.
+      event.preventDefault();
+      return putAway();
+    }
     if (event.key.toLowerCase() === "v") {
       event.preventDefault();
       if (!event.repeat) toggleCamera();
@@ -747,8 +1069,14 @@ async function start() {
 
   // One small card for each Suit, for the end of the campaign.
   $("#suits").append(...SUITS.map(({ tab: [numeral] }) => element("li", "", numeral)));
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  showSuit(suit);
+  // A tall screen has room to look at the chart from higher up.
+  if (innerHeight > innerWidth) chart.pitch = 1.2;
+  renderer.atlas.land(voyage.at);
   showSound();
-  showTable();
+  showAtlas();
+  showLooks();
 
   // Browsers may take the graphics card away and give it back. The game itself is untouched.
   canvas.addEventListener("webglcontextlost", (event) => {
@@ -757,17 +1085,21 @@ async function start() {
   });
   canvas.addEventListener("webglcontextrestored", () => {
     renderer = new Renderer(canvas, parts);
+    renderer.atlas.land(voyage.at);
+    passage = chart.dive = null;
+    camera.approach = 1;
+    showVoyage();
+    showLooks();
     lay();
   });
 
-  const calm = matchMedia("(prefers-reduced-motion: reduce)");
   let previous = performance.now(), clock = 0;
   // On a slow machine the picture gets a little softer instead of jerky. Frames are judged in lots, by how many came late for a
   // screen of 60 a second, as one long pause says nothing about how fast the picture is drawn.
   const LOT = 60, LATE_MS = 21;
-  let sharpness = 1, seen = 0, late = 0, smooth = 0, patience = 4;
   function pace(ms) {
-    if (document.hidden || ms > 250) return;
+    // Crisp is crisp: it always draws every pixel of the screen.
+    if (crisp || document.hidden || ms > 250) return;
     seen++;
     if (ms > LATE_MS) late++;
     if (seen < LOT) return;
@@ -783,9 +1115,35 @@ async function start() {
     }
   }
 
+  /** The Atlas in place of a card: nothing of either is worked out or drawn while the other is on the table. */
+  function drawAtlas(ms) {
+    const { atlas } = renderer, wide = canvas.clientWidth, high = canvas.clientHeight;
+    const over = point && !passage && !fingers.size ? atlas.pick(chart.screenToWorldRay(...point, wide, high)) : null;
+    if (over !== null || point) aimed = over !== null && over !== atlas.heading ? over : point ? null : aimed;
+    atlas.hover = over;
+    canvas.classList.toggle("open", over !== null && over < SOUTH);
+    atlas.still = calm.matches;
+    atlas.pose(ms, clock);
+    if (eager && !atlas.moving) enter();
+    showPlaque();
+    chart.tick(ms);
+    // The points of the compass may run off the sides of a narrow screen, but nothing else.
+    chart.reach = [wide < high ? 3.68 : 4, 4];
+    // Clear of the title above and the plaque below.
+    chart.room = [Math.min((wide > high ? 12 : 70) / high, 0.09), Math.min(96 / high, 0.14)];
+    // Beside the journal, where there is room for both.
+    const aside = journal.open && wide > 1000 ? 580 / wide : 0;
+    chart.aside = calm.matches || Math.abs(aside - chart.aside) < 0.001 ? aside : chart.aside + (aside - chart.aside) * (1 - Math.exp(-ms / 90));
+    chart.frame(canvas.width / canvas.height);
+    renderer.draw(chart, clock, atlas);
+  }
+
   function frame(now) {
     const ms = now - previous;
     previous = now;
+    // The drawer covers the whole table, so nothing need be drawn under it.
+    if (ui.archive.open) return void requestAnimationFrame(frame);
+    if (renderer) pass(Math.min(ms, 60));
     walk(ms);
     blood.tick(game, ms);
     if (active) {
@@ -801,6 +1159,10 @@ async function start() {
       pace(ms);
       resize(sharpness);
       if (!calm.matches) clock += Math.min(ms, 100) / 1000;
+      if (charting) {
+        drawAtlas(Math.min(ms, 100));
+        return void requestAnimationFrame(frame);
+      }
       renderer.scene.still = calm.matches;
       const progress = blood.flip_progress(game), state = active && snapshot();
       if (active) hover(state);

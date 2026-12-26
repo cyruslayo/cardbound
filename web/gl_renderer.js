@@ -2,10 +2,11 @@
 // open Pinhole. Glass, mist and light are laid over that. All of it goes into a picture that holds more light than a screen
 // can show, which is then given its bloom and developed.
 
-import { BEAM, BELOW, BLUR, BRIGHT, DEVELOP, FOG, MOTE, NOISE_SIZE, OPENING, SHADOW, SHAFT, SOLID, SPARK, VEIL, WATER, link } from "./gl_shaders.js";
+import { BEAM, BELOW, BLUR, BRIGHT, DEVELOP, FOG, MOTE, NOISE_SIZE, OPENING, SEA, SHADOW, SHAFT, SOLID, SPARK, VEIL, WATER, link } from "./gl_shaders.js";
 import { toCorners } from "./gl_gltf.js";
 import { CRYSTAL, MODEL, STRIDE, buildParts, useKit } from "./gl_meshes.js";
 import { lookAt, multiply, normalize, orthographic, translate } from "./gl_math.js";
+import { Atlas, SEA_EDGE, SEA_LEVEL } from "./gl_atlas.js";
 import { Scene } from "./gl_scene.js";
 
 /** What to ask a canvas for. It only receives the finished picture, so it needs nothing of its own. */
@@ -25,7 +26,7 @@ const SHAFTS = [
 const MOTES = 36;
 
 /** The miniatures made in Baku, by file (see assets/baku/). */
-export const MODELS = ["cartographer", "skiff", "lantern_prop", "moon_prop", "wraith", "key_prop", "arch_kit", "observatory_props"];
+export const MODELS = ["cartographer", "skiff", "lantern_prop", "moon_prop", "wraith", "key_prop", "arch_kit", "observatory_props", "atlas_props"];
 /** How deep the skiff floats. Its model stands on its keel, and everything else measures from the water. */
 const DRAUGHT = 0.045;
 /** Which meshes of which model make each part of the scene. */
@@ -50,16 +51,30 @@ const MODEL_PARTS = {
   umbraLeaf: ["arch_kit", ["umbra_leaf"]],
   bridge: ["arch_kit", ["bridge_deck"]],
   portalGems: ["arch_kit", ["portal_gems"]],
+  // The landmarks of the Atlas, each apart from the lamp in it.
+  ...Object.fromEntries(["lighthouse", "spire_monument", "belfry_tower", "tidal_gate", "foundry_anvil"].flatMap((name) => [
+    [name, ["atlas_props", [name], undefined, "body"]], ...(name === "foundry_anvil" ? [] : [[`${name}Lamp`, ["atlas_props", [name], undefined, "lamp"]]]),
+  ])),
 };
 const STAMPED = ["wall", "pillar", "gate_posts", "door_posts", "umbra_posts", "bridge_piers", "portal_frame"];
 /** Cut glass is lit in its own way. */
 const surfaceOf = (material) => (/crystal/i.test(material) ? CRYSTAL : MODEL);
+/** Keeps only the lamp of a landmark, or all but that. */
+function share(name, model, only) {
+  const LAMP = -1, { floats } = toCorners(model, [name], undefined, (material) => (/lamp glass/i.test(material) ? LAMP : MODEL)), kept = [];
+  for (let i = 0; i < floats.length; i += STRIDE) {
+    const lamp = floats[i + 11] === LAMP;
+    if (lamp === (only === "lamp")) kept.push(...floats.slice(i, i + 11), MODEL, floats[i + 12]);
+  }
+  if (!kept.length) throw new Error(`"${name}" has no ${only}`);
+  return { floats: kept };
+}
 
 /** The models' share of the scene's parts, ready to upload. `models` has each parsed .glb by its name in MODELS. */
 export function readParts(models) {
-  const read = (list) => Object.fromEntries(list.map(([part, [file, names, placing]]) => {
+  const read = (list) => Object.fromEntries(list.map(([part, [file, names, placing, only]]) => {
     try {
-      return [part, toCorners(models[file], names, placing, surfaceOf)];
+      return [part, only ? share(names[0], models[file], only) : toCorners(models[file], names, placing, surfaceOf)];
     } catch (error) {
       throw new Error(`${file}.glb can not be used: ${error.message}`, { cause: error });
     }
@@ -78,9 +93,16 @@ export class Renderer {
   #parts;
   #blank;
   #screen = null;
+  #sea;
   /** How light is stored, and what it is multiplied by there. */
   #light;
   scene;
+  /** The table with the sea chart on it. Drawn instead of the scene, and never with it. */
+  atlas;
+  /** Whether to leave out bloom, softened edges and whatever else costs more than it shows. */
+  crisp = false;
+  /** How far the picture has sunk into the dark. */
+  shade = 0;
 
   /**
    * Throws if the browser can not do WebGL2. `corners` is what `readParts` made of the models. They are read before this, as
@@ -93,10 +115,12 @@ export class Renderer {
     this.canvas = canvas;
     // Half floats hold any brightness. Without them, eight bits must do, with room left for what is brighter than paper.
     const wide = gl.getExtension("EXT_color_buffer_float") ?? gl.getExtension("EXT_color_buffer_half_float");
+    this.packed = Boolean(gl.getExtension("EXT_color_buffer_float"));
     this.#light = wide ? { format: gl.RGBA16F, range: 1 } : { format: gl.SRGB8_ALPHA8, range: 0.4 };
     if (wide && !this.#holds(gl.RGBA16F)) this.#light = { format: gl.SRGB8_ALPHA8, range: 0.4 };
     this.#programs = Object.fromEntries(Object.entries({ shadow: SHADOW, solid: SOLID, fog: FOG, shaft: SHAFT, mote: MOTE, opening: OPENING, below: BELOW,
       beam: BEAM, veil: VEIL, spark: SPARK, bright: BRIGHT, blur: BLUR, develop: DEVELOP }).map(([name, source]) => [name, link(gl, source, this.#light.range)]));
+    for (const [name, source] of [["solidCrisp", SOLID], ["developCrisp", DEVELOP]]) this.#programs[name] = link(gl, source, this.#light.range, true);
     this.#blank = gl.createVertexArray();
     this.#shadow = this.#makeShadowMap();
     this.#fogPlane = this.#flat(new Float32Array([-60, 0, -60, 60, 0, -60, 60, 0, 60, -60, 0, -60, 60, 0, 60, -60, 0, 60]), 3);
@@ -108,8 +132,31 @@ export class Renderer {
     this.#parts = Object.fromEntries(Object.entries({ ...buildParts(), ...corners.parts }).map(([name, builder]) => [name, this.#upload(builder)]));
     useKit(corners.kit);
     this.scene = new Scene(this.#parts, (builder) => this.#upload(builder), (mesh) => this.#release(mesh));
+    this.atlas = new Atlas(this.#parts, (builder) => this.#upload(builder));
+    this.#sea = this.#flat(new Float32Array(Array.from({ length: 64 }, (_, i) => [0, 0, ...[i + 1, i].flatMap((k) => [Math.cos((k / 32) * Math.PI) * SEA_EDGE, Math.sin((k / 32) * Math.PI) * SEA_EDGE])])
+      .flatMap(([a, b, c, d, e, f]) => [a, SEA_LEVEL, b, c, SEA_LEVEL, d, e, SEA_LEVEL, f])), 3);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
+  }
+
+  /** The sea's program is made for the first look at the Atlas. */
+  #drawSea({ camera, light, time, warmth }) {
+    const gl = this.#gl, { program, at } = (this.#programs.sea ??= link(gl, SEA, this.#light.range)), { atlas } = this;
+    gl.useProgram(program);
+    gl.uniformMatrix4fv(at.uView, false, camera.view);
+    gl.uniformMatrix4fv(at.uLight, false, light);
+    gl.uniform3fv(at.uEye, camera.eye);
+    gl.uniform3fv(at.uToLight, TO_LIGHT);
+    gl.uniform1i(at.uShadowMap, 0);
+    gl.uniform1i(at.uNoise, 1);
+    gl.uniform1f(at.uTime, time);
+    gl.uniform1f(at.uWarmth, warmth * (1 - 0.5 * atlas.dusk));
+    gl.uniform1f(at.uEdge, SEA_EDGE);
+    gl.uniform4fv(at["uIsles[0]"], atlas.isles);
+    gl.uniform4fv(at.uRing, atlas.ring);
+    gl.uniform3fv(at.uSweep, atlas.sweep);
+    gl.bindVertexArray(this.#sea.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, this.#sea.count);
   }
 
   /** The canals' program is made for the first card that has any. */
@@ -163,26 +210,28 @@ export class Renderer {
 
   /** The picture for a canvas of this size, with depth and the stencil that marks what can be seen through, and two small ones for bloom. */
   #fit(width, height) {
-    if (this.#screen?.scene.width === width && this.#screen.scene.height === height) return this.#screen;
-    const gl = this.#gl, { format } = this.#light;
+    const crisp = this.crisp, held = this.#screen;
+    if (held?.scene.width === width && held.scene.height === height && held.crisp === crisp) return held;
+    // Without bloom nothing reads the alpha, so a crisp picture needs only half the memory for the same range of light.
+    const gl = this.#gl, format = crisp && this.packed && this.#light.format === gl.RGBA16F ? gl.R11F_G11F_B10F : this.#light.format;
     for (const { frame, texture } of this.#screen ? [this.#screen.scene, ...this.#screen.bloom] : []) {
       gl.deleteFramebuffer(frame);
       gl.deleteTexture(texture);
     }
     if (this.#screen) gl.deleteRenderbuffer(this.#screen.depth);
     const small = [width, height].map((n) => Math.max(1, Math.round(n * BLOOM)));
-    const bloom = [this.#target(format, ...small), this.#target(format, ...small)], scene = this.#target(format, width, height), depth = gl.createRenderbuffer();
+    const bloom = crisp ? [] : [this.#target(format, ...small), this.#target(format, ...small)], scene = this.#target(format, width, height), depth = gl.createRenderbuffer();
     gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, width, height);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth);
     const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
     if (status !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) throw new Error(`The picture is not complete: 0x${status.toString(16)}`);
-    return (this.#screen = { scene, bloom, depth });
+    return (this.#screen = { scene, bloom, depth, crisp });
   }
 
   /** Gives the finished scene its bloom, and develops it onto the canvas. */
   #develop({ scene, bloom: [a, b] }) {
-    const gl = this.#gl, { bright, blur, develop } = this.#programs;
+    const gl = this.#gl, { bright, blur } = this.#programs, develop = a ? this.#programs.develop : this.#programs.developCrisp;
     const pass = (target, { program, at }, from) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target?.frame ?? null);
       gl.viewport(0, 0, target?.width ?? scene.width, target?.height ?? scene.height);
@@ -195,18 +244,21 @@ export class Renderer {
     gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_STENCIL_ATTACHMENT]);
     gl.disable(gl.DEPTH_TEST);
     gl.bindVertexArray(this.#blank);
-    pass(a, bright, scene);
-    cover();
-    pass(b, blur, a);
-    gl.uniform2f(blur.at.uStep, 1 / a.width, 0);
-    cover();
-    pass(a, blur, b);
-    gl.uniform2f(blur.at.uStep, 0, 1 / a.height);
-    cover();
-    gl.activeTexture(gl.TEXTURE0 + GLOW);
-    gl.bindTexture(gl.TEXTURE_2D, a.texture);
+    if (a) {
+      pass(a, bright, scene);
+      cover();
+      pass(b, blur, a);
+      gl.uniform2f(blur.at.uStep, 1 / a.width, 0);
+      cover();
+      pass(a, blur, b);
+      gl.uniform2f(blur.at.uStep, 0, 1 / a.height);
+      cover();
+      gl.activeTexture(gl.TEXTURE0 + GLOW);
+      gl.bindTexture(gl.TEXTURE_2D, a.texture);
+    }
     pass(null, develop, scene);
-    gl.uniform1i(develop.at.uBloom, GLOW);
+    gl.uniform1f(develop.at.uShade, this.shade);
+    if (a) gl.uniform1i(develop.at.uBloom, GLOW);
     cover();
     // Nothing may be bound to read from while it is drawn to.
     for (const unit of [PICTURE, GLOW]) {
@@ -336,8 +388,8 @@ export class Renderer {
    * What the brass lantern lights: first what lies on the floor, then, once the glass is drawn, mist, beams and glints.
    * All of it is a few small strips and patches, read against the depth of the solid table.
    */
-  #drawLight(camera, time, onFloor) {
-    const gl = this.#gl, { scene } = this, { beam, veil, spark } = this.#programs, sheet = scene.sheet;
+  #drawLight(scene, camera, time, onFloor) {
+    const gl = this.#gl, { beam, veil, spark } = this.#programs, sheet = scene.sheet;
     gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     gl.bindVertexArray(this.#shaftStrip.vao);
     const strip = () => gl.drawArrays(gl.TRIANGLE_STRIP, 0, this.#shaftStrip.count);
@@ -387,9 +439,9 @@ export class Renderer {
     }
   }
 
-  /** Draws the scene as posed. `time` is in seconds and only drives mist, dust and the lantern's warmth. */
-  draw(camera, time) {
-    const gl = this.#gl, { scene, canvas } = this, { shadow, solid, fog, shaft, mote } = this.#programs;
+  /** Draws the scene, or the Atlas, as posed. `time` is in seconds and only drives mist, dust and the lantern's warmth. */
+  draw(camera, time, scene = this.scene) {
+    const gl = this.#gl, { canvas, crisp } = this, { shadow, fog, shaft, mote } = this.#programs, solid = crisp ? this.#programs.solidCrisp : this.#programs.solid;
     const reach = Math.hypot(...scene.mat) + 2.6;
     const light = multiply(orthographic(reach, 1, 40), lookAt(TO_LIGHT.map((n) => n * 18), [0, 0, 0], [0, 1, 0]));
 
@@ -431,6 +483,7 @@ export class Renderer {
     gl.uniform4fv(solid.at.uLamp, scene.lamp ?? CLEAR);
     gl.uniform4fv(solid.at.uMoon, scene.moon ?? CLEAR);
     gl.uniform1f(solid.at.uDusk, scene.dusk);
+    gl.uniform3fv(solid.at.uMood, scene.mood);
     const paint = ({ mesh, model, tint, glow, alpha }) => {
       gl.uniformMatrix4fv(solid.at.uModel, false, model);
       gl.uniform4fv(solid.at.uTint, tint);
@@ -441,6 +494,10 @@ export class Renderer {
     for (const item of scene.items) if (item.alpha === 1) paint(item);
     if (scene.waters.length) {
       this.#drawWater(scene.waters, { camera, light, time, warmth, deep: false });
+      gl.useProgram(solid.program);
+    }
+    if (scene === this.atlas) {
+      this.#drawSea({ camera, light, time, warmth });
       gl.useProgram(solid.program);
     }
     // The table comes last, so that no wood is worked out where a card hides it.
@@ -455,7 +512,7 @@ export class Renderer {
     gl.depthMask(false);
     const glows = scene.lamp || scene.moon;
     if (glows) {
-      this.#drawLight(camera, time, true);
+      this.#drawLight(scene, camera, time, true);
       gl.useProgram(solid.program);
     }
     // Whatever is laid over the scene leaves how much that blooms as it is.
@@ -474,16 +531,17 @@ export class Renderer {
       paint(item);
     }
     if (glows) {
-      this.#drawLight(camera, time, false);
+      this.#drawLight(scene, camera, time, false);
       over();
     }
 
     gl.useProgram(fog.program);
     gl.uniformMatrix4fv(fog.at.uView, false, camera.view);
     gl.uniform2fv(fog.at.uMat, scene.mat);
+    gl.uniform3fv(fog.at.uMood, scene.mood);
     gl.uniform1i(fog.at.uNoise, 1);
     gl.bindVertexArray(this.#fogPlane.vao);
-    for (const [height, density, speed] of [[0.15, 0.4, 0.035], [0.65, 0.27, -0.05]]) {
+    for (const [height, density, speed] of [[0.15, 0.4, 0.035], [0.65, 0.27, -0.05]].slice(crisp ? 1 : 0)) {
       gl.uniform1f(fog.at.uHeight, height);
       gl.uniform1f(fog.at.uDensity, density);
       gl.uniform2f(fog.at.uDrift, time * speed + height * 9, time * speed * 0.4);
@@ -497,7 +555,7 @@ export class Renderer {
     gl.uniform1f(shaft.at.uTime, time);
     gl.uniform1i(shaft.at.uNoise, 1);
     gl.bindVertexArray(this.#shaftStrip.vao);
-    SHAFTS.forEach(({ from, to, width, strength }, i) => {
+    SHAFTS.slice(crisp ? 2 : 0).forEach(({ from, to, width, strength }, i) => {
       const sweep = Math.sin(time * 0.17 + i * 2.1) * 0.7;
       gl.uniform3fv(shaft.at.uFrom, from);
       gl.uniform3f(shaft.at.uTo, to[0] + sweep, to[1], to[2] - sweep * 0.5);

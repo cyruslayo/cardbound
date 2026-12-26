@@ -69,6 +69,7 @@ uniform float uWarmth;
 uniform vec4 uLamp;   // The brass lantern on the table, and how bright it is.
 uniform float uDusk;  // How much the room is dimmed, so that its beams stand out.
 uniform vec4 uMoon;   // The silver moon on the table, and how bright it is.
+uniform vec3 uMood;   // Tints the evening light.
 out vec4 outColour;
 ${NOISE}
 
@@ -78,12 +79,16 @@ const vec3 TWILIGHT = vec3(0.0467, 0.0843, 0.1878); // #3d5278
 float lit() {
   vec3 p = vShadow.xyz / vShadow.w * 0.5 + 0.5;
   if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) return 1.0;
+  #ifdef CRISP
+  return texture(uShadowMap, vec3(p.xy, p.z - 0.0006));
+  #else
   vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
   float sum = 0.0;
   for (int x = -1; x <= 1; x++) {
     for (int y = -1; y <= 1; y++) sum += texture(uShadowMap, vec3(p.xy + vec2(x, y) * texel * 1.35, p.z - 0.0006));
   }
   return sum / 9.0;
+  #endif
 }
 
 vec3 walnut(vec2 p) {
@@ -147,7 +152,7 @@ void main() {
   float shade = facing > 0.0 && pool > 0.14 ? lit() : 1.0;
   vec3 key = LANTERN * (1.22 * uWarmth) * pool * mix(vec3(1.0), vec3(0.40, 0.42, 0.52), uDusk);
   // Warm light bounced off the parchment from below, and a cool evening sky above.
-  vec3 fill = mix(vec3(0.21, 0.13, 0.075), TWILIGHT * 1.9 + 0.13, n.y * 0.5 + 0.5) * mix(1.0, 0.35, smoothstep(1.0, 11.0, away)) * mix(1.0, 0.74, uDusk);
+  vec3 fill = mix(vec3(0.21, 0.13, 0.075), (TWILIGHT * 1.9 + 0.13) * uMood, n.y * 0.5 + 0.5) * mix(1.0, 0.35, smoothstep(1.0, 11.0, away)) * mix(1.0, 0.74, uDusk);
   vec3 halfway = normalize(uToLight + toEye), r = reflect(-toEye, n);
   float slant = max(dot(n, toEye), 0.001), toward = max(dot(r, uToLight), 0.0);
   float rim = 1.0 - slant;
@@ -463,6 +468,7 @@ void main() {
 in vec2 vPlace;
 uniform vec2 uMat, uDrift;
 uniform float uDensity;
+uniform vec3 uMood;
 out vec4 outColour;
 ${NOISE}
 void main() {
@@ -472,7 +478,7 @@ void main() {
   if (clear <= 0.001) discard;
   float puff = noise(vPlace * 0.42 + uDrift) * 0.62 + noise(vPlace * 1.15 - uDrift * 1.7) * 0.38;
   float amount = smoothstep(0.34, 0.86, puff) * clear * uDensity * 0.3;
-  outColour = vec4(mix(vec3(0.148, 0.181, 0.325), vec3(0.612, 0.349, 0.164), smoothstep(8.0, 1.0, away) * 0.6) * RANGE, amount);
+  outColour = vec4(mix(vec3(0.148, 0.181, 0.325), vec3(0.612, 0.349, 0.164), smoothstep(8.0, 1.0, away) * 0.6) * uMood * RANGE, amount);
 }`,
 };
 
@@ -641,6 +647,73 @@ void main() {
 }`,
 };
 
+// The sea of the Atlas: a chart painted on vellum, whose water moves.
+export const SEA = {
+  vertex: `${HEAD}
+layout(location = 0) in vec3 aPosition;
+uniform mat4 uView, uLight;
+out vec3 vWorld;
+out vec4 vShadow;
+void main() {
+  vWorld = aPosition;
+  vShadow = uLight * vec4(aPosition + vec3(0.0, 0.03, 0.0), 1.0);
+  gl_Position = uView * vec4(aPosition, 1.0);
+}`,
+  fragment: `${HEAD}
+precision highp sampler2DShadow;
+in vec3 vWorld;
+in vec4 vShadow;
+uniform sampler2DShadow uShadowMap;
+uniform vec3 uEye, uToLight;
+uniform vec4 uIsles[5];  // Where each island is, how wide, and how brightly its Beacon burns.
+uniform vec4 uRing;      // The island pointed at, how wide the ring round it is, and how strong.
+uniform vec3 uSweep;     // Which way the Lighthouse looks, and how bright it is.
+uniform float uTime, uWarmth, uEdge;
+out vec4 outColour;
+${NOISE}
+void main() {
+  vec2 p = vWorld.xz;
+  float r = length(p), swell = noise(p * 2.3 + vec2(uTime * 0.16, uTime * 0.07)), chop = noise(p * 7.0 - vec2(uTime * 0.23, uTime * -0.31));
+  float shore = 9.0, warm = 0.0;
+  for (int i = 0; i < 5; i++) {
+    float d = length(p - uIsles[i].xy) - uIsles[i].z;
+    shore = min(shore, d);
+    warm += uIsles[i].w * exp(-max(d, 0.0) * 2.6);
+  }
+  float wave = swell * 0.65 + chop * 0.35 - 0.5;
+  vec3 deep = mix(vec3(0.010, 0.040, 0.075), vec3(0.018, 0.075, 0.105), swell), shallow = vec3(0.075, 0.23, 0.22);
+  vec3 base = mix(shallow, deep, smoothstep(0.0, 0.62, shore + wave * 0.25));
+  // Engraved as a chart is: lines of foam that follow each coast, waves in rows, and the rhumb lines of the compass.
+  float coast = smoothstep(0.55, 0.92, sin(shore * 34.0 - uTime * 1.1 + swell * 5.0)) * smoothstep(0.46, 0.06, shore);
+  float rows = smoothstep(0.90, 1.0, sin(p.y * 30.0 + sin(p.x * 9.0 + swell * 4.0) * 1.3 + uTime * 0.35)) * smoothstep(0.42, 0.7, chop) * smoothstep(0.35, 0.7, shore);
+  float angle = atan(p.y, p.x), rhumb = smoothstep(0.012, 0.004, abs(sin(angle * 8.0)) * r / 8.0) * smoothstep(0.9, 1.4, r);
+  base += vec3(0.42, 0.52, 0.48) * coast * 0.5 + vec3(0.20, 0.30, 0.32) * rows * 0.35 + vec3(0.40, 0.27, 0.10) * rhumb * 0.22;
+  // The painted water ends in bare vellum.
+  float vellum = smoothstep(uEdge - 0.42, uEdge - 0.26, r + wave * 0.2);
+  float ink = smoothstep(0.022, 0.008, abs(r + wave * 0.2 - uEdge + 0.36));
+  vec3 skin = vec3(0.62, 0.45, 0.25) * (0.86 + 0.28 * noise(p * vec2(9.0, 23.0)));
+  base = mix(base, skin * (1.0 - 0.7 * ink), vellum);
+
+  vec3 q = vShadow.xyz * 0.5 + 0.5;
+  float shade = texture(uShadowMap, vec3(q.xy, q.z - 0.0008));
+  vec3 n = normalize(vec3((swell - 0.5) * 0.5 + (chop - 0.5) * 0.55, 1.0, (chop - 0.5) * 0.6 - (swell - 0.5) * 0.4)), toEye = normalize(uEye - vWorld);
+  vec3 key = vec3(1.0, 0.70, 0.36) * 1.15 * uWarmth, fill = vec3(0.24, 0.30, 0.46);
+  vec3 colour = base * (fill + key * max(uToLight.y, 0.0) * shade);
+  float wet = 1.0 - vellum, glint = pow(max(dot(normalize(vec3(n.x * 0.5, 1.0, n.z * 0.5)), normalize(uToLight + toEye)), 0.0), 14.0) * smoothstep(0.80, 0.95, noise(p * vec2(17.0, 31.0) + uTime * vec2(0.3, -0.5))) * wet;
+  colour += key * glint * shade * 0.55 + vec3(0.10, 0.14, 0.22) * wet * pow(1.0 - max(dot(n, toEye), 0.0), 3.0);
+  // Light from the Beacons lies on the water in broken streaks.
+  colour += vec3(1.0, 0.36, 0.05) * warm * (0.055 + 0.34 * smoothstep(0.60, 0.88, noise(p * vec2(9.0, 26.0) + uTime * vec2(0.12, -0.35)))) * mix(0.5, 1.0, wet);
+  // Far under the four Confluence Waters something golden stirs.
+  float e = length(abs(p) - vec2(1.72)), stir = smoothstep(0.35, 1.0, sin(e * 17.0 - uTime * 1.3)) * exp(-e * e * 3.2) * (0.6 + 0.4 * sin(uTime * 0.5 + angle));
+  colour = mix(colour, vec3(1.0, 0.52, 0.09) * 0.62, stir * 0.55 * wet);
+  float along = dot(p / max(r, 0.01), uSweep.xy), sweep = smoothstep(0.972, 0.998, along) * smoothstep(0.75, 1.3, r) * uSweep.z;
+  colour += vec3(1.0, 0.66, 0.26) * sweep * (0.16 + 0.55 * chop) * (0.35 + 0.65 * wet);
+  float ring = smoothstep(0.035, 0.012, abs(length(p - uRing.xy) - uRing.z)) * uRing.w;
+  colour += vec3(1.0, 0.68, 0.24) * ring * 0.9;
+  outColour = vec4(colour * RANGE, clamp(ring * 0.35 + stir * 0.10 + sweep * 0.2 + glint * 0.2, 0.0, 1.0));
+}`,
+};
+
 // ---- After the scene ----
 
 // One triangle that covers the whole picture.
@@ -694,6 +767,7 @@ export const DEVELOP = {
   fragment: `${HEAD}
 in vec2 vPlace;
 uniform sampler2D uScene, uBloom;
+uniform float uShade;  // How far the picture has sunk into the dark, on the way between the Atlas and a shrine.
 out vec4 outColour;
 /** Squeezes any light under 1, so that a very bright pixel does not outweigh the dark one beside it. */
 vec3 look(vec2 place) {
@@ -710,6 +784,10 @@ vec3 film(vec3 c) {
 void main() {
   vec2 pixel = 1.0 / vec2(textureSize(uScene, 0)), off = vPlace - 0.5;
   // FXAA: finds which way an edge runs from the corners round each pixel, and blurs along it. Smooth places skip it.
+  #ifdef CRISP
+  // Every pixel as it was drawn, with no bloom and no softened edges.
+  vec3 colour = texelFetch(uScene, ivec2(gl_FragCoord.xy), 0).rgb;
+  #else
   vec3 colour = look(vPlace);
   float m = tone(colour), nw = tone(look(vPlace - pixel)), ne = tone(look(vPlace + pixel * vec2(1.0, -1.0)));
   float sw = tone(look(vPlace + pixel * vec2(-1.0, 1.0))), se = tone(look(vPlace + pixel));
@@ -724,8 +802,11 @@ void main() {
     colour = t < low || t > high ? close : wide;
   }
   colour /= max(1.0 - max(colour.r, max(colour.g, colour.b)), 0.001);
+  colour += texture(uBloom, vPlace).rgb * (0.55 / RANGE);
+  #endif
   float vignette = smoothstep(0.38, 0.86, length(off * vec2(1.0, 1.08))) * 0.62;
-  colour = film((colour + texture(uBloom, vPlace).rgb * (0.55 / RANGE)) * 0.86 * mix(vec3(1.0), vec3(0.50, 0.42, 0.40), vignette));
+  colour = film(colour * 0.86 * mix(vec3(1.0), vec3(0.50, 0.42, 0.40), vignette));
+  colour = mix(colour, vec3(0.008, 0.010, 0.022), uShade);
   colour = mix(colour * 12.92, 1.055 * pow(colour, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, colour));
   // A grain finer than one step of the screen's colours hides the steps in the dark.
   outColour = vec4(colour + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0, 1.0);
@@ -744,10 +825,10 @@ function compile(gl, type, source) {
 
 /**
  * Links a program and looks up every uniform it uses, by name. `range` is what light is multiplied by where it is stored: less
- * than 1 leaves room for the brightest parts in a target that can not hold more than 1.
+ * than 1 leaves room for the brightest parts in a target that can not hold more than 1. `crisp` leaves out what only softens.
  */
-export function link(gl, { vertex, fragment }, range = 1) {
-  const program = gl.createProgram(), own = fragment.replace(HEAD, `${HEAD}#define RANGE ${range.toFixed(3)}\n`);
+export function link(gl, { vertex, fragment }, range = 1, crisp = false) {
+  const program = gl.createProgram(), own = fragment.replace(HEAD, `${HEAD}#define RANGE ${range.toFixed(3)}\n${crisp ? "#define CRISP\n" : ""}`);
   gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertex));
   gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, own));
   gl.linkProgram(program);
