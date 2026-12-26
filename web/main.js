@@ -971,10 +971,9 @@ async function start() {
     visit(aimed !== null && aimed < SOUTH ? aimed : renderer.atlas.heading);
     ui.enter.blur();
   });
-  // Enter and Space belong to the table again once a button there was clicked. With the keyboard, the focus stays where it is.
-  document.querySelector("#pills").addEventListener("click", (event) => {
-    const button = event.target.closest("button");
-    if (event.detail > 0 && document.activeElement === button) button?.blur();
+  // The mouse never gives a button up there the focus, not even when a dialog hands it back: Enter and Space belong to the table.
+  $("#pills").addEventListener("mousedown", (event) => {
+    if (!event.target.closest("#mix")) event.preventDefault();
   });
   ui.openArchive.addEventListener("click", showArchive);
   ui.openJournal.addEventListener("click", showJournal);

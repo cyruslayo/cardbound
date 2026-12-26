@@ -614,6 +614,11 @@ Everything new is off unless a spread sets `lantern` or `tide` or has the tiles 
 | Card LIV | 20.6 / 18.9, 1024 wide | 16.8 / 15.3 | 39.3 / 36.5, 1536 wide | 31.2 / 28.3 |
 | Card LIV in Milestone 1B | 19.4 / 20.7, 1024 wide | | 31.1 / 29.4, 1344 wide | |
 
+  Not shown yet: 60 frames a second on the Atlas. At 1280x800 the GPU needs about 12 ms, which leaves room for it on an idle PC. At 1920x1080 it does not: the GPU
+  alone takes 20 to 29 ms, in `Crisp` too, so other programs are not the reason there. `Crisp` costs less for each pixel, but on the Atlas its
+  times are no better than those of `High`, which draws fewer. Card LIV at 1920x1080 costs what it did in 1B for each pixel: 36.5 ms at 1536 wide against
+  29.4 ms at 1344.
+
 ## Adding or changing a card
 
 Edit the drawing in `CARDS` (`core/cards.blood`); the legend is above it. Use `Card.creased` for a card that folds and
