@@ -41,7 +41,7 @@
     #biome[data-land="1"] { background: #f0c9a0; color: #6b2f12; }
     #biome[data-land="both"] { background: linear-gradient(90deg, #e9dcbd 45%, #f0c9a0 55%); color: #5e3515; }
     #settings { display: flex; gap: 8px; }
-    #ribbon { flex: none !important; gap: 5px !important; margin: 0; padding: 5px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 3px 14px rgb(35 52 79 / 0.16); pointer-events: auto; }
+    #ribbon { display: flex; flex: none; gap: 5px; margin: 0; padding: 5px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 3px 14px rgb(35 52 79 / 0.16); pointer-events: auto; }
     #ribbon button { position: relative; min-width: 46px; padding: 4px; border-color: transparent; background: none; box-shadow: none; font: 600 17px Georgia, serif; }
     #ribbon button:hover { background: #f4e7c8; }
     #ribbon [aria-current] { background: #23344f; color: #ffe7ae; }
@@ -81,11 +81,12 @@
       #bottom > #tools, #bottom > #cast { flex: 1 1 100%; justify-content: center; gap: 6px; }
       #cast { order: -1; }
       #cast button { flex: 0 1 auto; min-width: 0; padding-inline: 9px; font-size: 14px; }
-      #tools button { flex: 1 1 0; padding-inline: 8px; }
+      #tools button { flex: 1 1 auto; gap: 5px; padding-inline: 7px; font-size: 14px; }
       #ribbon { width: 100%; justify-content: space-between; }
       #ribbon button { flex: 1; min-width: 44px; }
       #hint { bottom: 186px; font-size: 14px; }
     }
+    @media (max-width: 400px) { #tools svg { display: none; } #plaque p { gap: 2px 8px; } #biome { padding-inline: 7px; font-size: 12px; } }
     @media (max-height: 480px) { #won { top: 6px; } #hint { display: none; } }
     @media (prefers-reduced-motion: reduce) { #won { animation: none; } }
   </style>
@@ -123,15 +124,15 @@
   <p id="aloud" class="aloud" role="status"></p>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=24",
-    "./gl_camera.js": "./gl_camera.js?v=24",
-    "./gl_folded.js": "./gl_folded.js?v=24",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=24",
-    "./gl_gltf.js": "./gl_gltf.js?v=24",
-    "./gl_math.js": "./gl_math.js?v=24",
-    "./gl_meshes.js": "./gl_meshes.js?v=24",
-    "./gl_shaders.js": "./gl_shaders.js?v=24"
+    "./audio.js": "./audio.js?v=25",
+    "./gl_camera.js": "./gl_camera.js?v=25",
+    "./gl_folded.js": "./gl_folded.js?v=25",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=25",
+    "./gl_gltf.js": "./gl_gltf.js?v=25",
+    "./gl_math.js": "./gl_math.js?v=25",
+    "./gl_meshes.js": "./gl_meshes.js?v=25",
+    "./gl_shaders.js": "./gl_shaders.js?v=25"
   } }</script>
-  <script type="module" src="./folded.js?v=24" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./folded.js?v=25" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

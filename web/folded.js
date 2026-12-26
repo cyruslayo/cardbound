@@ -181,6 +181,7 @@ async function start() {
     const key = `${state[1]} ${state[2]} ${state[3]} ${state[4]} ${state[5]} ${camera.overhead}`;
     if (key === shown) return;
     shown = key;
+    margins();
     setText(ui.moves, `Moves: ${state[3]}`);
     ui.undo.disabled = state[4] !== 1;
     setText(ui.fold.lastElementChild, state[1] ? "Unfold" : "Fold");
@@ -331,13 +332,13 @@ async function start() {
   /** Keeps the island clear of what stands above and below it. */
   function margins() {
     const high = canvas.clientHeight, narrow = canvas.clientWidth < 760;
-    const above = (narrow ? ui.top.offsetHeight + 26 : 44) / high, under = (ui.bottom.offsetHeight + (narrow ? 24 : 30)) / high;
+    const above = (narrow ? ui.top.offsetHeight + 26 : camera.overhead ? ui.top.offsetHeight + 24 : 44) / high, under = (ui.bottom.offsetHeight + (narrow ? 24 : 30)) / high;
     camera.room = [Math.min(above, 0.24), Math.min(under, 0.3)];
   }
   new ResizeObserver(() => { margins(); freshPace(); }).observe(document.body);
   for (const bar of [ui.top, ui.bottom]) new ResizeObserver(margins).observe(bar);
 
-  let previous = performance.now();
+  let previous = performance.now(), framed = "";
   function frame(now) {
     const ms = Math.max(now - previous, 0);
     previous = now;
@@ -365,7 +366,10 @@ async function start() {
     stage.pose(state, Math.min(ms, 100), clock);
     camera.tick(ms);
     camera.corners = stage.corners;
-    camera.frame(canvas.width / canvas.height);
+    // Finding the right distance takes a while, and most frames stand where the last one did.
+    const framing = [canvas.width / canvas.height, camera.pitch, camera.yaw, camera.zoom, camera.room, camera.reach, camera.corners].join();
+    if (framing !== framed) camera.frame(canvas.width / canvas.height);
+    framed = framing;
     renderer.draw(camera, clock);
     requestAnimationFrame(frame);
   }

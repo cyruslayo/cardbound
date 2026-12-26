@@ -43,10 +43,11 @@
       border-bottom: 1px solid #55371f;
     }
     #to-table { justify-self: start; }
-    #to-folded { grid-column: 1; grid-row: 1; justify-self: start; display: inline-flex; align-items: center; min-height: 44px; padding: 4px 13px; border: 1px solid #8a6a3c; border-radius: 22px; background: rgb(48 29 18 / 0.86); color: #f3d58b; font-size: 14px; text-decoration: none; white-space: nowrap; }
+    #to-folded { position: absolute; z-index: 1; left: 14px; bottom: 14px; display: inline-flex; align-items: center; min-height: 44px; padding: 4px 13px; border: 1px solid #8a6a3c; border-radius: 22px; background: rgb(48 29 18 / 0.86); color: #f3d58b; font-size: 14px; text-decoration: none; white-space: nowrap; }
     #to-folded:hover { background: #4b2f1c; }
     #to-folded:focus-visible { outline: 2px solid #e2b65c; outline-offset: 2px; }
-    #to-table:not([hidden]) + #to-folded { display: none; }
+    body:not(.charting) #to-folded { display: none; }
+    @media (max-width: 760px) { #to-folded { left: 10px; bottom: 98px; } }
     #title { grid-column: 2; margin: 0; font: 20px/1.25 Georgia, serif; color: #f3d58b; text-align: center; }
     #subtitle { display: none; margin: 0; }
 
@@ -533,7 +534,6 @@
   </svg>
   <header>
     <button type="button" id="to-table" title="Esc" hidden>Atlas</button>
-    <a id="to-folded" href="./">Folded Atlas</a>
     <h1 id="title">Cardbound</h1>
     <p id="subtitle">The Sunken Atlas</p>
     <div id="pills" role="group" aria-label="Journal, archive and settings">
@@ -551,6 +551,7 @@
   <main>
     <canvas id="table"></canvas>
     <div id="hands" hidden></div>
+    <a id="to-folded" href="./">Folded Atlas</a>
     <button type="button" id="camera" title="V. Drag to look around; double-click the bare table to look straight on." hidden><span>Overhead</span> <kbd>V</kbd></button>
     <div id="unsupported" hidden>
       <h2>This table needs WebGL2</h2>
@@ -643,17 +644,17 @@
   </footer>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=24",
-    "./gl_atlas.js": "./gl_atlas.js?v=24",
-    "./gl_camera.js": "./gl_camera.js?v=24",
-    "./gl_gltf.js": "./gl_gltf.js?v=24",
-    "./gl_math.js": "./gl_math.js?v=24",
-    "./gl_meshes.js": "./gl_meshes.js?v=24",
-    "./gl_renderer.js": "./gl_renderer.js?v=24",
-    "./gl_scene.js": "./gl_scene.js?v=24",
-    "./gl_shaders.js": "./gl_shaders.js?v=24",
-    "./journal.js": "./journal.js?v=24"
+    "./audio.js": "./audio.js?v=25",
+    "./gl_atlas.js": "./gl_atlas.js?v=25",
+    "./gl_camera.js": "./gl_camera.js?v=25",
+    "./gl_gltf.js": "./gl_gltf.js?v=25",
+    "./gl_math.js": "./gl_math.js?v=25",
+    "./gl_meshes.js": "./gl_meshes.js?v=25",
+    "./gl_renderer.js": "./gl_renderer.js?v=25",
+    "./gl_scene.js": "./gl_scene.js?v=25",
+    "./gl_shaders.js": "./gl_shaders.js?v=25",
+    "./journal.js": "./journal.js?v=25"
   } }</script>
-  <script type="module" src="./main.js?v=24" onerror="document.querySelector('#unloaded').hidden = false"></script>
+  <script type="module" src="./main.js?v=25" onerror="document.querySelector('#unloaded').hidden = false"></script>
 </body>
 </html>

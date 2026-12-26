@@ -53,7 +53,7 @@ uniform sampler2DShadow uShadowMap;
 uniform sampler2D uCells;   // The light in each cell: gold, emerald, violet and crimson.
 uniform vec3 uEye, uToLight, uTint;
 uniform vec2 uHalf;         // From the middle of the island to the middle of its top left cell.
-uniform vec4 uFade;         // Glow, opacity, and which walls: 0 all, 1 those of stone, 2 those bathed in emerald.
+uniform vec4 uFade;         // Glow, opacity, which walls (0 all, 1 those of stone, 2 those bathed in emerald), and how much beams tint it.
 uniform float uTime;
 out vec4 outColour;
 ${NOISE}${TONES}${AROUND}
@@ -113,15 +113,15 @@ void main() {
   if (vWorld.y > -0.5) {
     vec4 light = texture(uCells, (cell + 0.5) / vec2(16.0, 12.0));
     float near = exp(-max(vWorld.y - 0.35, 0.0) * 2.5) * smoothstep(-0.5, -0.05, vWorld.y);
-    colour += (albedo * 0.8 + 0.06) * near * (GOLD * light.r * 0.55 + EMERALD * light.g * 0.6 + VIOLET * light.b * 0.75 + CRIMSON * light.a * 0.62);
+    colour += (albedo * 0.8 + 0.06) * near * (GOLD * light.r * 0.55 + EMERALD * light.g * 0.6 + VIOLET * light.b * 0.75 + CRIMSON * light.a * 0.62) * uFade.w;
   }
   colour += albedo * glow;
   // Morning haze gathers under the island.
   colour = mix(colour, vec3(0.50, 0.66, 0.90), smoothstep(-0.5, -4.2, vWorld.y) * 0.8);
   if (uFade.z > 1.5) {
     float rim = pow(1.0 - abs(dot(n, toEye)), 2.0), veil = pow(0.5 + 0.5 * sin((vWorld.x + vWorld.z) * 9.0 + sin(vWorld.y * 5.0 - uTime * 2.2) * 1.4), 3.0);
-    colour = mix(colour, albedo * 0.35 + EMERALD * (0.42 + 0.8 * veil + 1.1 * rim), bathed);
-    outColour = vec4(colour, mix(1.0, 0.34 + 0.24 * veil + 0.3 * rim, bathed));
+    colour = mix(colour, albedo * 0.35 + EMERALD * (0.5 + 0.9 * veil + 1.1 * rim), bathed);
+    outColour = vec4(colour, mix(1.0, 0.20 + 0.22 * veil + 0.3 * rim, bathed));
     return;
   }
   outColour = vec4(colour, uFade.y < 1.0 ? uFade.y + (1.0 - uFade.y) * fresnel : clamp(glow * 0.45, 0.0, 1.0));
@@ -270,7 +270,7 @@ void main() {
   if (uKind == 0) {
     float r = length(vPlace), angle = atan(vPlace.y, vPlace.x);
     shape = smoothstep(0.13, 0.08, abs(r - 0.76)) + 0.8 * smoothstep(0.05, 0.01, abs(r - 0.94)) * step(0.0, sin(angle * 12.0 + uTime * 1.2));
-    shape += 0.3 * smoothstep(0.85, 0.2, r);
+    shape += 0.16 * smoothstep(0.85, 0.2, r);
     bloom = 0.45;
   } else if (uKind == 1) {
     vec2 edge = abs(vPlace);

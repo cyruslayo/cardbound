@@ -24,7 +24,7 @@ const TILE = 0.12, LIP = 0.06, HINGE = LIP / 2 - TILE;
 const BEAM_HIGH = 0.33;
 const TONES = [[1, 0.66, 0.16], [0.06, 0.92, 0.36], [0.5, 0.18, 1], [1, 0.07, 0.1]];
 const RINGS = [[1.25, 0.6, 0.02], [1.35, 0.26, 0.02], [0.02, 0.75, 1.05]];
-const WHITE = [1, 1, 1], ONE = [0, 1, 0, 0];
+const WHITE = [1, 1, 1];
 
 export const FOLDED_MODELS = ["cartographer", "mason", "wraith", "citadel_kit", "canyon_kit", "arch_kit"];
 
@@ -48,6 +48,14 @@ export function readFoldedParts(models) {
 /** Always the same number from 0 to 1 for the same place. */
 const chance = (...n) => { const x = Math.sin(n.reduce((sum, v, i) => sum + v * (12.9898 + i * 65.137), 4.1)) * 43758.5453; return x - Math.floor(x); };
 const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+
+/** The same triangles from the top down. A camera looks down on them, so what is hidden is found to be so before it is shaded. */
+function fromAbove({ floats }) {
+  const long = STRIDE * 3, count = floats.length / long, high = Float32Array.from({ length: count }, (_, i) => floats[i * long + 1] + floats[i * long + STRIDE + 1] + floats[i * long + STRIDE * 2 + 1]);
+  const all = Float32Array.from(floats), out = new Float32Array(floats.length);
+  Array.from({ length: count }, (_, i) => i).sort((a, b) => high[b] - high[a]).forEach((from, to) => out.set(all.subarray(from * long, (from + 1) * long), to * long));
+  return { floats: out };
+}
 
 /** The island of one room: its meshes, and where everything in it stands. */
 class Island {
@@ -158,7 +166,7 @@ class Island {
         for (const z of [-0.3, 0.3]) this.#block(b, [this.hinge - 0.05, this.hinge + 0.05], [-0.1, 0.022], [row - this.half[1] + z - 0.09, row - this.half[1] + z + 0.09], [0.3, 1]);
       }
     }
-    for (const group of Object.values(this.groups)) for (const name of ["floor", "walls", "cliff"]) group[name] = group[name].floats.length ? upload(group[name]) : null;
+    for (const group of Object.values(this.groups)) for (const name of ["floor", "walls", "cliff"]) group[name] = group[name].floats.length ? upload(fromAbove(group[name])) : null;
   }
 
   /** A box whose corners all have the same place, for its roughness and metalness, or its place along a seam. */
@@ -254,7 +262,7 @@ class Stage {
     this.beams = [];
     this.patches = [];
     this.mists = [];
-    const add = (mesh, model, { tint = WHITE, glow = 0, alpha = 1, walls = 0, shadow = true, whole = false } = {}) => items.push({ mesh, model, tint, glow, alpha, walls, shadow, whole });
+    const add = (mesh, model, { tint = WHITE, glow = 0, alpha = 1, walls = 0, shadow = true, late = false, tinted = 1 } = {}) => items.push({ mesh, model, tint, glow, alpha, walls, shadow, late, tinted });
 
     // Light first, as walls need it.
     const lit = (col, row) => state[LIT + row * PITCH + col];
@@ -273,7 +281,7 @@ class Stage {
       const own = groups[name];
       if (own.gone) continue;
       if (floor) add(floor, own.model);
-      if (cliff) add(cliff, multiply(own.model, translate(0, -TILE, 0), scale(1, own.cliff, 1), translate(0, TILE, 0)));
+      if (cliff) add(cliff, multiply(own.model, translate(0, -TILE, 0), scale(1, own.cliff, 1), translate(0, TILE, 0)), { late: true });
       if (walls) {
         const model = multiply(own.model, scale(1, own.walls, 1));
         add(walls, model, { walls: 1 });
@@ -338,9 +346,9 @@ class Stage {
       const model = multiply(translate(col + leanX - half[0], y, row + leanZ - half[1]), turn(own.facing), roll(rock), scale(who === MASON ? 1.12 : 1.18));
       if (who === WRAITH) {
         add(parts.core, model, { glow: 1.2, shadow: false });
-        add(parts.wraith, model, { alpha: 0.5, whole: true, shadow: false, tint: [0.75, 1, 1.1], glow: 0.12 });
+        add(parts.wraith, model, { alpha: 0.5, shadow: false, tint: [0.75, 1, 1.1], glow: 0.12 });
       } else {
-        add(who === MASON ? parts.mason : parts.cartographer, model);
+        add(who === MASON ? parts.mason : parts.cartographer, model, { tinted: 0.3 }); // Known by their colours, even inside bathed stone.
       }
       if (state[2] === who) {
         this.patches.push({ at: [col - half[0], this.ground(col, folded) + 0.03, row - half[1]], size: this.still ? 0.66 : 0.66 + 0.015 * Math.sin(time * 3), kind: 0, look: [...RINGS[who], 0.95] });
@@ -570,15 +578,19 @@ export class FoldedRenderer {
     gl.uniform1i(solid.at.uNoise, 1);
     gl.uniform1i(solid.at.uCells, CELLS);
     gl.uniform1f(solid.at.uTime, time);
-    const paint = ({ mesh, model, tint, glow, alpha, walls }) => {
+    const paint = ({ mesh, model, tint, glow, alpha, walls, tinted = 1 }) => {
       gl.uniformMatrix4fv(solid.at.uModel, false, model);
       gl.uniform3fv(solid.at.uTint, tint);
-      gl.uniform4f(solid.at.uFade, glow, alpha, walls, 0);
+      gl.uniform4f(solid.at.uFade, glow, alpha, walls, tinted);
       gl.bindVertexArray(mesh.vao);
       gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
     };
-    // What stands on the island hides some of it, so it comes first.
-    for (let i = stage.items.length - 1; i >= 0; i--) if (stage.items[i].alpha === 1) paint(stage.items[i]);
+    // What stands on the island hides some of its floor, and that hides most of its rock, so they are drawn in that order.
+    for (const late of [false, true]) {
+      if (late) gl.enable(gl.CULL_FACE);
+      for (let i = stage.items.length - 1; i >= 0; i--) if (stage.items[i].alpha === 1 && stage.items[i].late === late) paint(stage.items[i]);
+    }
+    gl.disable(gl.CULL_FACE);
 
     const sky = this.#program("sky", SKY, crisp);
     gl.useProgram(sky.program);
