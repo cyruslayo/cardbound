@@ -82,19 +82,27 @@ pub fn Level.find_route(level: Level, start: Place, col: i32, row: i32) -> Route
     level.plan_route(start, col, row, false)
 }
 
-/// The same for a shrine of the Atlas, but never through an Umbral Door that is shut as the walk begins. Else one tap on what
-/// lies behind it would walk through the light and so give the answer away.
+/// The same for a shrine of the Atlas, but never through an Umbral Door that is shut as the walk begins, nor into Dense Mist
+/// that is dark then. Else one tap on what lies behind would walk through the light and so give the answer away.
 pub fn Level.find_plain_route(level: Level, start: Place, col: i32, row: i32) -> Route {
-    level.plan_route(start, col, row, !level.umbra_open(start))
+    level.plan_route(start, col, row, true)
 }
 
-priv fn Level.plan_route(level: Level, start: Place, col: i32, row: i32, shun_umbra: bool) -> Route {
+/// Whether an edge is an Umbral Door, from whichever paper is on view on either side of it.
+priv fn Level.is_umbral(level: Level, at: Place, room: u8, dir: i32) -> bool {
+    let .Some(way) = level.way(at.face, room_col(room), room_row(room), dir, at.cover(at.face)) else { return false }
+    way.0 == UMBRA_DOOR || way.1 == UMBRA_DOOR
+}
+
+priv fn Level.plan_route(level: Level, start: Place, col: i32, row: i32, plain: bool) -> Route {
     let who = start.active
     if start.won || !on_card(col, row) || !start.on_top(who) { return Route {} }
     let goal = room_index(0, col, row)
     let begin = start.room_of(who).to_u64() % 25
     if goal == begin { return Route {} }
     let trail = Trail {}
+    let shun_umbra = plain && !level.umbra_open(start)
+    let shun_mist = plain && who == WALKER
     let queue: Vec<Place> = [start]
     let next: u64 = 0
     while next < queue.len() {
@@ -103,13 +111,14 @@ priv fn Level.plan_route(level: Level, start: Place, col: i32, row: i32, shun_um
         let here = at.room_of(who)
         for screen_dir in 0..4i32 {
             let dir = local_dir(screen_dir, at.rot)
-            if shun_umbra && level.edge(at.face, room_col(here), room_row(here), dir) == UMBRA_DOOR { continue }
+            if shun_umbra && level.is_umbral(at, here, dir) { continue }
             let .Some(done) = level.stride(at, who, dir) else { continue }
             // The room walked into, and not where a Pinhole or a portal then leads.
             let to_col = room_col(here) + step_col(dir)
             let to_row = room_row(here) + step_row(dir)
             let room = room_index(0, to_col, to_row)
             let code = (screen_dir + 1).to_u8()
+            if shun_mist && level.mist_blocks(start, to_col, to_row) { continue }
             if room == goal { return trail.route(begin, here.to_u64() % 25, code) }
             if room == begin || trail.by[room] != 0 { continue }
             if acts_when_entered(level.feature_at(at.face, to_col, to_row, at.cover(at.face))) { continue }

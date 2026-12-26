@@ -166,6 +166,12 @@ pub fn atlas_secret_par(atlas_id: u32) -> u32 {
     if atlas_id.to_u64() >= ATLAS.len() { 0 } else { ATLAS[atlas_id.to_u64()].secret_par }
 }
 
+/// Which side of a shrine folds over, as `card_crease` has it, or 0 for an invalid id.
+@export("atlas_crease")
+pub fn atlas_crease(atlas_id: u32) -> u32 {
+    if atlas_id.to_u64() >= ATLAS.len() { 0 } else { ATLAS[atlas_id.to_u64()].card.level.crease.to_u32() }
+}
+
 /// How the single card or shrine in play was won: 1 its Beacon is lit, 2 its Ancient Obelisk is claimed, or 0 while it is
 /// not won, on a spread and for an invalid handle.
 @export("atlas_win_kind")

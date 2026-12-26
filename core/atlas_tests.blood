@@ -5,6 +5,14 @@ const HEARTH: u64 = 0
 const SPIRE: u64 = 1
 const BELFRY: u64 = 2
 const LOCK: u64 = 3
+const FOUNDRY: u64 = 4
+const NORTHEAST: u64 = 5
+const NORTHWEST: u64 = 6
+const SOUTHEAST: u64 = 7
+const SOUTHWEST: u64 = 8
+const HEART: u64 = 9
+/// How many shrines the first voyage had. What the first tests say of them is what they said then.
+const FIRST_VOYAGE: u64 = 4
 
 fn shrine(i: u64) -> Level { ATLAS[i].card.level.clone() }
 
@@ -48,14 +56,14 @@ fn umbral_crossings(level: Level) -> Vec<Place> {
     found
 }
 
-test "there are four shrines, and they are no cards of the Archive" {
-    assert atlas_count() == 4 && card_count() == 54 && CARDS.len() == 42
+test "there are ten shrines, and they are no cards of the Archive" {
+    assert atlas_count() == 10 && card_count() == 54 && CARDS.len() == 42
     let title: [u8; 64] = [0; 64]
-    for i in 0..4u32 {
+    for i in 0..10u32 {
         assert read_atlas_title(i, mut title).to_u64() == ATLAS[i.to_u64()].card.title.len()
         assert atlas_shrine_par(i) == ATLAS[i.to_u64()].card.par
     }
-    assert read_atlas_title(4, mut title) == 0 && atlas_shrine_par(4) == 0 && atlas_secret_par(4) == 0
+    assert read_atlas_title(10, mut title) == 0 && atlas_shrine_par(10) == 0 && atlas_secret_par(10) == 0
     assert atlas_secret_par(0) == 8 && atlas_secret_par(1) == 0 && atlas_secret_par(2) == 0 && atlas_secret_par(3) == 0
     let short: [u8; 3] = [0; 3]
     assert read_atlas_title(0, mut short) == 0
@@ -66,9 +74,9 @@ test "no card and no spread of the Archive has an Ancient Obelisk" {
     for i in 0..SPREADS.len() { assert SPREADS[i].count_tiles(SECRET_EXIT) == 0 }
 }
 
-test "every shrine has the par it claims, and from nowhere in it is its Beacon out of reach" {
+test "every shrine of the first voyage has the par it claims, and from nowhere in it is its Beacon out of reach" {
     let pars: [u32; 4] = [6, 9, 7, 8]
-    for i in 0..ATLAS.len() {
+    for i in 0..FIRST_VOYAGE {
         let report = to_beacon(ATLAS[i].card.level)
         assert report.solvable && report.min_moves == pars[i] && ATLAS[i].card.par == pars[i]
         assert report.dead_end_states == 0
@@ -76,14 +84,14 @@ test "every shrine has the par it claims, and from nowhere in it is its Beacon o
     }
 }
 
-test "how many states each shrine has" {
+test "how many states each shrine of the first voyage has" {
     let states: [u64; 4] = [91, 197, 25, 62]
     let counted: [u64; 4] = [0; 4]
-    for i in 0..ATLAS.len() { counted[i] = to_beacon(ATLAS[i].card.level).reachable_states }
-    for i in 0..ATLAS.len() { assert counted[i] == states[i] }
+    for i in 0..FIRST_VOYAGE { counted[i] = to_beacon(ATLAS[i].card.level).reachable_states }
+    for i in 0..FIRST_VOYAGE { assert counted[i] == states[i] }
 }
 
-test "the obelisk has the par it claims, and only The First Turning has one" {
+test "the obelisk has the par it claims, and no other shrine of the first voyage has one" {
     let report = to_obelisk(ATLAS[HEARTH].card.level)
     assert report.solvable && report.min_moves == 8 && report.dead_end_states == 0
     assert ATLAS[HEARTH].secret_par == 8
@@ -93,9 +101,9 @@ test "the obelisk has the par it claims, and only The First Turning has one" {
     }
 }
 
-test "shrines are airy: few walls, one of each thing, no beads, mirrors, plates, folds or glass" {
+test "the first voyage is airy: few walls, one of each thing, no beads, mirrors, plates, folds or glass" {
     let walls: [u64; 4] = [6, 3, 6, 1]
-    for i in 0..ATLAS.len() {
+    for i in 0..FIRST_VOYAGE {
         let level = shrine(i)
         assert inner_walls(level, 0) == walls[i]
         assert inner_walls(level, 1) == (if i == SPIRE { 4u64 } else { 0u64 })
@@ -111,9 +119,9 @@ test "shrines are airy: few walls, one of each thing, no beads, mirrors, plates,
     }
 }
 
-test "the light never makes an Umbral Door flicker in a shrine" {
+test "the light never makes an Umbral Door flicker on the first voyage" {
     let checked: u64 = 0
-    for i in 0..ATLAS.len() {
+    for i in 0..FIRST_VOYAGE {
         for at in reachable(ATLAS[i].card.level) {
             assert !ATLAS[i].card.level.umbra_flickers(at)
             checked += 1
@@ -252,9 +260,9 @@ test "a tap walks round an obelisk and onto it, as with a Beacon" {
     }
 }
 
-test "from everywhere in a shrine, every way can be walked and only its last step does more than move" {
+test "from everywhere in a shrine of the first voyage, every way can be walked and only its last step does more than move" {
     let won: [u64; 2] = [0; 2]
-    for i in 0..ATLAS.len() {
+    for i in 0..FIRST_VOYAGE {
         for at in reachable(ATLAS[i].card.level) {
             if at.won { continue }
             for goal in 0..25i32 {
@@ -313,7 +321,7 @@ test "a session goes between shrines, cards and spreads, and each is dealt fresh
             assert read_render_state(handle, mut state) == 30 && state[10] == 0.0
         }
     }
-    assert load_atlas_shrine(handle, 4) == 0 && load_atlas_shrine(handle, std.u32.MAX) == 0 && load_atlas_shrine(0, 0) == 0
+    assert load_atlas_shrine(handle, 10) == 0 && load_atlas_shrine(handle, std.u32.MAX) == 0 && load_atlas_shrine(0, 0) == 0
     assert load_atlas_shrine(handle, 0) == 1 && take_events(handle) == 0
     assert find_walk_path(handle, 0, 0, 0, mut steps) == 0 && find_walk_path(handle, 0, 3, 4, mut steps) == 3
     for code in [2i32, 2, 1, 4, 4, 4, 4, 1] { assert input(handle, code) }
@@ -324,4 +332,238 @@ test "a session goes between shrines, cards and spreads, and each is dealt fresh
     for i in 0..ROOMS { assert layout[200 + i] == CARDS[0].level.tiles[i] }
     assert load_card(handle, 24) == 1 && read_card_layout(handle, mut layout) == 0 && atlas_win_kind(handle) == 0
     assert atlas_win_kind(0) == 0
+}
+
+// ---- The full Atlas ----
+
+/// The par, the reachable states and the inner walls of the front of each shrine after the first voyage.
+const LATER_PARS: [u32; 6] = [9, 11, 10, 12, 10, 16]
+const LATER_STATES: [u64; 6] = [81, 136, 40, 269, 193, 1721]
+
+test "every later shrine has the par and the states it claims, and from nowhere is its Beacon out of reach" {
+    assert ATLAS.len() == FIRST_VOYAGE + LATER_PARS.len()
+    for i in 0..LATER_PARS.len() {
+        let report = to_beacon(ATLAS[FIRST_VOYAGE + i].card.level)
+        assert report.solvable && report.min_moves == LATER_PARS[i] && ATLAS[FIRST_VOYAGE + i].card.par == LATER_PARS[i]
+        assert report.reachable_states == LATER_STATES[i] && report.dead_end_states == 0
+    }
+}
+
+test "of the later shrines, the Foundry alone hides an obelisk, and its par is exact" {
+    for i in FIRST_VOYAGE..ATLAS.len() {
+        let report = to_obelisk(ATLAS[i].card.level)
+        assert report.solvable == (i == FOUNDRY) && ATLAS[i].secret_par == (if i == FOUNDRY { 9u32 } else { 0u32 })
+        assert count_both(ATLAS[i].card.level, SECRET_EXIT) == (if i == FOUNDRY { 1u64 } else { 0u64 })
+        if i == FOUNDRY { assert report.min_moves == 9 }
+        assert atlas_secret_par(i.to_u32()) == ATLAS[i].secret_par
+    }
+}
+
+test "nothing flickers in a later shrine, and nothing is left hanging" {
+    let checked: u64 = 0
+    for i in FIRST_VOYAGE..ATLAS.len() {
+        for at in reachable(ATLAS[i].card.level) {
+            if at.won { continue }
+            assert !ATLAS[i].card.level.umbra_flickers(at)
+            assert ATLAS[i].card.level.settle(at) == at
+            checked += 1
+        }
+    }
+    assert checked > 2000
+}
+
+test "each later shrine holds only what its idea needs" {
+    for i in FIRST_VOYAGE..ATLAS.len() {
+        let level = shrine(i)
+        assert count_both(level, START) == 1 && count_both(level, EXIT) == 1
+        assert !level.glass && count_both(level, KEY) == 0 && count_edges(level, SKY_GATE) == 0 && count_both(level, PINHOLE) == 0
+        assert level.bead_count == (if i == FOUNDRY || i == SOUTHEAST || i == SOUTHWEST { 1 } else { 0 })
+        assert (level.crease != NO_CREASE) == (i == NORTHEAST || i == NORTHWEST)
+        assert atlas_crease(i.to_u32()) == level.crease.to_u32()
+        assert level.has_tide == (i == NORTHEAST || i == SOUTHEAST)
+        assert level.lantern == (i == NORTHWEST || i == SOUTHWEST || i == HEART)
+        assert level.has_wraith == (i == HEART)
+        assert count_both(level, PORTAL_A) + count_both(level, PORTAL_B) == (if i == HEART { 2u64 } else { 0u64 })
+        assert count_edges(level, UMBRA_DOOR) == (if level.lantern { 2u64 } else { 0u64 })
+        assert inner_walls(level, 0) + inner_walls(level, 1) <= 8
+    }
+    for i in 0..FIRST_VOYAGE { assert atlas_crease(i.to_u32()) == 0 }
+    assert atlas_crease(10) == 0
+}
+
+test "The Human Stopper: the Beacon needs the bead, the door and the spins, and never the water" {
+    let level = shrine(FOUNDRY)
+    assert !to_beacon(level.without_beads()).solvable
+    assert !to_beacon(level.with_doors_locked()).solvable
+    assert !to_beacon(level.without_spins(0)).solvable
+    assert to_beacon(level.with_currents(Currents { beads_bear: false })).min_moves == 9
+}
+
+test "The Human Stopper: only a walker who stands under the bead can keep the door open" {
+    let level = shrine(FOUNDRY)
+    let open: u64 = 0
+    for at in reachable(level) {
+        if !level.doors_open(at.beads, at.folded) { continue }
+        assert at.pawn_room() == room_at(0, 3, 1) || at.won || at.pawn_room() == room_at(0, 4, 1)
+        assert at.beads[0] == room_at(0, 3, 2) || at.beads[0] == room_at(0, 3, 0) || at.beads[0] == room_at(0, 2, 1)
+        open += 1
+    }
+    assert open > 0
+}
+
+test "The Human Stopper: the obelisk needs a bead that lies sunk in the water and bears the walker" {
+    let level = shrine(FOUNDRY)
+    assert !to_obelisk(level.without_beads()).solvable
+    assert !to_obelisk(level.without_spins(0)).solvable
+    assert !to_obelisk(level.with_currents(Currents { beads_bear: false })).solvable
+    assert to_obelisk(level.with_doors_locked()).min_moves == 9
+    let bridged: u64 = 0
+    for at in reachable(level) {
+        if !at.won || level.win_kind(at) != SECRET_WIN_KIND { continue }
+        assert level.tiles[at.beads[0].to_u64()] == WATER
+        bridged += 1
+    }
+    assert bridged > 0
+}
+
+test "The Folded Lock: the Beacon needs the fold, the skiff, the tide and the ride" {
+    let level = shrine(NORTHEAST)
+    assert !to_beacon(level.without_crease()).solvable
+    assert !to_beacon(level.without_skiff()).solvable
+    assert !to_beacon(level.without_tide()).solvable
+    assert !to_beacon(level.with_currents(Currents { carries: false })).solvable
+    assert !to_beacon(level.without_spins(0)).solvable
+    // The skiff goes over the seam: it can come to lie on the paper of either side.
+    let sides: [bool; 2] = [false; 2]
+    for at in reachable(level) {
+        let .Some(paper) = level.paper_at(at.skiff, at.folded) else { continue }
+        sides[paper / 25] = true
+    }
+    assert sides[0] && sides[1]
+}
+
+test "The Creased Shadow: the Beacon needs the fold, the light, the mirror and the Umbral Door" {
+    let level = shrine(NORTHWEST)
+    assert !to_beacon(level.without_crease()).solvable
+    assert !to_beacon(level.without_lantern()).solvable
+    assert !to_beacon(level.without_mirrors()).solvable
+    assert !to_beacon(level.with_umbra_locked()).solvable
+}
+
+test "The Sunken Reef: the Beacon needs the skiff, the tide, and a bead that stops it in the water" {
+    let level = shrine(SOUTHEAST)
+    assert !to_beacon(level.without_skiff()).solvable
+    assert !to_beacon(level.without_tide()).solvable
+    assert !to_beacon(level.without_beads()).solvable
+    assert !to_beacon(level.with_currents(Currents { beads_shoal: false })).solvable
+    assert !to_beacon(level.without_spins(0)).solvable
+}
+
+test "The Molten Eclipse: the Beacon needs the light, the Umbral Door, and the bead's shadow in place of the walker's" {
+    let level = shrine(SOUTHWEST)
+    assert !to_beacon(level.without_lantern()).solvable
+    assert !to_beacon(level.with_umbra_locked()).solvable
+    assert !to_beacon(level.without_beads()).solvable
+    assert !to_beacon(level.with_optics(Optics { beads_shade: false })).solvable
+    assert to_beacon(level.with_optics(Optics { pawn_shades: false })).min_moves == 10
+    let ghost = level.with_optics(Optics { beads_shade: false })
+    let crossings = umbral_crossings(level)
+    assert crossings.len() > 0
+    for at in crossings { assert level.umbra_open(at) && !ghost.umbra_open(at) }
+}
+
+test "The Heart of the Lens: the Beacon needs the wraith, the light and the Umbral Door" {
+    let level = shrine(HEART)
+    assert !to_beacon(level.without_wraith()).solvable
+    assert !to_beacon(level.without_lantern()).solvable
+    assert !to_beacon(level.with_umbra_locked()).solvable
+    assert !to_beacon(level.with_glasswork(Glasswork { wraith_wades: false })).solvable
+    assert !to_beacon(level.without_spins(0)).solvable
+}
+
+test "The Heart of the Lens: the portals have to carry the walker, and the light as well" {
+    let level = shrine(HEART)
+    assert !to_beacon(level.without_portals()).solvable
+    assert !to_beacon(level.with_glasswork(Glasswork { light_warps: false })).solvable
+    assert !to_beacon(level.with_glasswork(Glasswork { walker_warps: false })).solvable
+}
+
+/// Follows every plain way from every `each`-th place of a shrine. None goes through a door or into mist that the light has
+/// not opened as the walk begins.
+fn check_taps(i: u64, each: u64) -> u64 {
+    let level = shrine(i)
+    let places = reachable(level)
+    let walked: u64 = 0
+    let next: u64 = 0
+    while next < places.len() {
+        let at = places[next]
+        next += each
+        if at.won { continue }
+        let shut = !level.umbra_open(at)
+        for goal in 0..25i32 {
+            let route = level.find_plain_route(at, goal % 5, goal / 5)
+            if route.length == 0 { continue }
+            let end = follow(level, at, route)
+            assert end.moves == at.moves + route.length.to_u32()
+            let col = room_col(at.room_of(at.active))
+            let row = room_row(at.room_of(at.active))
+            for k in 0..route.length {
+                let dir = local_dir(route.steps[k].to_i32() - 1, at.rot)
+                let .Some(way) = level.way(at.face, col, row, dir, at.cover(at.face)) else { continue }
+                if shut { assert way.0 != UMBRA_DOOR && way.1 != UMBRA_DOOR }
+                col += step_col(dir)
+                row += step_row(dir)
+                if at.active == WALKER { assert !level.mist_blocks(at, col, row) }
+            }
+            walked += 1
+        }
+    }
+    walked
+}
+
+test "a tap in the Foundry or on the front of a Confluence is walked by the rules, and gives nothing away" {
+    for i in [FOUNDRY, NORTHEAST, NORTHWEST] { assert check_taps(i, 1) > 100 }
+}
+
+test "a tap in The Sunken Reef is walked by the rules, and gives nothing away" { assert check_taps(SOUTHEAST, 2) > 100 }
+
+test "a tap in The Molten Eclipse is walked by the rules, and gives nothing away" { assert check_taps(SOUTHWEST, 2) > 100 }
+
+test "a tap in The Heart of the Lens is walked by the rules, for walker and wraith alike" { assert check_taps(HEART, 16) > 100 }
+
+test "a session deals the later shrines too" {
+    let handle = init(0)
+    defer { let _ = std.hot.try_box_take<Session>(handle) }
+    let layout: [u8; 250] = [0; 250]
+    for id in 4..10u32 {
+        assert load_atlas_shrine(handle, id) == 1 && read_card_layout(handle, mut layout) == 250
+        for i in 0..ROOMS { assert layout[200 + i] == ATLAS[id.to_u64()].card.level.tiles[i] }
+        assert atlas_win_kind(handle) == 0 && take_events(handle) == 0
+    }
+}
+
+/// One shortest way to win each later shrine, on the screen as a player presses it: the shrine, the keys, and how it is won.
+const LATER_KEYS: [(u64, str, u32); 7] = [
+    (4, "wwdwsawww", BEACON_WIN),
+    (4, "wwdwsdsaa", SECRET_WIN_KIND),
+    (5, "wwwdwaafssa", BEACON_WIN),
+    (6, "waaafdwdwa", BEACON_WIN),
+    (7, "waaawswawwaa", BEACON_WIN),
+    (8, "wdwssssddd", BEACON_WIN),
+    (9, "tssssaataawwddssaw", BEACON_WIN),
+]
+
+test "each later shrine is won at par by the keys a player presses, and can be undone to its start" {
+    for k in 0..LATER_KEYS.len() {
+        let level = shrine(LATER_KEYS[k].0)
+        let g = Game.on(level)
+        for i in 0..LATER_KEYS[k].1.len() {
+            assert !g.place.won
+            press_or_swap(mut g, LATER_KEYS[k].1.byte(i))
+        }
+        let par = if LATER_KEYS[k].2 == BEACON_WIN { ATLAS[LATER_KEYS[k].0].card.par } else { ATLAS[LATER_KEYS[k].0].secret_par }
+        assert g.place.won && level.win_kind(g.place) == LATER_KEYS[k].2 && g.place.moves == par
+        for _ in 0..30 { g.undo() }
+        assert g.place.pawn_room() == level.start().pawn_room() && g.place.moves == 0 && !g.place.won
+    }
 }
