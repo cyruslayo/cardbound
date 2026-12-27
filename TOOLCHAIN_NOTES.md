@@ -777,11 +777,13 @@ GPU ms / fps, headless Edge, Intel UHD 620:
 - **Every way in from outside goes through Blood first**: packs, room files, `#room=` codes, the Studio's kept draft. Each has a numbered fault, none traps, and nothing is changed by a bad one.
 - Rooms in slots 12 to 19 come from the pack. If it does not arrive, the game plays on with twelve stars and keeps the scores of the others. Rooms that a player imports go to slots from 512, under
   a key of their own (`folded_atlas_guests_v1`), and wake no star. The Studio keeps its drawing under `folded_studio_v1`. It only reads `folded_atlas_v1`, for the sound and the visuals.
-- A saved world of Phase 3 is recognised by the mark of that very world and moved over: place, things, clouds, letters and stars. Star VII moved to (22, 10), and whoever was saved on its old place is still there.
+- A saved world of Phase 3 is recognised by the mark of that very world and moved over: place, things, clouds, letters and stars. Phase 3 does not know the new format: gone back to, it begins at the Spire again, with
+  every score, star and letter kept. Star VII moved to (22, 10), and whoever was saved on its old place is still there.
 - The live referee stops at 24,000 states, which takes a tenth of a second or so when warm. All twenty rooms but VI fit. Past that the worker goes on alone up to 200,000 (`folded_referee_deepen`): VI has 69,326, about 5 s.
 - `folded_load_draft` lays out a drawing that is not a whole room yet, and lets nothing move. That is how the Studio shows it on the real island.
 - **An island is made anew after every stroke.** That took 80 to 170 ms, most of it in `Builder.stamp` and `fromAbove`. Both give the same bytes as before in less time, and `Island` has a `live` way that
-  keeps the parts already placed (`Pile`) and does not sort. A stroke now takes 6 to 26 ms. The game itself does not use `live`.
+  keeps the parts already placed (`Pile`) and sorts only the walls, since light shows through those. The picture is the same in all twenty rooms, but for one pixel in VIII. A stroke now takes 8 to 28 ms
+  (median), and on a busy machine some take far longer. The game itself does not use `live`.
 - A test browser that has several tabs answers no input in those behind. Use one tab at a time, or one browser for each.
 - The browser may refuse the clipboard. Then the link is shown, selected, to be copied by hand.
 
@@ -792,12 +794,13 @@ since numbers from such a machine mean something only side by side:
 
 | Scene | Phase 3, 1280x800 | now, 1280x800 | Phase 3, 1920x1080 | now, 1920x1080 |
 | --- | --- | --- | --- | --- |
-| Overworld, clouds gone, at the Antipode | 10.6, 11.5, 12.2 | 11.4, 11.0, 13.6 | 16.1 | 15.9 |
-| Overworld, clouds gone, at the Spire | 10.4, 11.6, 12.4 | 11.1, 10.0, 13.0 | 15.5 | 16.7 |
+| Overworld, clouds gone, at the Antipode | 10.6, 11.5, 12.2, 11.9 | 11.4, 11.0, 13.6, 13.4, 13.4 | 16.1, 16.1 | 15.9, 15.3, 16.9 |
+| Overworld, clouds gone, at the Spire | 10.4, 11.6, 12.4, 11.6 | 11.1, 10.0, 13.0, 15.2, 13.5 | 15.5, 15.6 | 16.7, 14.2, 17.3 |
 | Studio, rooms VI, XIV and XIX | | 3.8 to 8.3 | | 6.8 to 14.6 |
 
-So the eight new stars cost nothing that can be told from the noise, but the 12 ms of the Overworld at 1920x1080 were not reached on that day by either version. On a quiet machine Phase 3 took 6.6 to 10.1 ms there.
-Measure again when nothing else runs before believing that anything got slower. A test script that is killed from outside leaves its browser running, and that spoils every later number: let it close its own.
+**The 12 ms were not confirmed for the Overworld at either size, nor for the Studio at 1920x1080.** Phase 3 itself did not keep to them on that day, though it took 6.6 to 10.1 ms on a quiet machine. This version
+came out about 1 ms dearer than Phase 3 on the whole. That is less than the runs differ among themselves, but eight more shrines may well cost something.
+Measure again when nothing else runs before believing any of these. A test script that is killed from outside leaves its browser running, and that spoils every later number: let it close its own.
 
 ## Imports and exports
 

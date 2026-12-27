@@ -153,7 +153,7 @@ class Pile extends Builder {
 
 /** The island of one room: its meshes, and where everything in it stands. */
 class Island {
-  /** With `live` it is a drawing that will soon change again: made fast, and not sorted from the top down. */
+  /** With `live` it is a drawing that will soon change again: made fast, and only its walls are sorted from the top down, as light shows through those. */
   constructor(room, parts, upload, live = false) {
     const Pencil = live ? Pile : Builder;
     const { width, height, floors, backs, foldMode, flap } = room;
@@ -296,7 +296,7 @@ class Island {
     }
     for (const group of Object.values(this.groups)) for (const name of ["floor", "walls", "cliff", "sea"]) {
       const made = live ? { floats: group[name].take() } : group[name];
-      group[name] = made.floats.length ? upload(live ? made : fromAbove(made)) : null;
+      group[name] = made.floats.length ? upload(live && name !== "walls" ? made : fromAbove(made)) : null;
     }
   }
 

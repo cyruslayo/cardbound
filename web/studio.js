@@ -107,6 +107,8 @@ async function start() {
     folded = false;
     cursor = verdict = null;
     settle(before);
+    // Even if it is the very same room, what is shown of it may not be.
+    after();
     camera.look(camera.overhead);
   }
 
@@ -329,7 +331,7 @@ async function start() {
   async function verify() {
     const file = writeRoom(draft), of = toText(file), mine = asked + 1;
     showVerdict("busy", "Blood is looking at every way through…");
-    const { verdict: [status, fault, par, states, dead, restless, cell], ms } = await judge(file, () => { if (asked === mine) showVerdict("busy", "More than 24,000 states. Blood is still looking…"); });
+    const { verdict: [status, fault, par, states, dead, restless, cell], ms } = await judge(file, () => { if (asked === mine && toText(writeRoom(draft)) === of) showVerdict("busy", "More than 24,000 states. Blood is still looking…"); });
     // It may have been drawn on meanwhile.
     if (toText(writeRoom(draft)) !== of) return;
     verdict = { of, status, par, states, dead, ms };
