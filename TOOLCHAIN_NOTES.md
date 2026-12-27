@@ -802,7 +802,7 @@ since numbers from such a machine mean something only side by side:
 came out about 1 ms dearer than Phase 3 on the whole. That is less than the runs differ among themselves, but eight more shrines may well cost something.
 Measure again when nothing else runs before believing any of these. A test script that is killed from outside leaves its browser running, and that spoils every later number: let it close its own.
 
-## Three hidden laws (Grand Phase 5, begun)
+## Three hidden laws (Grand Phase 5)
 
 Nobody tells the player of these. The proofs are in `core/folded_gates_tests.blood`, and none of the twenty rooms needs them: each kept its exact par, its number of states and no dead end.
 
@@ -815,6 +815,49 @@ Nobody tells the player of these. The proofs are in `core/folded_gates_tests.blo
   - `Laws { throws_tools: false }` switches it off for a proof. `Room.lets_by` is the one place that says what ground lets which light by.
 - **Paper covers what it is folded over.** For walls, void, water and mist this was so already. A Shadow Seal that was buried used to count as no seal at all, so if it was the only one the Umbral Doors stayed shut. Now it is
   there and dark. A seal on the underside still counts only once it is turned up.
+
+## Obelisks, Sanctuaries and the stitch (Grand Phase 5)
+
+| File | What is in it |
+| --- | --- |
+| `core/folded_obelisk_tests.blood` | The second way out of a room: winning by it, undo, reset, tap to walk, the referee's two pars |
+| `core/constellation_02_proof_tests.blood` | By hand: what each of rooms XXI to XXX needs, by switching one law off at a time. `constellation_02_tests.blood` is written by the tool |
+| `core/torus_sanctum.blood` | The shipped world: the world of Phase 4 with six Sanctuaries, the island in the north and its boulder. The older one stays as it was, for the older proofs |
+| `core/torus_sanctum_tests.blood` | Proofs of the gate of the Antipode, the stitch and the Sanctuaries, and real saves of Phase 4 moved over |
+| `worlds/constellation_02/*.json` | The drawings of rooms XXI to XXX, all made by hand |
+| `web/sanctuary.js` | The sky of a Sanctuary. It is told what to show, and knows nothing of the game |
+
+- **`FOLD v3`** is only written for a room with an Obelisk (floor 16). Files of v1 and v2 are the same to the byte. **`PACK v2`** can put many rooms on one cell; v1 is still read, and `constellation_01` is still v1.
+- **`folded_win_kind` says how a room was won**: 1 by its star, 2 by its Obelisk. The event `1 << 19` means `SECRET_WIN` with `WIN`, but the same bit is also that of an Echo, so do not go by it alone.
+- An Obelisk wakes no star. It is kept under `secrets` in the save, and those of the world under `claimed`. Dead ends are counted for the star only.
+- The referee writes both pars; 0 for the second means that there is no Obelisk, or no way to it.
+- **The Antipode** also needs a star awake behind the Crimson Gate in the east. One star there counts for its land as well. Bit 16 of number 18 in the view tells of it. Number 17 is only the veil: number 19 is the seals.
+  A save of Phase 4 in which XII was awake stays let in. Any other is sealed again, and whoever stood inside is taken home.
+- **The stitch**: a boulder pushed south from (16, 19) skips over the edge y = 23 to (16, 1), and is the only step to the island of the Obelisk (13, 1) and of the eighth conch (12, 0).
+- Numbers of script versions are `?v=32`. In `web/index.html` and `web/studio.html` they must be raised together.
+
+Sizes: `constellation_02.foldpack` is 937 bytes for ten rooms, `cardbound.wasm` 481,636.
+
+**Checking in a browser:** a `ResizeObserver` runs a frame or more after the window changed, and later still on a busy machine. Wait a second before measuring boxes.
+
+**GPU, headless Edge, Intel UHD 620, median ms of a frame, a timer round the whole frame.** Phase 4 (`85fe923`) was measured in turn with this version. At the usual 60 frames the GPU lowers its clock when it can,
+so a lighter picture can seem to take as long. With `--disable-gpu-vsync --disable-frame-rate-limit` it stays high, and the builds can be compared.
+
+| Scene | Phase 4 | now |
+| --- | --- | --- |
+| Torus, Crisp, 1280x800 | 11.0, 12.1 | 12.9, 10.4 |
+| Torus, High, 1280x800 | 13.2, 11.8 | 14.9, 14.8 |
+| Sanctuary on the Torus, Crisp / High, 1280x800 | | 11.6, 12.8 / 12.1, 14.9 |
+| Room XIX, Crisp / High, 1280x800 | 8.5, 7.7 / 12.0, 12.0 | 8.4, 8.5 / 12.0, 12.2 |
+| Room XXX, Crisp / High, 1280x800 | | 6.3, 6.3 / 9.5, 9.7 |
+| Torus, Crisp, 1920x1080 | 13.4, 14.0, 13.4 | 15.5, 15.5; 14.5 with the smaller picture |
+| Torus, High, 1920x1080 | 26.5, 23.5 | 22.5, 26.1 |
+| Room XIX, Crisp / High, 1920x1080 | 10.6, 9.9, 9.7 / 15.7, 15.5 | 8.4, 9.0, 9.7 / 14.6, 14.1 |
+| Room XXX, Crisp / High, 1920x1080 | | 6.5, 6.3, 7.3 / 13.6, 13.4 |
+| Torus, Crisp, 1920x1080, no limit on frames | 17.3, 18.0 | 17.2 at the same size; 13.9, 16.8 with the smaller picture |
+
+- **The Torus is not under 12 ms at 1920x1080, in either version.** At 1280x800 it is about 12. Rooms are well under.
+- On a page wider than 1440, Crisp now draws the Torus at 0.76 of the page (it was 0.85). Rooms stay at 0.85.
 
 ## Imports and exports
 

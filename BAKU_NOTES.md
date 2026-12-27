@@ -169,6 +169,18 @@ cast rays. `lighthouse` has 678 triangles, `foundry_anvil` 438, `confluence_cair
 - Shade in the corners is cast by rays, and kept in the colours. Every base stands at 0.
 - To build only this: `node assets/baku/build.mjs torus_props`. The other models were not rebuilt, and are the same to the byte.
 
+## The Sanctuary and the Obelisk (Grand Phase 5)
+
+| File | Triangles | Bytes | What it is |
+| --- | --- | --- | --- |
+| `sanctuary_pavilion.glb` | 632 | 40,540 | A round pavilion on four posts, under the brass arches of an astrolabe |
+| `secret_obelisk.glb` | 260 | 23,480 | A needle of amethyst bound in gold, at the back of an octagonal compass |
+
+- `build.mjs` refuses more than 650 and 380.
+- **The ring of the pavilion is 1.52 high** so that the Cartographer is seen beneath it from the game's camera. A lower one hid them.
+- The needle stands 0.2 behind the middle of its cell, so that a figure fits before it.
+- To build only these: `node assets/baku/build.mjs sanctuary_pavilion secret_obelisk`. The older models were not rebuilt.
+
 ## Quirks
 
 - `budget.textures: 0` is refused: `budget.textures must be a positive integer`. Leave it out.

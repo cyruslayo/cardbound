@@ -240,6 +240,8 @@ export class RoomPlay {
 /** Finds how many pixels to draw. High gives up some of its sharpness if frames come late, and takes it back when they have not for a while. */
 export class Pace {
   crisp = false;
+  /** Whether the whole world is in view. It has far more to fill than a room. */
+  wide = false;
   #sharpness = 1;
   #seen = 0;
   #late = 0;
@@ -263,7 +265,7 @@ export class Pace {
   }
   #resize() {
     // From this width on, Crisp draws a little under one pixel for each of the page's: integrated graphics can not fill more in time.
-    const { canvas } = this, dense = window.devicePixelRatio || 1, ratio = this.crisp ? Math.min(dense, 1) * (canvas.clientWidth > 1440 ? 0.85 : 1) : Math.min(dense, 2) * this.#sharpness;
+    const { canvas } = this, dense = window.devicePixelRatio || 1, ratio = this.crisp ? Math.min(dense, 1) * (canvas.clientWidth > 1440 ? (this.wide ? 0.76 : 0.85) : 1) : Math.min(dense, 2) * this.#sharpness;
     const width = Math.max(1, Math.round(canvas.clientWidth * ratio)), height = Math.max(1, Math.round(canvas.clientHeight * ratio));
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
   }

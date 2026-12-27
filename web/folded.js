@@ -783,6 +783,7 @@ async function start() {
     previous = now;
     if (lost) return void requestAnimationFrame(frame);
     if (passage) travelOn(ms);
+    pace.wide = outside;
     pace.tick(ms);
     if (!calm.matches) clock += Math.min(ms, 100) / 1000;
     if (outside) {
