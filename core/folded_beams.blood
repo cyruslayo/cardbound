@@ -36,7 +36,7 @@ pub struct Ray {
 pub struct Light {
     /// Which colours fall on each cell: a bit for each.
     lit: [u8; 192] = [0; 192]
-    /// Which ways violet light goes through each cell: a bit for each direction.
+    /// Which ways violet light goes into each cell, also where it is stopped or turned there: a bit for each direction.
     pull: [u8; 192] = [0; 192]
     /// Who stands in each cell: 0 to 2 a companion, 3 and up a prop, `TWIN` an Echo, or `NOBODY`.
     who: [u8; 192] = [NOBODY; 192]
@@ -117,6 +117,9 @@ pub fn Room.kind_of(room: Room, s: State, there: u8) -> u8 {
 
 pub fn is_standing_mirror(kind: u8) -> bool { kind >= MIRROR_VERT && kind <= ECHO_HORIZ }
 
+/// Mirrors that can be pushed aboard a raft and sail with currents: both Standing/Echo Mirrors and 90° optical prisms (`/` and `\`).
+pub fn is_raft_mirror(kind: u8) -> bool { is_standing_mirror(kind) || kind == MIRROR_SLASH || kind == MIRROR_BACK }
+
 /// Whether somebody who looks one way looks into the pane of a mirror.
 pub fn faces(kind: u8, dir: u8) -> bool {
     match kind {
@@ -139,6 +142,19 @@ priv fn Room.weighed(room: Room, s: State, who: [u8; 192]) -> bool {
     plates > 0
 }
 
+/// Whether the ground of a cell lets a colour by, whoever stands there. Crimson and emerald have to be cast before this is asked.
+pub fn Room.lets_by(room: Room, s: State, light: Light, colour: u8, cell: u8) -> bool {
+    let held = light.who[cell.to_u64()] != NOBODY
+    match room.floor_at(cell, s.folded) {
+        PILLAR => false
+        WALL => colour == EMERALD || (colour == VIOLET && room.laws.overlap && light.shows(cell, EMERALD))
+        GILDED_GATE => light.gilded || held
+        CRIMSON_GATE => colour == CRIMSON || light.shows(cell, CRIMSON) || held
+        UMBRAL_DOOR => light.umbra || held
+        _ => true
+    }
+}
+
 /// Follows one beam to its end.
 priv fn Room.follow(room: Room, s: State, mut light: Light, emitter: u64) {
     let colour = room.props[emitter].colour
@@ -154,14 +170,7 @@ priv fn Room.follow(room: Room, s: State, mut light: Light, emitter: u64) {
         }
         let cell = next.to_u64()
         let there = light.who[cell]
-        let passes = match room.floor_at(next, s.folded) {
-            PILLAR => false
-            WALL => colour == EMERALD || (colour == VIOLET && room.laws.overlap && light.shows(next, EMERALD))
-            GILDED_GATE => light.gilded || there != NOBODY
-            CRIMSON_GATE => colour == CRIMSON || light.shows(next, CRIMSON) || there != NOBODY
-            UMBRAL_DOOR => light.umbra || there != NOBODY
-            _ => true
-        }
+        let passes = room.lets_by(s, light, colour, next)
         let kind = room.kind_of(s, there)
         let stopped = !passes || match kind {
             EMITTER => true
@@ -172,6 +181,8 @@ priv fn Room.follow(room: Room, s: State, mut light: Light, emitter: u64) {
             _ => false
         }
         if stopped {
+            // What stops violet light is struck by it all the same. A lamp never feels its own.
+            if passes && colour == VIOLET && there != emitter.to_u8() + 3 && light.pull[cell] / bit(dir) % 2 == 0 { light.pull[cell] += bit(dir) }
             light.add(Ray { colour, from, to: at, dir, ending: 1 })
             return
         }
@@ -206,14 +217,16 @@ priv fn Room.cast_beams(room: Room, s: State, mut light: Light) {
     }
 }
 
-/// How many Shadow Seals are on view, and whether gold light falls on any.
+/// How many Shadow Seals there are, on view or buried under the flap, and whether gold light falls on any.
 priv fn Room.seals(room: Room, s: State, light: Light) -> (u64, bool) {
     let count: u64 = 0
     let struck = false
     for cell in room.signs {
-        if room.floor_at(cell, s.folded) != SEAL { continue }
+        let seen = room.floor_at(cell, s.folded) == SEAL
+        // One that the flap has buried is there still, and nothing is darker.
+        if !seen && room.floor[cell.to_u64()] != SEAL { continue }
         count += 1
-        if light.shows(cell, GOLD) { struck = true }
+        if seen && light.shows(cell, GOLD) { struck = true }
     }
     (count, struck)
 }

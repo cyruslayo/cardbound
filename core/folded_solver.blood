@@ -6,13 +6,16 @@ namespace cardbound.folded
 pub struct Key {
     a: u64 = 0
     b: u64 = 0
-    /// The Echo, or 0.
+    /// The Echo, or 0, and under it the last four things.
     c: u64 = 0
 }
 
 pub struct Report {
     solvable: bool = false
     min_moves: u32 = 0
+    /// The same to an Ancient Obelisk, or 0 if there is no way to one.
+    secret_moves: u32 = 0
+    secret_way: str = ""
     states: u64 = 0
     /// States from which the Exit can no longer be reached.
     dead_ends: u64 = 0
@@ -25,9 +28,6 @@ pub struct Report {
     /// A shortest way into a dead end, for whoever has to draw it out of the room.
     lost: str = ""
 }
-
-/// The most things that can be pushed about in a room that is to be proven.
-pub const MOST_LOOSE: u64 = 12
 
 /// Moves: four ways for each companion, the flap, and what each companion can ask of a mirror.
 priv const CHOICES: u8 = 13
@@ -69,6 +69,10 @@ pub fn Room.key(room: Room, s: State) -> Key {
     for i in 0..4u64 { key.a = key.a * 256 + places[i].to_u64() }
     for i in 4..12u64 { key.b = key.b * 256 + places[i].to_u64() }
     if s.echo != NOWHERE { key.c = 1 + s.echo.to_u64() * 8 + s.echo_of.to_u64() * 2 + (if s.echo_sideways { 1 } else { 0 }) }
+    key.c = key.c * 4294967296
+    let last: u64 = 0
+    for i in 12..16u64 { last = last * 256 + places[i].to_u64() }
+    key.c += last
     key
 }
 
@@ -83,10 +87,13 @@ priv fn Room.attempt(room: Room, s: State, light: Light, choice: u8) -> Option<S
 }
 
 /// Visits every state that can be reached, up to `most` of them. Without `fully` it stops at the first win.
-pub fn Room.explore(room: Room, fully: bool, most: u64) -> Report {
+pub fn Room.explore(room: Room, fully: bool, most: u64) -> Report { room.explore_within(fully, most, std.u64.MAX) }
+
+/// The same, but it also gives up after so many flights and stretches under sail, as a room can be drawn where every move sets off a long row of them.
+pub fn Room.explore_within(room: Room, fully: bool, most: u64, toil: u64) -> Report {
     let report = Report {}
-    assert room.loose() <= MOST_LOOSE
     let begin = room.start()
+    let spent: u64 = 0
     let known = Map.new<Key, u64>()
     let queue: Vec<State> = [begin]
     let came: Vec<(u64, u8)> = [(0, 0)]
@@ -99,6 +106,15 @@ pub fn Room.explore(room: Room, fully: bool, most: u64) -> Report {
     let here: u64 = 0
     while here < queue.len() {
         let at = queue[here]
+        if room.win_kind(at) == OBELISK_CLAIMED {
+            // Another end, and no way to the Exit.
+            if report.secret_moves == 0 {
+                report.secret_moves = at.moves
+                report.secret_way = trace_back(came, here)
+            }
+            here += 1
+            continue
+        }
         if at.won {
             if !report.solvable {
                 report.solvable = true
@@ -113,9 +129,14 @@ pub fn Room.explore(room: Room, fully: bool, most: u64) -> Report {
         if light.flickers { report.unsteady += 1 }
         for choice in 0..choices {
             let .Some(done) = room.attempt(at, light, choice) else { continue }
-            if done.restless { report.unsteady += 1 }
             let key = room.key(done.state)
             let there = known.lookup(key) ?? queue.len()
+            spent += done.count
+            if spent > toil {
+                report.cut_short = true
+                break
+            }
+            if done.restless { report.unsteady += 1 }
             if there == queue.len() {
                 if queue.len() >= most {
                     report.cut_short = true
@@ -141,15 +162,19 @@ pub fn Room.explore(room: Room, fully: bool, most: u64) -> Report {
             last_into[there] = source.len()
             source.push(here)
         }
+        if spent > toil { break }
         here += 1
     }
     report.states = queue.len()
-    // Walk backwards from every win. Whatever that never reaches is a dead end.
+    // Walk backwards from every way out by the Exit. Standing at an Obelisk is an end, and no dead one. Whatever that never reaches is a dead end.
     let hopeful: Vec<bool> = []
     let trail: Vec<u64> = []
+    let claimed: u64 = 0
     for i in 0..queue.len() {
-        hopeful.push(queue[i].won)
-        if queue[i].won { trail.push(i) }
+        let awake = room.win_kind(queue[i]) == STAR_AWAKENED
+        hopeful.push(awake)
+        if awake { trail.push(i) }
+        if queue[i].won && !awake { claimed += 1 }
     }
     let next: u64 = 0
     while next < trail.len() {
@@ -164,9 +189,9 @@ pub fn Room.explore(room: Room, fully: bool, most: u64) -> Report {
         }
         next += 1
     }
-    report.dead_ends = queue.len() - trail.len()
+    report.dead_ends = queue.len() - trail.len() - claimed
     for i in 0..queue.len() {
-        if hopeful[i] { continue }
+        if hopeful[i] || queue[i].won { continue }
         report.lost = trace_back(came, i)
         break
     }

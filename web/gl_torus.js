@@ -6,34 +6,46 @@
 // jump at. What has a pattern of its own, such as the swell, the clouds and the haze, follows the endless place; what belongs to a cell is
 // looked up in charts that repeat.
 
-import { BEAM_HIGH, CELLS, CHART, CRIMSON_GATE, EXIT, GILDED_GATE, LIP, PILLAR, PLATE, PREFIXES, SHADOW_SIZE, SIDES, SILVER, SUNK, TILE, TO_SUN, VOID, WALL, WATER, block, chance, fromAbove, stitch } from "./gl_folded.js";
+import { createFigure, poseHeroNodes, stepFigure } from "./gl_animator.js";
+import { BEAM_HIGH, BIOME_SKY, BIOME_WATER, CELLS, CHART, CRIMSON_GATE, EXIT, GILDED_GATE, LIP, PILLAR, PLATE, PREFIXES, SHADOW_SIZE, SIDES, SILVER, SUNK, TILE, TO_SUN, VOID, WALL, WATER, block, chance, fromAbove, stitch } from "./gl_folded.js";
 import { DAY_SOLID, PATCH, RIBBON, SEAM, SKY, onTorus } from "./gl_folded_shaders.js";
 import { GLASS, LEVEL, RAFTS, ROCKS, SEA } from "./gl_folded_water.js";
 import { toCorners } from "./gl_gltf.js";
 import { Builder, STRIDE } from "./gl_meshes.js";
 import { apply, clamp, identity, invert, lookAt, mix, multiply, nod, normalize, orthographic, perspective, roll, scale, smooth, translate, turn } from "./gl_math.js";
 import { SHADOW } from "./gl_shaders.js";
-import { GLINT, VEIL } from "./gl_torus_shaders.js";
+import { COMPOSITE, GLINT, VEIL } from "./gl_torus_shaders.js";
 
 // Codes from core/torus_world.blood.
-const CONCH = 16, GLYPH = 17, SPIRE = 18;
+const CONCH = 16, GLYPH = 17, SPIRE = 18, OBELISK = 20;
+export const SANCTUARY = 19;
 const PUSH_BLOCK = 3, EMITTER = 6, MIRROR_VERT = 7, MIRROR_HORIZ = 8, BOULDER = 11;
 const CITADEL = 0, CANYON = 1, ARCHIPELAGO = 2, SHOALS = 3;
 /** How many cells a square of the map has along each side: what is drawn, or left out, at once. */
 const EDGE = 8;
 const SEEN = 6;
 const DEGREE = Math.PI / 180, FIELD = 30 * DEGREE, LENS = 2 * Math.tan(FIELD / 2);
+const TORUS_SHADOW_SIZE = 1024, WATER_FIELD = 7, FIELD_SUB = 4;
 const BOULDER_TOP = 0.08, ROCK = -0.27, ROCK_TOP = 0.01;
 const WHITE = [1, 1, 1], ROSE = [1.0, 0.44, 0.40], GOLDEN = [1.0, 0.70, 0.20], CRIMSON = [1, 0.07, 0.1];
 /** The colours of the four lands, for the arch at the Antipode. */
 const FACETS = [[1.0, 0.86, 0.55], [1.0, 0.42, 0.16], [0.25, 0.95, 0.85], [0.45, 0.55, 1.0]];
 /** Which way from the middle of the arch the leg of each land stands. */
 const LEGS = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+/** The four cardinal realm sanctuaries whose macro-sightlines converge on the Antipode Arch (0, 0). */
+const REALM_ANCHORS = [
+  { col: 21, row: 4, colour: [1.0, 0.84, 0.48] },   // Paper Citadel (North)
+  { col: 11, row: 13, colour: [1.0, 0.58, 0.24] },  // Prism Canyons (West)
+  { col: 24, row: 8, colour: [0.46, 0.94, 0.86] },  // Mirror Archipelago / Crimson Court (East)
+  { col: 19, row: 18, colour: [0.64, 0.72, 1.0] },  // Tiderunner Shoals (South)
+];
+/** Warm Unfolded Dawn palette tints (applied via existing uSkyMood / uWaterMood with zero shader cost). */
+const DAWN_SKY = [1.14, 1.05, 0.90], DAWN_WATER = [1.08, 1.06, 0.98];
 /** How high the bloom over a star hangs. */
 const BLOOM_HIGH = 0.60;
 
-export const TORUS_MODELS = ["torus_props"];
-export const readTorusParts = (models) => Object.fromEntries(["spire", "needle", "pedestal", "bloom", "conch", "arch", "keystone"].map((name) => [name, toCorners(models.torus_props, [name])]));
+export const TORUS_MODELS = ["torus_props", "sanctuary_pavilion"];
+export const readTorusParts = (models) => Object.fromEntries([["sanctuary", toCorners(models.sanctuary_pavilion, ["sanctuary_pavilion"])], ...["spire", "needle", "pedestal", "bloom", "conch", "arch", "keystone"].map((name) => [name, toCorners(models.torus_props, [name])])]);
 
 const wrap = (n, size) => ((n % size) + size) % size;
 const wet = (ground) => ground >= WATER && ground < CONCH;
@@ -52,6 +64,10 @@ export function readWorld(bytes) {
     things: list(things, 4, (i) => ({ kind: bytes[i] & 15, fixed: bytes[i] > 15, ...spot(two(i + 1)) })),
     bridges: list(bridges, 6, (i) => ({ ...spot(two(i)), glyph: spot(two(i + 2)), dir: bytes[i + 4], long: bytes[i + 5] })),
   };
+  /** The Sanctuaries that have rooms, each with the places of its stars in the list, and the Obelisks, in the order of their cells. */
+  world.vaults = [...new Set(cells.keys())].filter((cell) => world.ground[cell] === SANCTUARY).map((cell) => ({ ...spot(cell), cell, stars: [] }));
+  world.obelisks = [...cells.keys()].filter((cell) => world.ground[cell] === OBELISK).map(spot);
+  world.stars.forEach(({ col, row }, i) => world.vaults.find((vault) => vault.col === col && vault.row === row)?.stars.push(i));
   world.at = (col, row) => wrap(row, height) * width + wrap(col, width);
   world.floorAt = (col, row) => world.ground[world.at(col, row)];
   return world;
@@ -212,9 +228,9 @@ function buildGlobe(world, parts, upload, summits = []) {
     }
   };
 
-  const lay = (col, row, { solid, cliff, sea, cast }) => {
+  const lay = (col, row, { solid, cliff, decor, sea, cast }) => {
     const kind = floorAt(col, row);
-    if (kind === VOID) return void adorn(col, row, solid, cliff);
+    if (kind === VOID) return void adorn(col, row, decor);
     const own = biome(col, row), land = PREFIXES[own], lift = highAt(col, row), at = translate(col, lift, row), quarter = turn(Math.floor(chance(col, row, 3) * 4) * Math.PI / 2), water = wet(kind);
     const shade = 0.93 + 0.1 * chance(col, row, 9), open = SIDES.map(([x, z]) => isVoid(col + x, row + z)), rim = open.some(Boolean) || [[-1, -1], [1, -1], [1, 1], [-1, 1]].some(([x, z]) => isVoid(col + x, row + z));
     // A raised cell needs something under it, too, where its neighbour is lower.
@@ -282,6 +298,8 @@ function buildGlobe(world, parts, upload, summits = []) {
       plain.surface = 8;
       plain.at(at, () => block(plain, [-0.42, 0.42], [0, 0.6], [-0.42, 0.42], [0.8, 0]));
     } else if (kind === EXIT) { for (const b of [solid, cast, plain]) b.stamp(parts.pedestal, at); }
+    else if (kind === SANCTUARY) { for (const b of [solid, cast, plain]) b.stamp(parts.sanctuary, at); }
+    else if (kind === OBELISK) { for (const b of [solid, cast, plain]) b.stamp(parts.obelisk, at); }
     else if (kind === PLATE) solid.stamp(parts.plate, at);
     else if (kind === CONCH) { for (const b of [solid, cast]) b.stamp(parts.conch, at); }
     else if (kind === SPIRE) { for (const b of [solid, cast, plain]) b.stamp(parts.spire, at); }
@@ -327,7 +345,7 @@ function buildGlobe(world, parts, upload, summits = []) {
   };
 
   /** Crumbs of land that hang far below, where there is nothing else. Nobody could ever walk there, and they are too low to look as if. */
-  const adorn = (col, row, solid, cliff) => {
+  const adorn = (col, row, decor) => {
     if (chance(col, row, 51) < 0.62) return;
     let own = -1, near = 99;
     for (let r = -4; r <= 4; r++) for (let c = -4; c <= 4; c++) {
@@ -338,17 +356,17 @@ function buildGlobe(world, parts, upload, summits = []) {
     // Only one to each neighbourhood.
     for (let r = -1; r <= 1; r++) for (let c = -1; c <= 1; c++) if ((c || r) && chance(wrap(col + c, width), wrap(row + r, height), 51) > chance(col, row, 51)) return;
     const wide = 0.8 + 0.9 * chance(col, row, 52), low = -1.9 - 1.9 * chance(col, row, 53), land = PREFIXES[own], at = multiply(translate(col, low, row), turn(chance(col, row, 54) * 6.28), scale(wide));
-    solid.stamp(parts[`${land}tile`], multiply(at, translate(0, -TILE, 0)));
-    cliff.stamp(parts[`${land}skirt`], multiply(at, translate(0, -1.7, 0), scale(1, 1.6, 1)));
-    if (own === ARCHIPELAGO || own === CITADEL) for (const [i, name] of ["cypress", "pine"].entries()) solid.stamp(parts[name], multiply(at, translate(i ? 0.22 : -0.2, 0, i ? 0.1 : -0.15), scale(0.75 + 0.3 * chance(col, row, 55 + i))));
-    else if (own === CANYON) solid.stamp(parts.canyon_wall, multiply(at, scale(0.5, 1.3, 0.5)));
-    else solid.stamp(parts.rock, at);
+    decor.stamp(parts[`${land}tile`], multiply(at, translate(0, -TILE, 0)));
+    decor.stamp(parts[`${land}skirt`], multiply(at, translate(0, -1.7, 0), scale(1, 1.6, 1)));
+    if (own === ARCHIPELAGO || own === CITADEL) for (const [i, name] of ["cypress", "pine"].entries()) decor.stamp(parts[name], multiply(at, translate(i ? 0.22 : -0.2, 0, i ? 0.1 : -0.15), scale(0.75 + 0.3 * chance(col, row, 55 + i))));
+    else if (own === CANYON) decor.stamp(parts.canyon_wall, multiply(at, scale(0.5, 1.3, 0.5)));
+    else decor.stamp(parts.rock, at);
     // The map leaves them out: from straight above they would look like places to go to.
   };
 
   for (let z = 0; z < height; z += EDGE) {
     for (let x = 0; x < width; x += EDGE) {
-      const own = Object.fromEntries(["solid", "cliff", "sea", "cast"].map((name) => [name, new Builder()])), wide = Math.min(EDGE, width - x), long = Math.min(EDGE, height - z);
+      const own = Object.fromEntries(["solid", "cliff", "decor", "sea", "cast"].map((name) => [name, new Builder()])), wide = Math.min(EDGE, width - x), long = Math.min(EDGE, height - z);
       for (let row = z; row < z + long; row++) for (let col = x; col < x + wide; col++) lay(col, row, own);
       const made = Object.fromEntries(Object.entries(own).map(([name, b]) => [name, b.floats.length ? upload(name === "sea" || name === "cast" ? b : fromAbove(visible(b))) : null]));
       squares.push({ x: x - 0.5, z: z - 0.5, wide, long, ...made });
@@ -370,7 +388,45 @@ function buildGlobe(world, parts, upload, summits = []) {
     return upload(b);
   });
   const chart = Uint8Array.from(world.ground, (ground) => (ground === VOID ? 1 : wet(ground) ? ground - WATER + 3 : 2) * 32 - 1);
-  return { world, high, highAt, gates, squares, decks, chart, spans, plain: upload(fromAbove(plain)) };
+  // Precomputed 4x4 sub-cell water field: R = shore / 1.5, G = brink / 0.5, B = flow.x * 0.5 + 0.5, A = flow.y * 0.5 + 0.5.
+  const fw = width * FIELD_SUB, fh = height * FIELD_SUB, waterField = new Uint8Array(fw * fh * 4);
+  const cellKind = (c, r) => {
+    const g = world.floorAt(c, r);
+    return g === VOID ? 0 : wet(g) ? g - WATER + 2 : 1;
+  };
+  for (let sy = 0; sy < fh; sy++) {
+    for (let sx = 0; sx < fw; sx++) {
+      const fx = (sx + 0.5) / FIELD_SUB - 0.5, fy = (sy + 0.5) / FIELD_SUB - 0.5;
+      const cx = Math.floor(fx + 0.5), cy = Math.floor(fy + 0.5);
+      const wx = fx - cx, wy = fy - cy;
+      let shore = 1.5, brink = 0.5, flowX = 0, flowY = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const k = cellKind(cx + dx, cy + dy);
+        const gx = Math.max(Math.abs(wx - dx) - 0.5, 0), gy = Math.max(Math.abs(wy - dy) - 0.5, 0);
+        if (k === 1) shore = Math.min(shore, Math.hypot(gx, gy));
+        else if (k > 2) {
+          const gxp = Math.max(Math.abs(wx - dx) - 0.44, 0), gyp = Math.max(Math.abs(wy - dy) - 0.44, 0);
+          let share = clamp(1 - Math.hypot(gxp, gyp) * 5, 0, 1);
+          if (dx === 0 && dy === 0) share *= 2;
+          flowX += SIDES[k - 3][0] * share;
+          flowY += SIDES[k - 3][1] * share;
+        }
+      }
+      for (let i = 0; i < 4; i++) {
+        if (cellKind(cx + SIDES[i][0], cy + SIDES[i][1]) === 0) {
+          brink = Math.min(brink, 0.5 - (wx * SIDES[i][0] + wy * SIDES[i][1]));
+        }
+      }
+      const fl = Math.hypot(flowX, flowY);
+      if (fl > 1) { flowX /= fl; flowY /= fl; }
+      const at = (sy * fw + sx) * 4;
+      waterField[at] = Math.round(clamp(shore / 1.5, 0, 1) * 255);
+      waterField[at + 1] = Math.round(clamp(brink / 0.5, 0, 1) * 255);
+      waterField[at + 2] = Math.round((clamp(flowX, -1, 1) * 0.5 + 0.5) * 255);
+      waterField[at + 3] = Math.round((clamp(flowY, -1, 1) * 0.5 + 0.5) * 255);
+    }
+  }
+  return { world, high, highAt, gates, squares, decks, chart, waterField, fw, fh, spans, plain: upload(fromAbove(plain)) };
 }
 
 /** Follows the Cartographer over the endless map, rises until all of it is in sight, and comes down to a star. */
@@ -465,7 +521,12 @@ class TorusStage {
   #afloat = [];
   #splashes = [];
   #bloom = [];
-  #figure = { at: null, facing: Math.PI, wanted: Math.PI, stride: 0 };
+  #figure = createFigure();
+  #prevProps = [];
+  #pushHold = 0;
+  #dust = [];
+  waterMood = [1, 1, 1];
+  skyMood = [1, 1, 1];
 
   constructor(globe, parts) {
     const area = globe.world.width * globe.world.height;
@@ -501,8 +562,8 @@ class TorusStage {
     return high;
   }
 
-  /** `view` is what Blood tells: { state, things, shafts, cells, marks }. `slowly`: whether clouds take their time to part. */
-  pose({ state, things, shafts, cells, marks }, ms, time, slowly = true) {
+  /** `view` is what Blood tells: { state, finale, things, shafts, cells, marks }. `slowly`: whether clouds take their time to part. */
+  pose({ state, finale = [], things, shafts, cells, marks }, ms, time, slowly = true) {
     const { globe, parts } = this, { world } = globe, { width, height } = world, ease = (speed) => (this.still ? 1 : 1 - Math.exp(-ms / speed)), clearing = this.#cleared(cells);
     const items = (this.items = []);
     this.beams = [];
@@ -511,14 +572,16 @@ class TorusStage {
     this.glints = [];
     this.panes = [];
     this.rocks.fill(0);
-    const add = (mesh, model, { tint = WHITE, glow = 0, alpha = 1, walls = 0, shadow = true, tinted = 1, big = 1 } = {}) => items.push({ mesh, model, tint, glow, alpha, walls, shadow, tinted, big });
+    const add = (mesh, model, { tint = WHITE, glow = 0, alpha = 1, walls = 0, shadow = true, tinted = 1, big = 1, first = 0, count = mesh?.count ?? 0 } = {}) => items.push({ mesh, model, tint, glow, alpha, walls, shadow, tinted, big, first, count });
 
     this.fresh = false;
+    this.cellsFresh = false;
     for (let i = 0; i < cells.length; i++) {
       const lit = cells[i] & 1;
       this.light[i] += (lit - this.light[i]) * ease(90);
       if (Math.abs(lit - this.light[i]) < 0.004) this.light[i] = lit;
-      this.cells[i * 4 + 3] = Math.round(this.light[i] * 255);
+      const litByte = Math.round(this.light[i] * 255);
+      if (this.cells[i * 4 + 3] !== litByte) { this.cells[i * 4 + 3] = litByte; this.cellsFresh = true; }
       const clear = clearing[i], was = this.parted[i];
       const now = was < 0 || !slowly || this.still ? clear : was + clamp(clear - was, -1, ms / 1500);
       if (now !== was) { this.parted[i] = now; this.seen[i] = Math.round(smooth(0, 1, now) * 255); this.fresh = true; }
@@ -589,34 +652,95 @@ class TorusStage {
       add(parts.needle, multiply(translate(x, globe.high[cell], z), turn(this.still ? 0.6 : 0.6 + 0.5 * Math.sin(time * 0.31) + 0.06 * Math.sin(time * 2.7))), { shadow: false, big: 2 });
       this.glints.push({ at: [x, 3.02, z], size: 0.75, look: [...GOLDEN, 0.55], seed: 3 });
     }
+    world.vaults.forEach(({ col, row, cell, stars }, i) => {
+      if (!stars.length) return;
+      // One light for all its rooms: rose while any sleeps, and gold after that. Beside it hangs a violet one for whatever is still untouched in them.
+      const awake = stars.filter((star) => marks[star] & 1).length / stars.length, tone = ROSE.map((n, k) => mix(n, GOLDEN[k], awake === 1 ? 1 : awake * 0.6)), clear = this.parted[cell], y = globe.high[cell], beat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.4 + i);
+      if (clear > 0.005) this.beams.push({ from: [col, y + 2.27, row], to: [col, y + 4.4, row], wide: 0.34, kind: awake === 1 ? 4 : 7, bright: 0.62 * clear, start: 0 });
+      const glowAlpha = mix(0.62 + 0.3 * beat, 0.95, awake) * mix(0.6, 1, clear);
+      if (glowAlpha > 0.005) this.glints.push({ at: [col, y + 2.3, row], size: 1.7, look: [...tone, glowAlpha], seed: i + 40 });
+      if (this.uncharted?.has(cell) && clear > 0.005) this.glints.push({ at: [col, y + 0.95, row], size: 0.95 + 0.25 * beat, look: [0.72, 0.42, 1.3, (0.5 + 0.4 * beat) * clear], seed: i + 50 });
+    });
+    world.obelisks.forEach(({ col, row }, i) => {
+      const claimed = marks[world.stars.length + world.conches.length + i] & 1, clear = this.parted[world.at(col, row)], y = globe.highAt(col, row);
+      if (clear > 0.005) this.beams.push({ from: [col, y + 0.06, row], to: [col, y + (claimed ? 3.4 : 2.4), row], wide: 0.34, kind: 8, bright: (claimed ? 0.9 : 0.6) * clear, start: 0 });
+      if (clear > 0.5) this.glints.push({ at: [col, y + 1.42, row - 0.2], size: claimed ? 1.2 : 0.85, look: [0.72, 0.42, 1.3, 0.8 * clear], seed: i + 60 });
+    });
+    // Deduplicate shared non-Sanctuary star cells (e.g. Room XII and Room XXXIX both bound at Antipode (0, 0)).
+    const drawnStarCells = new Set();
     world.stars.forEach((star, i) => {
-      const awake = (marks[i] & 1) !== 0, sealed = (marks[i] & 4) !== 0, y = globe.highAt(star.col, star.row), was = this.#bloom[i] ?? (awake ? 1 : 0), own = Math.abs(awake - was) < 0.003 ? +awake : was + (awake - was) * ease(420);
+      if (world.floorAt(star.col, star.row) === SANCTUARY) return;
+      const cell = world.at(star.col, star.row);
+      if (drawnStarCells.has(cell)) return;
+      drawnStarCells.add(cell);
+      let awake = (marks[i] & 1) !== 0, sealed = (marks[i] & 4) !== 0, anySealed = star.sealed;
+      for (let j = i + 1; j < world.stars.length; j++) {
+        if (world.at(world.stars[j].col, world.stars[j].row) !== cell) continue;
+        awake = awake || (marks[j] & 1) !== 0;
+        sealed = sealed && (marks[j] & 4) !== 0;
+        anySealed = anySealed || world.stars[j].sealed;
+      }
+      const y = globe.highAt(star.col, star.row), was = this.#bloom[i] ?? (awake ? 1 : 0), own = Math.abs(awake - was) < 0.003 ? +awake : was + (awake - was) * ease(420);
       this.#bloom[i] = own;
-      const clear = this.parted[world.at(star.col, star.row)], tone = ROSE.map((n, k) => mix(n, GOLDEN[k], own)), beat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.6 + i);
+      const clear = this.parted[cell], tone = ROSE.map((n, k) => mix(n, GOLDEN[k], own)), beat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.6 + i);
       // It makes room for whoever comes to stand under it.
       const near = smooth(1.3, 0.35, Math.hypot(...[[star.col, state[0], width], [star.row, state[1], height]].map(([a, b, size]) => { const d = wrap(a - b, size); return Math.min(d, size - d); })));
       const hang = BLOOM_HIGH + y + 0.62 * near + (this.still ? 0 : 0.045 * Math.sin(time * 1.15 + i * 1.9)), dim = sealed ? 0.35 : 1;
-      if (!star.sealed || state[17]) {
+      if (!anySealed || state[17]) {
         add(parts.bloom, multiply(translate(star.col, hang, star.row), turn(this.still ? 0 : time * (0.35 + 0.25 * own) + i)), { tint: tone, glow: mix(0.35 + 0.35 * beat, 0.95, own) * dim, shadow: false, tinted: 0.2 });
-        this.beams.push({ from: [star.col, y + 0.05, star.row], to: [star.col, y + mix(2.1, 3.4, own), star.row], wide: mix(0.26, 0.34, own), kind: own > 0.5 ? 4 : 7, bright: (0.45 + 0.3 * own) * dim * clear, start: 0 });
+        if (clear > 0.005) this.beams.push({ from: [star.col, y + 0.05, star.row], to: [star.col, y + mix(2.1, 3.4, own), star.row], wide: mix(0.26, 0.34, own), kind: own > 0.5 ? 4 : 7, bright: (0.45 + 0.3 * own) * dim * clear, start: 0 });
         // A star that sleeps under the clouds is a glow in them.
-        this.glints.push({ at: [star.col, hang + 0.05, star.row], size: mix(1.15, 1.35, own) * (0.8 + 0.2 * clear), look: [...tone, mix(0.42 + 0.5 * beat, 0.9, own) * dim * mix(0.6, 1, clear)], seed: i, star: i });
+        const starAlpha = mix(0.42 + 0.5 * beat, 0.9, own) * dim * mix(0.6, 1, clear);
+        if (starAlpha > 0.005) this.glints.push({ at: [star.col, hang + 0.05, star.row], size: mix(1.15, 1.35, own) * (0.8 + 0.2 * clear), look: [...tone, starAlpha], seed: i, star: i });
       }
-      if (!star.sealed || !state[17]) return;
+      if (!anySealed || !state[17]) return;
       const m = translate(star.col, y, star.row);
       add(parts.arch, m, { big: 2.6 });
       add(parts.keystone, m, { glow: 0.5 + 0.35 * beat + 0.5 * own, big: 2.6, shadow: false });
-      this.glints.push({ at: [star.col, y + 2.42, star.row], size: 1.5 + 0.2 * beat, look: [...GOLDEN, (state[19] ? 1.0 : 0.45) * clear], seed: 7 });
-      LEGS.forEach(([x, z], land) => { if ((state[18] >> land) & 1) this.glints.push({ at: [star.col + x, y + 1.05, star.row + z], size: 0.8, look: [...FACETS[land], 0.8 * clear], seed: land * 2 }); });
+      if (clear > 0.005) {
+        this.glints.push({ at: [star.col, y + 2.42, star.row], size: 1.5 + 0.2 * beat, look: [...GOLDEN, (state[19] ? 1.0 : 0.45) * clear], seed: 7 });
+        // All four lands are lit, and still it is shut: what it waits for shines in it, the red of the gate in the east.
+        if ((state[18] & 31) === 15 && !state[19]) this.glints.push({ at: [star.col, y + 2.42, star.row], size: 1.9 + 0.5 * beat, look: [1.4, 0.12, 0.14, (0.55 + 0.4 * beat) * clear], seed: 9 });
+        LEGS.forEach(([x, z], land) => { if ((state[18] >> land) & 1) this.glints.push({ at: [star.col + x, y + 1.05, star.row + z], size: 0.8, look: [...FACETS[land], 0.8 * clear], seed: land * 2 }); });
+        // Six inlaid keystone sockets across the crown of the Antipode Arch (amethyst-gold when claimed, recessed stone while empty).
+        const claimedCount = Math.round(finale[0] ?? 0), zeroAwake = (finale[3] ?? 0) > 0.5;
+        for (let k = 0; k < 6; k++) {
+          const ang = (k / 5 - 0.5) * 1.18, sx = star.col + Math.sin(ang) * 0.92, sy = y + 2.02 + Math.cos(ang) * 0.42;
+          const lit = k < claimedCount || zeroAwake;
+          const pipColour = lit ? (k % 2 ? [1.28, 0.92, 0.36] : [0.96, 0.62, 1.38]) : [0.22, 0.20, 0.28];
+          this.glints.push({ at: [sx, sy, star.row + 0.16], size: lit ? 0.34 + 0.05 * beat : 0.21, look: [...pipColour, (lit ? 0.95 : 0.38) * clear], seed: 80 + k });
+        }
+        if (zeroAwake) this.glints.push({ at: [star.col, y + 2.48, star.row], size: 2.3 + 0.25 * beat, look: [1.35, 1.02, 0.48, 0.92 * clear], seed: 99 });
+      }
+    });
+    // Feather-light overworld macro-sightlines inside existing beams_fx pass (zero new shaders or passes).
+    const dawnActive = (finale[3] ?? 0) > 0.5;
+    const anti = world.stars.find((s) => s.sealed) ?? { col: 0, row: 0 };
+    const shortestDelta = (from, to, size) => { const d = wrap(to - from, size); return d * 2 <= size ? d : d - size; };
+    REALM_ANCHORS.forEach(({ col, row }, idx) => {
+      if (!dawnActive && (finale[4 + idx] ?? 0) < 0.5) return;
+      const dx = shortestDelta(col, anti.col, width), dz = shortestDelta(row, anti.row, height);
+      const yFrom = globe.highAt(col, row) + 2.45, yTo = globe.highAt(anti.col, anti.row) + 2.45;
+      this.beams.push({ from: [col, yFrom, row], to: [col + dx, yTo, row + dz], wide: dawnActive ? 0.18 : 0.13, kind: 0, bright: dawnActive ? 0.78 : 0.50, start: idx * 0.4 });
     });
     world.conches.forEach((conch, i) => {
       const heard = marks[world.stars.length + i] & 1, clear = this.parted[world.at(conch.col, conch.row)], y = globe.highAt(conch.col, conch.row);
       if (clear > 0.5) this.glints.push({ at: [conch.col, y + 0.52, conch.row - 0.24], size: heard ? 0.42 : 0.7, look: [0.78, 0.95, 1.1, (heard ? 0.28 : 0.62) * clear], seed: i + 20 });
     });
 
+    const hereBiome = world.biome[state[8]] ?? 0;
+    const targetWater = dawnActive ? BIOME_WATER[hereBiome].map((n, k) => mix(n, DAWN_WATER[k], 0.62)) : BIOME_WATER[hereBiome];
+    const targetSky = dawnActive ? BIOME_SKY[hereBiome].map((n, k) => mix(n, DAWN_SKY[k], 0.68)) : BIOME_SKY[hereBiome];
+    const moodEase = this.still ? 1 : 1 - Math.exp(-ms / 420);
+    for (let k = 0; k < 3; k++) {
+      this.waterMood[k] += (targetWater[k] - this.waterMood[k]) * moodEase;
+      this.skyMood[k] += (targetSky[k] - this.skyMood[k]) * moodEase;
+    }
+
     for (let i = 0; i < shafts.length; i += 5) {
       const [col, row, dir, cellsLong, ending] = shafts.subarray(i, i + 5), long = cellsLong + (ending === 1 ? 0.5 : 0), [x, z] = SIDES[dir], y = BEAM_HIGH + globe.highAt(col, row);
       this.beams.push({ from: [col, y, row], to: [col + x * long, y, row + z * long], wide: 0.2, kind: 3, bright: 1, start: 0 });
+      this.patches.push({ at: [col + x * long, y + 0.01, row + z * long], size: 0.28, kind: 6, seed: i, look: [1.3, 0.25, 0.25, 0.85] });
     }
     for (const splash of this.#splashes) {
       splash.age += ms / 620;
@@ -627,7 +751,11 @@ class TorusStage {
     }
     this.#splashes = this.#splashes.filter(({ age }) => age < 1);
     for (const [cell, strength] of [[this.hover, 0.55], [this.target, 1]]) if (cell) this.patches.push({ at: [cell.col, this.level(cell.col, cell.row) + 0.035, cell.row], size: 0.5, kind: 1, look: [1.3, 1.05, 0.55, strength] });
-    this.mark = `${items.filter(({ shadow }) => shadow).map(({ model }) => Array.from(model, (n) => n.toFixed(3)).join()).join(";")}`;
+    // Key shadow-map cache off static/moving object roots + hero root (ignoring sub-millimeter idle breathing/sway)
+    // so the 1024x1024 Torus shadow map stays cached at ~0 ms while standing idle.
+    const heroMark = `${state[0].toFixed(3)},${state[1].toFixed(3)},${state[2].toFixed(3)},${this.#figure.facing.toFixed(2)},${this.#figure.stride.toFixed(2)}`;
+    const propMark = items.filter(({ shadow, mesh }) => shadow && mesh !== parts.cartographer).map(({ model }) => Array.from(model, (n) => n.toFixed(3)).join()).join(";");
+    this.mark = `${heroMark}|${propMark}`;
   }
 
   #apart = new Uint8Array(0);
@@ -653,6 +781,13 @@ class TorusStage {
     return false;
   }
 
+  /** Whether a square and its 1-cell border are completely buried under opaque cloud. */
+  isFullyVeiled(col, row, wide, long) {
+    const { world } = this.globe;
+    for (let r = row - 1; r <= row + long; r++) for (let c = col - 1; c <= col + wide; c++) if (this.seen[world.at(c, r)] > 0) return false;
+    return true;
+  }
+
   /** The height of whatever lies at a cell. */
   level(col, row) {
     const kind = this.globe.world.floorAt(col, row), stood = this.footing(col, row);
@@ -660,22 +795,63 @@ class TorusStage {
   }
 
   #cartographer(state, ms, time, ease, add, things) {
-    const { parts, globe } = this, { world } = globe, own = this.#figure, [col, row, lift, leanX, leanZ] = state, [dx, dz] = own.at ? [col + leanX - own.at[0], row + leanZ - own.at[1]] : [0, 0];
-    if (Math.hypot(dx, dz) > 0.004 && Math.hypot(dx, dz) < 0.9) {
-      own.wanted = Math.hypot(leanX, leanZ) < 0.001 ? Math.atan2(dx, -dz) : Math.atan2(leanX, -leanZ);
-      own.stride += Math.hypot(dx, dz);
+    const { parts, globe } = this, { world } = globe, own = this.#figure, [col, row, lift, leanX, leanZ] = state;
+    const count = state[22];
+    let isPushing = false;
+    const curProps = [];
+    for (let i = 0; i < count; i++) {
+      const [pcol, prow] = things.subarray(i * 6 + 1, i * 6 + 3);
+      curProps.push([pcol, prow]);
+      const prev = this.#prevProps[i];
+      if (prev) {
+        const pdx = pcol - prev[0], pdz = prow - prev[1], pdist = Math.hypot(pdx, pdz);
+        if (pdist > 0.002 && pdist < 0.85) {
+          const vx = pcol - col, vz = prow - row;
+          if (Math.hypot(vx, vz) < 1.55 && vx * pdx + vz * pdz > 0) isPushing = true;
+        }
+      }
     }
-    own.at = [col + leanX, row + leanZ];
-    own.facing += Math.atan2(Math.sin(own.wanted - own.facing), Math.cos(own.wanted - own.facing)) * ease(55);
-    const foot = this.footing(col, row), y = foot + lift + Math.abs(Math.sin(own.stride * Math.PI)) * 0.045;
-    add(parts.cartographer, multiply(translate(col + leanX, y, row + leanZ), turn(own.facing), scale(1.18)), { tinted: 0.3 });
+    this.#prevProps = curProps;
+    if (isPushing) this.#pushHold = 0.24;
+    else if (this.#pushHold > 0) this.#pushHold = Math.max(0, this.#pushHold - ms / 1000);
+
+    stepFigure(own, {
+      col, row, leanX, leanZ, ms,
+      pushing: this.#pushHold > 0 && lift < 0.02,
+      celebrating: false,
+      aboard: false,
+      still: this.still,
+      easeFn: ease,
+    });
+
+    const foot = this.footing(col, row), y = foot + lift;
+    const baseModel = multiply(translate(col + leanX, y, row + leanZ), turn(own.facing), scale(1.18));
+    const mesh = parts.cartographer, ranges = mesh.ranges ?? {};
+    for (const { node, model } of poseHeroNodes(0, own, baseModel, time)) {
+      const range = ranges[node];
+      if (range) add(mesh, model, { tinted: 0.3, walls: -1, first: range.first, count: range.count });
+    }
+    // Grounded contact shadow beneath plinth-free boots.
+    this.patches.push({ at: [col + leanX, foot + 0.012, row + leanZ], size: 0.36, kind: 5, look: [0.08, 0.09, 0.16, Math.max(0.14, 0.40 - lift * 0.6)] });
+    if ((own.footstep || (isPushing && Math.random() < 0.12)) && !this.still && !wet(world.floorAt(Math.round(col), Math.round(row))) && this.#dust.length < 10) {
+      this.#dust.push({ x: col + Math.sin(own.facing) * 0.08 * own.stepFoot, y: foot + 0.03, z: row + Math.cos(own.facing) * 0.08 * own.stepFoot, age: 0, size: own.pushBlend > 0.3 ? 0.24 : 0.16 });
+    }
+    for (const puff of this.#dust) {
+      puff.age += ms / 420;
+      if (puff.age < 1) this.patches.push({ at: [puff.x, puff.y + puff.age * 0.14, puff.z], size: puff.size * (0.65 + puff.age * 0.95), kind: 2, seed: puff.x + puff.z, look: [0.92, 0.88, 0.80, (1 - puff.age) * 0.42] });
+    }
+    this.#dust = this.#dust.filter(({ age }) => age < 1);
     this.patches.push({ at: [col, foot + 0.03, row], size: this.still ? 0.66 : 0.66 + 0.015 * Math.sin(time * 3), kind: 0, look: [1.25, 0.6, 0.02, 0.95] });
     this.foot = [col, foot, row];
 
     this.ghost = null;
     if (!state[12] || state[5]) return;
     const mirror = things.subarray(state[15] * 6, state[15] * 6 + 6), to = [col + state[13], row + state[14]], pulse = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 2.4), high = this.footing(...to);
-    add(parts.cartographer, multiply(translate(to[0], high, to[1]), turn(mirror[0] === MIRROR_VERT ? -own.facing : Math.PI - own.facing), scale(1.18)), { alpha: 0.78 + 0.12 * pulse, shadow: false, walls: 3, glow: 0.08 * pulse, tinted: 0 });
+    const ghostBase = multiply(translate(to[0], high, to[1]), turn(mirror[0] === MIRROR_VERT ? -own.facing : Math.PI - own.facing), scale(1.18));
+    for (const { node, model } of poseHeroNodes(0, own, ghostBase, time)) {
+      const range = ranges[node];
+      if (range) add(mesh, model, { alpha: 0.78 + 0.12 * pulse, shadow: false, walls: 3, glow: 0.08 * pulse, tinted: 0, first: range.first, count: range.count });
+    }
     this.patches.push({ at: [to[0], high + 0.028, to[1]], size: 0.56, kind: 3, look: [0.36, 0.68, 1.16, 0.95] });
     for (const drop of [0, 0.11]) this.beams.push({ from: [col, 0.5 + foot - drop, row], to: [to[0], high + 0.5 - drop, to[1]], wide: 0.1, kind: 5, bright: 0.75, start: drop });
     this.ghost = { col: to[0], row: to[1], mirror: { col: mirror[1], row: mirror[2] } };
@@ -687,6 +863,9 @@ export class TorusRenderer {
   #seen;
   #cells;
   #chart;
+  #waterField;
+  #shadow;
+  #cloud = null;
   #lit = "";
   #light = identity();
   crisp = false;
@@ -707,10 +886,45 @@ export class TorusRenderer {
     this.#chart = chart(gl.R8, gl.NEAREST);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RED, gl.UNSIGNED_BYTE, this.globe.chart);
+    this.#waterField = kit.texture(gl.RGBA8, this.globe.fw, this.globe.fh, gl.LINEAR);
+    for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, gl.REPEAT);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.globe.fw, this.globe.fh, gl.RGBA, gl.UNSIGNED_BYTE, this.globe.waterField);
+    const stex = kit.texture(gl.DEPTH_COMPONENT24, TORUS_SHADOW_SIZE, TORUS_SHADOW_SIZE), sframe = gl.createFramebuffer();
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sframe);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, stex, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.#shadow = { texture: stex, frame: sframe };
     this.solid = onTorus(DAY_SOLID);
     this.sea = onTorus(SEA);
     this.veil = onTorus(VEIL);
     this.sky = onTorus(SKY);
+    this.patch = onTorus(PATCH);
+    this.ribbon = onTorus(RIBBON);
+    this.glass = onTorus(GLASS);
+    this.glint = onTorus(GLINT);
+    this.composite = COMPOSITE;
+  }
+
+  #fitCloud(width, height) {
+    const { gl } = this.#kit, cw = Math.max(1, Math.ceil(width / 2)), ch = Math.max(1, Math.ceil(height / 2));
+    if (this.#cloud?.width === cw && this.#cloud?.height === ch) return this.#cloud;
+    if (this.#cloud) {
+      gl.deleteFramebuffer(this.#cloud.frame);
+      gl.deleteTexture(this.#cloud.texture);
+      gl.deleteRenderbuffer(this.#cloud.depth);
+    }
+    const texture = this.#kit.texture(gl.RGBA8, cw, ch, gl.LINEAR), frame = gl.createFramebuffer(), depth = gl.createRenderbuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, cw, ch);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return (this.#cloud = { frame, texture, depth, width: cw, height: ch });
   }
 
   /** Every place at which a box on the map is in view, as [x, z] to move it by. */
@@ -735,7 +949,7 @@ export class TorusRenderer {
 
   /** The sun's view of what lies round a place. It moves by whole dots of the shadow map, so that no edge shimmers. */
   #sunlight([x, z], reach) {
-    const from = [x, 0, z], light = multiply(orthographic(reach, 1, 90), lookAt(from.map((n, i) => n + TO_SUN[i] * 40), from, [0, 1, 0])), dots = SHADOW_SIZE / 2;
+    const from = [x, 0, z], light = multiply(orthographic(reach, 1, 90), lookAt(from.map((n, i) => n + TO_SUN[i] * 40), from, [0, 1, 0])), dots = TORUS_SHADOW_SIZE / 2;
     for (const i of [12, 13]) {
       // Where the middle of the world lies, which must always be the same share of a dot.
       light[i] = Math.round(light[i] * dots) / dots;
@@ -746,11 +960,12 @@ export class TorusRenderer {
   /** `time` is in seconds. The camera has been framed. */
   draw(camera, time) {
     const kit = this.#kit, { gl, bind, program, strip } = kit, { canvas } = gl, { stage, globe, crisp } = this, { view, eye, middle, reach } = camera, { width, height } = canvas;
-    const screen = kit.fit(width, height, crisp), high = camera.risen > 0.5, world = globe.world;
+    const screen = crisp ? null : kit.fit(width, height, crisp), high = camera.risen > 0.5, world = globe.world;
     const list = [];
     for (const square of globe.squares) {
       const { x, z, wide, long } = square;
-      for (const [dx, dz] of this.#spots(view, middle, reach, [x - 0.6, x + wide + 0.6], [-4.5, 1.6], [z - 0.6, z + long + 0.6])) {
+      if (!high && camera.risen < 0.05 && stage.isFullyVeiled(x + 0.5, z + 0.5, wide, long)) continue;
+      for (const [dx, dz] of this.#spots(view, middle, reach, [x - 0.7, x + wide + 0.7], [-4.5, 2.6], [z - 0.6, z + long + 0.6])) {
         list.push({ square, model: translate(dx, 0, dz), far: Math.hypot(x + wide / 2 + dx - eye[0], z + long / 2 + dz - eye[2]) });
       }
     }
@@ -768,46 +983,63 @@ export class TorusRenderer {
     items.sort((a, b) => a.far - b.far);
     this.told = { squares: list.length, items: items.length };
 
+    let draws = 0, tris = 0;
+    const countDraw = (mode, count) => {
+      draws++;
+      if (mode === gl.TRIANGLES) tris += count / 3;
+      else if (mode === gl.TRIANGLE_STRIP || mode === gl.TRIANGLE_FAN) tris += Math.max(0, count - 2);
+    };
+    const drawIndexedOrArrays = (mesh, first, count) => {
+      if (mesh.indices) gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+      else gl.drawArrays(gl.TRIANGLES, first, count);
+      countDraw(gl.TRIANGLES, count);
+    };
+
     // Shadows are drawn anew when something moved, or when the camera has gone a little way.
-    const step = 2, sun = Math.min(high ? 23 : 15.5 * Math.max(camera.far / 19, 0.8), 23), stood = middle.map((n) => Math.round(n / step) * step), key = `${stood} ${sun.toFixed(1)} ${stage.mark}`;
+    const step = 2, sun = Math.min(high ? 23 : 14.5 * Math.max(camera.far / 19, 0.8), 23), stood = middle.map((n) => Math.round(n / step) * step), key = `${stood} ${sun.toFixed(1)} ${stage.mark}`;
     if (key !== this.#lit) {
       this.#lit = key;
       this.#light = this.#sunlight(stood, sun);
       const { program: shadow, at } = program("shadow", SHADOW);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, kit.shadow.frame);
-      gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.#shadow.frame);
+      gl.viewport(0, 0, TORUS_SHADOW_SIZE, TORUS_SHADOW_SIZE);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.useProgram(shadow);
       gl.uniformMatrix4fv(at.uLight, false, this.#light);
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1.2, 2);
-      const cast = (mesh, model) => { gl.uniformMatrix4fv(at.uModel, false, model); drawMesh(gl, mesh); };
+      let lastCastVao = null;
+      const cast = (mesh, model, first = 0, count = mesh.count) => {
+        gl.uniformMatrix4fv(at.uModel, false, model);
+        if (mesh.vao !== lastCastVao) { gl.bindVertexArray(mesh.vao); lastCastVao = mesh.vao; }
+        drawIndexedOrArrays(mesh, first, count);
+      };
       for (const { cast: mesh, x, z, wide, long } of globe.squares) if (mesh) for (const [dx, dz] of this.#spots(this.#light, stood, sun * 1.5, [x - 0.6, x + wide + 0.6], [-0.2, 3], [z - 0.6, z + long + 0.6])) cast(mesh, translate(dx, 0, dz));
-      for (const { mesh, model, shadow: is, big } of stage.items) {
+      for (const { mesh, model, shadow: is, big, first = 0, count = mesh.count } of stage.items) {
         if (!is) continue;
         const [x, y, z] = model.subarray(12, 15);
-        for (const [dx, dz] of this.#spots(this.#light, stood, sun * 1.5, [x - big, x + big], [y - big, y + big], [z - big, z + big])) { const at_ = model.slice(); at_[12] += dx; at_[14] += dz; cast(mesh, at_); }
+        for (const [dx, dz] of this.#spots(this.#light, stood, sun * 1.5, [x - big, x + big], [y - big, y + big], [z - big, z + big])) { const at_ = model.slice(); at_[12] += dx; at_[14] += dz; cast(mesh, at_, first, count); }
       }
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }
-    kit.used();
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, screen.scene.frame);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, screen ? screen.scene.frame : null);
     gl.viewport(0, 0, width, height);
     gl.clearColor(0.2, 0.4, 0.7, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-    bind(0, kit.shadow.texture);
+    bind(0, this.#shadow.texture);
     bind(1, kit.noise);
     bind(CHART, this.#chart);
+    bind(WATER_FIELD, this.#waterField);
     bind(SEEN, this.#seen);
     if (stage.fresh) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, world.width, world.height, gl.RED, gl.UNSIGNED_BYTE, stage.seen);
     bind(CELLS, this.#cells);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, world.width, world.height, gl.RGBA, gl.UNSIGNED_BYTE, stage.cells);
+    if (stage.cellsFresh || stage.cellsFresh === undefined) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, world.width, world.height, gl.RGBA, gl.UNSIGNED_BYTE, stage.cells);
 
     const solid = program("solid torus", this.solid, crisp), use = (own) => {
       gl.useProgram(own.program);
       gl.uniformMatrix4fv(own.at.uView, false, view);
-      for (const [name, value] of [["uShadowMap", 0], ["uNoise", 1], ["uCells", CELLS], ["uChart", CHART], ["uSeen", SEEN]]) if (own.at[name]) gl.uniform1i(own.at[name], value);
+      for (const [name, value] of [["uShadowMap", 0], ["uNoise", 1], ["uCells", CELLS], ["uChart", CHART], ["uWaterField", WATER_FIELD], ["uSeen", SEEN]]) if (own.at[name]) gl.uniform1i(own.at[name], value);
       if (own.at.uLight) gl.uniformMatrix4fv(own.at.uLight, false, this.#light);
       if (own.at.uEye) gl.uniform3fv(own.at.uEye, eye);
       if (own.at.uToLight) gl.uniform3fv(own.at.uToLight, TO_SUN);
@@ -816,42 +1048,54 @@ export class TorusRenderer {
       if (own.at.uHaze) gl.uniform2fv(own.at.uHaze, camera.haze);
       return own.at;
     };
-    const paint = ({ mesh, model, tint = WHITE, glow = 0, alpha = 1, walls = 0, tinted = 1 }) => {
+    let lastVao = null;
+    const paint = ({ mesh, model, tint = WHITE, glow = 0, alpha = 1, walls = 0, tinted = 1, first = 0, count = mesh.count }) => {
       gl.uniformMatrix4fv(solid.at.uModel, false, model);
       gl.uniform3fv(solid.at.uTint, tint);
       gl.uniform4f(solid.at.uFade, glow, alpha, walls, tinted);
-      drawMesh(gl, mesh);
+      if (mesh.vao !== lastVao) { gl.bindVertexArray(mesh.vao); lastVao = mesh.vao; }
+      drawIndexedOrArrays(mesh, first, count);
     };
     use(solid);
     for (const item of items) if (item.alpha === 1) paint(item);
     if (high) for (const [dx, dz] of this.#spots(view, middle, reach, [-0.6, world.width], [-4, 2], [-0.6, world.height])) paint({ mesh: globe.plain, model: translate(dx, 0, dz) });
     else {
-      for (const { square, model } of list) if (square.solid) paint({ mesh: square.solid, model });
       gl.enable(gl.CULL_FACE);
+      for (const { square, model } of list) if (square.solid) paint({ mesh: square.solid, model });
       for (const { square, model } of list) if (square.cliff) paint({ mesh: square.cliff, model });
+      for (const { square, model, far } of list) if (square.decor && far <= 22) paint({ mesh: square.decor, model });
       gl.disable(gl.CULL_FACE);
     }
 
     if (list.some(({ square }) => square.sea)) {
       const at = use(program("sea torus", this.sea, crisp));
       gl.uniform1i(at.uSide, 0);
+      if (at.uWaterMood) gl.uniform3fv(at.uWaterMood, stage.waterMood);
       gl.uniform4fv(at["uRocks[0]"], stage.rocks);
       gl.uniform4fv(at["uRafts[0]"], new Float32Array(RAFTS * 4).fill(99));
       for (const { square, model } of list) {
         if (!square.sea) continue;
         gl.uniformMatrix4fv(at.uModel, false, model);
         drawMesh(gl, square.sea);
+        countDraw(gl.TRIANGLES, square.sea.count);
       }
     }
 
-    gl.uniformMatrix4fv(use(program("sky torus", this.sky, crisp)).uBack, false, invert(view));
+    const skyAt = use(program("sky torus", this.sky, crisp));
+    gl.uniformMatrix4fv(skyAt.uBack, false, invert(view));
+    if (skyAt.uSkyMood) gl.uniform3fv(skyAt.uSkyMood, stage.skyMood);
     gl.bindVertexArray(kit.blank);
     gl.depthMask(false);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    countDraw(gl.TRIANGLES, 3);
     if (!high) this.#panes(camera, use, time);
 
     gl.enable(gl.BLEND);
+    const spread = (each, size, draw) => {
+      for (const one of each) for (const [dx, dz] of this.#spots(view, middle, reach, [one.at[0] - size(one), one.at[0] + size(one)], [one.at[1] - size(one), one.at[1] + size(one)], [one.at[2] - size(one), one.at[2] + size(one)])) draw(one, [one.at[0] + dx, one.at[1], one.at[2] + dz]);
+    };
     use(solid);
+    lastVao = null;
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     for (let i = items.length - 1; i >= 0; i--) {
       if (items[i].alpha === 1) continue;
@@ -864,21 +1108,20 @@ export class TorusRenderer {
     }
 
     gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
-    const patch = program("patch", PATCH), spread = (each, size, draw) => {
-      for (const one of each) for (const [dx, dz] of this.#spots(view, middle, reach, [one.at[0] - size(one), one.at[0] + size(one)], [one.at[1] - size(one), one.at[1] + size(one)], [one.at[2] - size(one), one.at[2] + size(one)])) draw(one, [one.at[0] + dx, one.at[1], one.at[2] + dz]);
-    };
+    const patch = program("patch torus", this.patch, crisp);
     const lay = ({ size, kind, look, seed = 0 }, at) => {
       gl.uniform4f(patch.at.uAt, ...at, size);
       gl.uniform1i(patch.at.uKind, kind);
       gl.uniform4fv(patch.at.uLook, look);
       gl.uniform1f(patch.at.uSeed, seed);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      countDraw(gl.TRIANGLE_STRIP, 4);
     };
     use(patch);
     gl.bindVertexArray(strip);
     spread(stage.patches, ({ size }) => size, lay);
 
-    const ribbon = use(program("ribbon", RIBBON));
+    const ribbon = use(program("ribbon torus", this.ribbon, crisp));
     for (const { from, to, wide, kind, bright, start } of stage.beams) {
       const span = [0, 1, 2].map((i) => [Math.min(from[i], to[i]) - wide, Math.max(from[i], to[i]) + wide]);
       for (const [dx, dz] of this.#spots(view, middle, reach, ...span)) {
@@ -891,23 +1134,56 @@ export class TorusRenderer {
         gl.uniform1f(ribbon.uBright, bright * (kind === 3 ? 1 : 1 - 0.85 * smooth(...camera.haze, near)));
         gl.uniform1f(ribbon.uStart, start);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        countDraw(gl.TRIANGLE_STRIP, 4);
       }
     }
     use(patch);
     spread(stage.puffs, ({ size }) => size, lay);
 
     // The clouds over what nobody has seen, and round the map. Once there are none left in sight, they cost nothing.
-    const veil = use(program("veil", this.veil, crisp)), t = smooth(0, 1, camera.risen);
-    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-    gl.uniform4f(veil.uAt, middle[0], VEIL.top, middle[1], camera.reach + 12);
-    gl.uniform4f(veil.uFrame, ...middle, world.width / 2 + 0.3, world.height / 2 + 0.3);
-    gl.uniform1f(veil.uEdge, smooth(0.55, 1, camera.risen));
-    // One rises through a layer of cloud to the map.
-    gl.uniform1f(veil.uPuff, camera.still ? 0 : 0.62 * Math.pow(Math.sin(Math.PI * camera.risen), 2));
-    gl.uniform1f(veil.uGrain, mix(0.46, 0.42, t));
-    if (camera.risen > 0 || list.some(({ square: { x, z, wide, long } }) => stage.isVeiled(x + 0.5, z + 0.5, wide, long))) gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    const hasClouds = camera.risen > 0 || list.some(({ square: { x, z, wide, long } }) => stage.isVeiled(x + 0.5, z + 0.5, wide, long));
+    const t = smooth(0, 1, camera.risen);
+    if (hasClouds) {
+      const veil = use(program("veil", this.veil, crisp));
+      gl.uniform4f(veil.uAt, middle[0], VEIL.top, middle[1], camera.reach + 12);
+      gl.uniform4f(veil.uFrame, ...middle, world.width / 2 + 0.3, world.height / 2 + 0.3);
+      gl.uniform1f(veil.uEdge, smooth(0.55, 1, camera.risen));
+      // One rises through a layer of cloud to the map.
+      gl.uniform1f(veil.uPuff, camera.still ? 0 : 0.62 * Math.pow(Math.sin(Math.PI * camera.risen), 2));
+      gl.uniform1f(veil.uGrain, mix(0.46, 0.42, t));
+      if (crisp) {
+        const cloud = this.#fitCloud(width, height);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, screen ? screen.scene.frame : null);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, cloud.frame);
+        gl.blitFramebuffer(0, 0, width, height, 0, 0, cloud.width, cloud.height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, cloud.frame);
+        gl.viewport(0, 0, cloud.width, cloud.height);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        countDraw(gl.TRIANGLE_STRIP, 4);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, screen ? screen.scene.frame : null);
+        gl.viewport(0, 0, width, height);
+        gl.disable(gl.DEPTH_TEST);
+        gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+        const comp = program("composite torus", this.composite);
+        gl.useProgram(comp.program);
+        bind(WATER_FIELD, cloud.texture);
+        gl.uniform1i(comp.at.uCloud, WATER_FIELD);
+        gl.bindVertexArray(kit.blank);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        countDraw(gl.TRIANGLES, 3);
+        gl.bindVertexArray(strip);
+        gl.enable(gl.DEPTH_TEST);
+      } else {
+        gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        countDraw(gl.TRIANGLE_STRIP, 4);
+      }
+    }
 
-    const glint = use(program("glint", GLINT));
+    const glint = use(program("glint torus", this.glint, crisp));
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.uniform2f(glint.uLens, camera.lensing[0], camera.lensing[5]);
     const grown = mix(1, camera.far / 26, t);
@@ -916,15 +1192,17 @@ export class TorusRenderer {
       gl.uniform4f(glint.uLook, look[0], look[1], look[2], look[3] * (1 - 0.7 * smooth(...camera.haze, Math.hypot(at[0] - eye[0], at[2] - eye[2]))));
       gl.uniform1f(glint.uSeed, seed);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      countDraw(gl.TRIANGLE_STRIP, 4);
     });
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    kit.develop(screen);
+    this.told = { squares: list.length, items: items.length, draws, tris: Math.round(tris) };
+    if (screen) kit.develop(screen);
   }
 
   /** The panes of the Standing Mirrors, with the sky in them. */
   #panes({ view, middle, reach }, use, time) {
-    const { gl, program, parts: { pane } } = this.#kit, at = use(program("glass", GLASS));
+    const { gl, program, parts: { pane } } = this.#kit, at = use(program("glass torus", this.glass, this.crisp));
     for (const { model, tone, flash, awake } of this.stage.panes) {
       const [x, y, z] = model.subarray(12, 15);
       for (const [dx, dz] of this.#spots(view, middle, reach, [x - 0.5, x + 0.5], [y, y + 1], [z - 0.5, z + 0.5])) {
@@ -949,8 +1227,10 @@ export class TorusRenderer {
   /** Lets go of everything that is its own. */
   free() {
     const { drop, gl } = this.#kit, gone = (mesh) => { if (mesh) gl.deleteBuffer(mesh.indices); drop(mesh); };
-    for (const { solid, cliff, sea, cast } of this.globe.squares) [solid, cliff, sea, cast].forEach(gone);
+    for (const { solid, cliff, decor, sea, cast } of this.globe.squares) [solid, cliff, decor, sea, cast].forEach(gone);
     [this.globe.plain, ...this.globe.decks].forEach(gone);
-    for (const texture of [this.#cells, this.#seen, this.#chart]) gl.deleteTexture(texture);
+    for (const texture of [this.#cells, this.#seen, this.#chart, this.#waterField, this.#shadow.texture]) gl.deleteTexture(texture);
+    gl.deleteFramebuffer(this.#shadow.frame);
+    if (this.#cloud) { gl.deleteFramebuffer(this.#cloud.frame); gl.deleteTexture(this.#cloud.texture); gl.deleteRenderbuffer(this.#cloud.depth); }
   }
 }

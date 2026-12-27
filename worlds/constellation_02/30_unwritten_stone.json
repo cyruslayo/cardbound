@@ -1,0 +1,38 @@
+{
+  "numeral": "XXX",
+  "slot": 29,
+  "title": "Unwritten Stone",
+  "gate": "papering",
+  "sanctuary": "seam_north",
+  "idea": "Where the blank page comes down there is no wall any more.",
+  "front": [
+    "C.......",
+    "..##....",
+    "..##____",
+    "..##....",
+    "..##...X"
+  ],
+  "lands": [
+    "00111111",
+    "00111111",
+    "00111111",
+    "00111111",
+    "00111111"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "..",
+      "..",
+      "..",
+      "..",
+      ".."
+    ],
+    "lands": 0
+  },
+  "star": {
+    "col": 8,
+    "row": 21,
+    "land": 4
+  }
+}

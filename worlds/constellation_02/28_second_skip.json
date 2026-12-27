@@ -1,0 +1,27 @@
+{
+  "numeral": "XXVIII",
+  "slot": 27,
+  "title": "Second Skip",
+  "gate": "dredging",
+  "sanctuary": "seam_north",
+  "idea": "The boulder skips to the bend and sinks, and it can skip once more from there.",
+  "front": [
+    ".....@",
+    "MO~~~@",
+    ".___~_",
+    ".___~_",
+    "C...~X"
+  ],
+  "lands": [
+    "000000",
+    "333333",
+    "333333",
+    "333333",
+    "333333"
+  ],
+  "star": {
+    "col": 8,
+    "row": 21,
+    "land": 4
+  }
+}

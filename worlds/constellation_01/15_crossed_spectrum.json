@@ -1,0 +1,20 @@
+{
+  "numeral": "XV",
+  "slot": 14,
+  "title": "Crossed Spectrum",
+  "idea": "A lamp can go into bathed stone and stay there. Then it shines out of the other side.",
+  "front": [
+    "..____#X#",
+    "....#__!#",
+    ".._____.#",
+    "C...#..._",
+    "..__#____",
+    ".....____"
+  ],
+  "lands": 1,
+  "lamps": [
+    {"at": [2, 1], "colour": "crimson", "way": "east", "loose": true},
+    {"at": [2, 5], "colour": "emerald", "way": "north", "loose": true}
+  ],
+  "star": {"col": 2, "row": 13, "land": 1}
+}

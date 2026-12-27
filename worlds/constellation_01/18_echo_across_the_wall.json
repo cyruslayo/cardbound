@@ -1,0 +1,29 @@
+{
+  "numeral": "XVIII",
+  "slot": 17,
+  "title": "Echo Across the Wall",
+  "idea": "She never leaves her own shore. Her reflection pushes the lamp, walks through the wall and pushes the stone.",
+  "front": [
+    "~~~~~_____",
+    "....~...__",
+    "....~.____",
+    "....I..#Bp",
+    ".C..~_____",
+    "_=_~~_____",
+    "_X_~______"
+  ],
+  "lands": [
+    "2222211111",
+    "2222211111",
+    "2222211111",
+    "2222211111",
+    "2222211111",
+    "2222211111",
+    "2222211111"
+  ],
+  "lamps": [
+    {"at": [6, 1], "colour": "emerald", "way": "south", "loose": true}
+  ],
+  "bolted": [[4, 3]],
+  "star": {"col": 31, "row": 12, "land": 4}
+}

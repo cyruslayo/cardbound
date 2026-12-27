@@ -126,15 +126,25 @@ export class Builder {
 
   /** Adds a finished list of corners, placed by `matrix`. White parts take the colour of `hex`, and all of it `metal` and `rough`. */
   stamp({ floats }, matrix, { hex, metal, rough } = {}) {
-    const m = multiply(this.matrix, matrix), n = cofactors(m), tint = hex ? linear(hex) : [1, 1, 1];
+    const m = multiply(this.matrix, matrix), n = cofactors(m), tint = hex ? linear(hex) : [1, 1, 1], out = this.floats;
+    // An island is made of some hundred thousand of these numbers, and the Studio makes one after every stroke, so nothing is put together on the way.
+    let to = out.length;
     for (let i = 0; i < floats.length; i += STRIDE) {
-      const [x, y, z, nx, ny, nz] = floats.slice(i, i + 6);
+      const x = floats[i], y = floats[i + 1], z = floats[i + 2], nx = floats[i + 3], ny = floats[i + 4], nz = floats[i + 5];
       const a = n[0] * nx + n[3] * ny + n[6] * nz, b = n[1] * nx + n[4] * ny + n[7] * nz, c = n[2] * nx + n[5] * ny + n[8] * nz, long = Math.hypot(a, b, c) || 1;
-      this.floats.push(
-        m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14],
-        a / long, b / long, c / long, rough ?? floats[i + 6], metal ?? floats[i + 7],
-        floats[i + 8] * tint[0], floats[i + 9] * tint[1], floats[i + 10] * tint[2], floats[i + 11], floats[i + 12],
-      );
+      out[to++] = m[0] * x + m[4] * y + m[8] * z + m[12];
+      out[to++] = m[1] * x + m[5] * y + m[9] * z + m[13];
+      out[to++] = m[2] * x + m[6] * y + m[10] * z + m[14];
+      out[to++] = a / long;
+      out[to++] = b / long;
+      out[to++] = c / long;
+      out[to++] = rough ?? floats[i + 6];
+      out[to++] = metal ?? floats[i + 7];
+      out[to++] = floats[i + 8] * tint[0];
+      out[to++] = floats[i + 9] * tint[1];
+      out[to++] = floats[i + 10] * tint[2];
+      out[to++] = floats[i + 11];
+      out[to++] = floats[i + 12];
     }
     return this;
   }

@@ -1,0 +1,23 @@
+{
+  "numeral": "XXII",
+  "slot": 21,
+  "title": "Wide Water",
+  "gate": "braking",
+  "sanctuary": "shoals",
+  "idea": "The boulder makes a step to the quay, and the raft crosses by the corners of the bay. The dock in the middle of the far shore is on no raft's way, unless a Wraith hovers right past it.",
+  "front": [
+    "____Z____",
+    ".R~~~~~~_",
+    "..~~~~~~_",
+    "#.~~~~~~_",
+    "_~~~~~~~X",
+    "_O___w___",
+    "_..C_____"
+  ],
+  "lands": 3,
+  "star": {
+    "col": 19,
+    "row": 18,
+    "land": 3
+  }
+}

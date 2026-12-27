@@ -37,6 +37,9 @@ pub const ECHO: u32 = 524288
 pub const ECHO_GONE: u32 = 1048576
 /// Asked for a reflection where no mirror offers one.
 pub const DULL: u32 = 2097152
+/// Together with `WIN`: the Cartographer came to an Ancient Obelisk, and not to the Exit. Kept on its own bit (29), disjoint from `ECHO` (bit 19)
+/// and every other room, world, and shell event.
+pub const SECRET_WIN: u32 = 536870912
 
 pub struct Game {
     room: Room
@@ -51,6 +54,12 @@ pub struct Game {
 
 pub fn Game.new(move room: Room) -> Game {
     let begin = room.start()
+    Game { room, state: begin, motion: Motion.at(begin) }
+}
+
+/// A room to be looked at while it is drawn. Nothing in it has moved yet, whatever light or water would do.
+pub fn Game.laid_out(move room: Room, folded: bool) -> Game {
+    let begin = room.laid_out(folded)
     Game { room, state: begin, motion: Motion.at(begin) }
 }
 
@@ -91,10 +100,11 @@ priv fn Game.accept(mut g: Game, done: Stride) {
     if from.echo == NOWHERE && done.state.echo != NOWHERE { g.events |= ECHO }
     if from.echo != NOWHERE && done.state.echo == NOWHERE { g.events |= ECHO_GONE }
     if done.state.won { g.events |= WIN }
+    if g.room.win_kind(done.state) == OBELISK_CLAIMED { g.events |= SECRET_WIN }
     let at = done.stepped
     for i in 0..done.count {
         let flight = done.flights[i]
-        let begin = if flight.who < 3 { at.cast[flight.who.to_u64()] } else { at.props[flight.who.to_u64() - 3] }
+        let begin = if flight.who < 3 { at.cast[flight.who.to_u64()] } else if flight.who == TWIN { at.echo } else { at.props[flight.who.to_u64() - 3] }
         at = g.room.after(at, flight)
         let far = distance(begin, flight.to)
         if flight.sails {
@@ -103,7 +113,7 @@ priv fn Game.accept(mut g: Game, done: Stride) {
             continue
         }
         g.events |= LAUNCH
-        if flight.who >= 3 && is_wet(g.room.floor_at(flight.to, at.folded)) && g.room.props[flight.who.to_u64() - 3].kind == BOULDER { g.events |= SPLASH }
+        if flight.who >= 3 && flight.who != TWIN && is_wet(g.room.floor_at(flight.to, at.folded)) && g.room.props[flight.who.to_u64() - 3].kind == BOULDER { g.events |= SPLASH }
         g.motion.push(Stage { kind: .Flight, state: at, ms: FLIGHT_MS + FLIGHT_CELL_MS * far.to_f32(), who: flight.who })
     }
     g.state = done.state

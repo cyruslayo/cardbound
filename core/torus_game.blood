@@ -12,8 +12,10 @@ pub const UNVEIL: u32 = 8388608
 pub const ARRIVE: u32 = 16777216
 /// The seals came off.
 pub const UNSEAL: u32 = 33554432
+/// An Ancient Obelisk was claimed, out in the world.
+pub const CLAIM: u32 = 67108864
 
-pub const STROLL_MS: f32 = 128.0
+pub const STROLL_MS: f32 = 220.0
 pub const BRIDGE_MS: f32 = 1150.0
 /// How far one sees over the clouds, squared, from where one stands, round a star that has woken, and along a beam.
 priv const SIGHT: i32 = 58
@@ -49,7 +51,13 @@ pub struct Journey {
     awake: Vec<bool> = []
     visited: Vec<bool> = []
     heard: Vec<bool> = []
+    /// By the places of the Obelisks in the world.
+    claimed: Vec<bool> = []
+    /// How many of the five room Obelisks (Wave 2, rooms XXI to XXV) have been claimed.
+    room_obelisks: u32 = 0
     seen: Vec<bool> = []
+    /// Rooms whose star was visited in an earlier play, and is not here now, as its pack did not arrive.
+    absent: Vec<u32> = []
     unveiled: bool = false
     /// Which conch spoke last, or `NONE`.
     speaking: u64 = NONE
@@ -59,6 +67,10 @@ pub struct Journey {
     lifted: Hop = Hop {}
     scenes: Vec<Scene> = []
     elapsed: f32 = 0.0
+    /// Visual-only continuity state for multi-tile `.Glide` velocity smoothing.
+    prev_was_glide: bool = false
+    prev_glide_dir: u8 = NORTH
+    glide_grace: f32 = 0.0
 }
 
 priv fn some_false(count: u64) -> Vec<bool> {
@@ -73,9 +85,10 @@ pub fn Journey.begin(move world: World) -> Journey {
     let awake = some_false(world.stars.len())
     let visited = some_false(world.stars.len())
     let heard = some_false(world.conches.len())
+    let claimed = some_false(world.obelisks.len())
     let seen = some_false(world.area())
     let shown = place.clone()
-    let j = Journey { world, place, awake, visited, heard, seen, shown, lifted }
+    let j = Journey { world, place, awake, visited, heard, claimed, seen, shown, lifted }
     j.look_round()
     j.events = 0
     j
@@ -100,7 +113,14 @@ pub fn Journey.look_round(mut j: Journey) {
         j.visited[i] = true
         j.events |= ARRIVE
     }
-    if j.world.ground[at] == GLYPH { j.events |= ARRIVE }
+    if j.world.ground[at] == GLYPH || j.world.ground[at] == SANCTUARY { j.events |= ARRIVE }
+    for i in 0..j.world.obelisks.len() {
+        if j.world.obelisks[i] != at { continue }
+        j.events |= ARRIVE
+        if j.claimed[i] { continue }
+        j.claimed[i] = true
+        j.events |= CLAIM
+    }
     let near = NONE
     for i in 0..j.world.conches.len() { if j.world.touches(at, j.world.conches[i].at) { near = i } }
     if near != NONE && !j.heard[near] {
@@ -185,7 +205,11 @@ priv fn Journey.hop_to(j: Journey, cell: u64) -> Hop {
 }
 
 /// Plays everything that is still to be shown at once.
-pub fn Journey.hurry(mut j: Journey) { while j.scenes.len() > 0 { j.finish_scene() } }
+pub fn Journey.hurry(mut j: Journey) {
+    while j.scenes.len() > 0 { j.finish_scene() }
+    j.prev_was_glide = false
+    j.glide_grace = 0.0
+}
 
 pub fn Journey.undo(mut j: Journey) {
     if j.past.len() == 0 { return }
@@ -282,7 +306,7 @@ pub fn Journey.awaken(mut j: Journey, room: u32) -> bool {
         let at = j.world.stars[i].at
         j.part(at, STAR_SIGHT)
     }
-    if woke && !j.place.unsealed && j.lands_awake() == 15 {
+    if woke && !j.place.unsealed && j.is_worthy() {
         j.place.unsealed = true
         j.shown.unsealed = true
         for scene in mut j.scenes { scene.place.unsealed = true }
@@ -290,6 +314,33 @@ pub fn Journey.awaken(mut j: Journey, room: u32) -> bool {
         if !j.unveiled { j.unveil() }
     }
     woke
+}
+
+/// Whether the seals come off: a star is awake in each of the four lands, and in a guarded world one behind a Crimson Gate too, which may be one of the
+/// four. Whoever has woken the sealed star itself, in an earlier play, was let in once and is not shut out again.
+priv fn Journey.is_worthy(j: Journey) -> bool {
+    for i in 0..j.world.stars.len() { if j.world.stars[i].sealed && j.awake[i] { return true } }
+    j.lands_awake() == 15 && (!j.world.guarded || j.has_passed_gate())
+}
+
+/// Whether a star is awake that one can only come to through a Crimson Gate.
+pub fn Journey.has_passed_gate(j: Journey) -> bool {
+    for i in 0..j.world.stars.len() { if j.awake[i] && j.world.is_behind_gate(j.world.stars[i].at) { return true } }
+    false
+}
+
+/// Puts up a star from outside. Returns false, and changes nothing, if it can not stand there.
+pub fn Journey.bind(mut j: Journey, star: Star) -> bool {
+    if j.place.things.contains(star.at) || !j.world.bind(star) { return false }
+    j.awake.push(false)
+    j.visited.push(false)
+    let rest: Vec<u32> = []
+    for room in j.absent { if room == star.room { j.visited[j.visited.len() - 1] = true } else { rest.push(room) } }
+    j.absent = rest
+    let events = j.events
+    j.look_round()
+    j.events = events
+    true
 }
 
 /// Which of the four lands have a star awake, a bit for each.
@@ -302,13 +353,46 @@ pub fn Journey.lands_awake(j: Journey) -> u8 {
     lands
 }
 
+/// How many Ancient Obelisks are claimed in all: up to 5 from the early Wave 2 rooms plus any claimed in the overworld.
+pub fn Journey.total_obelisks(j: Journey) -> u32 {
+    let count = std.num.min(j.room_obelisks, ROOM_OBELISKS_MAX)
+    for is in j.claimed { if is { count += 1 } }
+    count
+}
+
+/// Whether Room XII (the original Antipode star, room 11) is awake.
+pub fn Journey.room_twelve_awake(j: Journey) -> bool {
+    for i in 0..j.world.stars.len() { if j.world.stars[i].room == 11 && j.awake[i] { return true } }
+    false
+}
+
+/// Whether The Zero Seam (room XXXIX, slot 38) is awake.
+pub fn Journey.zero_seam_awake(j: Journey) -> bool {
+    for i in 0..j.world.stars.len() { if j.world.stars[i].room == ZERO_SEAM_SLOT && j.awake[i] { return true } }
+    false
+}
+
+/// Whether the Zero Seam binding at the Antipode Arch is unsealed: Room XII awake AND all 6 Obelisks claimed.
+pub fn Journey.zero_seam_unlocked(j: Journey) -> bool {
+    j.room_twelve_awake() && j.total_obelisks() >= OBELISKS_FOR_FINALE
+}
+
 // ---- What the player sees ----
 
 priv fn Journey.finish_scene(mut j: Journey) {
-    let scene = j.scenes[0].place.clone()
-    let gone = j.scenes[0].gone
+    let head = j.scenes[0].clone()
+    let scene = head.place
+    let gone = head.gone
     j.shown = scene
     j.lifted = Hop { x: j.lifted.x + gone.x, y: j.lifted.y + gone.y }
+    if head.kind == .Glide && head.pushed == NONE && head.ms == STROLL_MS {
+        j.prev_was_glide = true
+        j.prev_glide_dir = head.dir
+        j.glide_grace = 40.0
+    } else {
+        j.prev_was_glide = false
+        j.glide_grace = 0.0
+    }
     let rest: Vec<Scene> = []
     let first = true
     for scene in move std.mem.take(mut j.scenes) {
@@ -321,14 +405,30 @@ priv fn Journey.finish_scene(mut j: Journey) {
 
 pub fn Journey.tick(mut j: Journey, dt_ms: f32) {
     let left = if std.f32.is_finite(dt_ms) { std.f32.clamp(dt_ms, 0.0, MAX_TICK_MS) } else { 0.0f32 }
+    if j.scenes.len() == 0 {
+        if j.glide_grace > 0.0 {
+            j.glide_grace -= left
+            if j.glide_grace <= 0.0 {
+                j.glide_grace = 0.0
+                j.prev_was_glide = false
+            }
+        }
+        return
+    }
     while j.scenes.len() > 0 {
-        // With a backlog, everything plays faster.
-        let ms = j.scenes[0].ms / (1.0 + 0.4 * std.num.max(j.scenes.len(), 2).to_f32() - 0.8)
-        if j.elapsed + left < ms {
-            j.elapsed += left
+        // With a backlog, everything plays faster; cap continuous walk acceleration at 1.30x (~169.2 ms/tile).
+        let stage_ms = j.scenes[0].ms
+        let mult = if j.scenes[0].kind == .Glide && j.scenes[0].pushed == NONE && stage_ms == STROLL_MS {
+            std.f32.clamp(1.0 + 0.15 * (j.scenes.len() - 1).to_f32(), 1.0, 1.30)
+        } else {
+            1.0 + 0.4 * (std.num.max(j.scenes.len(), 2) - 2).to_f32()
+        }
+        let step_left = left * mult
+        if j.elapsed + step_left < stage_ms {
+            j.elapsed += step_left
             return
         }
-        left -= std.f32.clamp(ms - j.elapsed, 0.0, ms)
+        left -= std.f32.clamp((stage_ms - j.elapsed) / mult, 0.0, left)
         j.finish_scene()
     }
 }
@@ -368,6 +468,17 @@ pub fn Journey.walker(j: Journey) -> (Seen, f32, f32) {
         .Cross => if t >= 0.5 { 1.0f32 } else { 0.0f32 }
         // Whoever pushed a boulder takes one step at the usual pace.
         .Skip => std.f32.clamp(t * j.scenes[0].ms / HEAVE_MS, 0.0, 1.0)
+        // Continuous multi-tile velocity smoothing across consecutive same-direction `.Glide` steps (visual only).
+        .Glide => if j.scenes[0].pushed == NONE && j.scenes[0].ms == STROLL_MS {
+            let entering = j.prev_was_glide && j.prev_glide_dir == j.scenes[0].dir
+            let continuing = j.scenes.len() > 1 && j.scenes[1].kind == .Glide && j.scenes[1].dir == j.scenes[0].dir && j.scenes[1].pushed == NONE && j.scenes[1].ms == STROLL_MS
+            if entering && continuing { t }
+            else if !entering && continuing { t * t * (2.0 - t) }
+            else if entering && !continuing { t * (1.0 + t - t * t) }
+            else { ease(t) }
+        } else {
+            ease(t)
+        }
         _ => t
     }
     seen.col += gone.x.to_f32() * share

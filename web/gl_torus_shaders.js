@@ -1,6 +1,6 @@
 // What only the overworld draws: the banks of cloud over what nobody has seen yet, and the glint of a star.
 
-import { HAZE } from "./gl_folded_shaders.js";
+import { HAZE, TO_DISPLAY } from "./gl_folded_shaders.js";
 import { HEAD, NOISE } from "./gl_shaders.js";
 
 /** How high the banks reach, and how deep they go. */
@@ -26,9 +26,9 @@ uniform vec3 uEye;
 uniform vec4 uFrame;      // The part of the endless map that is shown clearly: its middle, and half its size.
 uniform float uTime, uEdge, uPuff, uGrain; // uEdge: how much of a frame of cloud there is. uPuff: cloud everywhere.
 out vec4 outColour;
-${NOISE}${HAZE}
+${NOISE}${HAZE}${TO_DISPLAY}
 #ifdef CRISP
-const int DECKS = 4;
+const int DECKS = 2;
 #else
 const int DECKS = 6;
 #endif
@@ -43,6 +43,8 @@ const mat2 ASLANT = mat2(0.79, 0.61, -0.61, 0.79), FINER = mat2(1.13, 2.34, -2.3
 float bank(vec2 q) { return noise(q) * 0.66 + noise(FINER * q + 7.3) * 0.34; }
 void main() {
   vec3 d = normalize(vWorld - uEye), sum = vec3(0.0);
+  vec2 ground = uEye.xz - d.xz * (uEye.y / d.y);
+  if (uPuff < 0.01 && uEdge < 0.01 && veiled(ground) < 0.02 && veiled(vWorld.xz) < 0.02) discard;
   float left = 1.0;
   for (int i = 0; i < DECKS; i++) {
     float deep = float(i) / float(DECKS - 1), high = mix(${TOP.toFixed(2)}, ${FOOT.toFixed(2)}, deep * deep);
@@ -50,10 +52,15 @@ void main() {
     float c = veiled(p);
     if (c < 0.03) continue;
     vec2 q = ASLANT * p * uGrain + vec2(0.55, -0.35) * deep + vec2(uTime * 0.045, uTime * 0.018);
+    #ifdef CRISP
+    float puff = i == 0 ? bank(q) : noise(q);
+    float toward = noise(q + vec2(-0.15, 0.36));
+    #else
     float puff = bank(q);
+    float toward = bank(q + vec2(-0.15, 0.36));
+    #endif
     float body = puff - mix(0.58, 0.10, sqrt(deep)) - (1.0 - c) * 1.25;
     if (body <= 0.0) continue;
-    float toward = bank(q + vec2(-0.15, 0.36));
     float lit = clamp(0.66 + (puff - toward) * 2.3 - deep * 0.55, 0.0, 1.0);
     vec3 cloud = mix(vec3(0.46, 0.60, 0.96), vec3(1.86, 1.62, 1.34), lit * lit * (3.0 - 2.0 * lit));
     float share = smoothstep(0.0, 0.34, body) * left;
@@ -62,7 +69,6 @@ void main() {
     if (left < 0.03) break;
   }
   // Nothing at all shows through the heart of a bank.
-  vec2 ground = uEye.xz - d.xz * (uEye.y / d.y);
   float heart = smoothstep(0.75, 1.0, veiled(ground)) * left;
   sum += vec3(0.50, 0.65, 0.98) * heart;
   left -= heart;
@@ -71,7 +77,7 @@ void main() {
   #ifdef TORUS
   sum = hazed(sum / a, -d, length(vWorld - uEye)) * a;
   #endif
-  outColour = vec4(sum, a);
+  outColour = vec4(toDisplay(sum / max(a, 1e-4)) * a, a);
 }`,
 };
 
@@ -93,6 +99,7 @@ in vec2 vPlace;
 uniform vec4 uLook;     // Colour, and brightness.
 uniform float uTime, uSeed;
 out vec4 outColour;
+${TO_DISPLAY}
 float flare(vec2 p, float thin) { return exp(-abs(p.x) * thin) * exp(-abs(p.y) * 4.2) + exp(-abs(p.y) * thin) * exp(-abs(p.x) * 4.2); }
 void main() {
   float beat = 0.5 + 0.5 * sin(uTime * 2.1 + uSeed * 5.0), r = length(vPlace);
@@ -100,6 +107,29 @@ void main() {
   float light = flare(vPlace, 34.0) * (0.75 + 0.35 * beat) + flare(turned * 1.7, 30.0) * (0.55 - 0.3 * beat) + exp(-r * r * 26.0) * 0.8 + exp(-r * 5.5) * 0.28;
   light *= smoothstep(1.0, 0.55, r) * uLook.a;
   float white = exp(-r * r * 60.0);
-  outColour = vec4(mix(uLook.rgb, vec3(1.0), white * 0.7) * light * 1.6, light * 0.3);
+  vec3 gc = mix(uLook.rgb, vec3(1.0), white * 0.7);
+  #if defined(TORUS) && defined(CRISP)
+  float ga = clamp(light * 0.65, 0.0, 1.0) * smoothstep(1.0, 0.35, r);
+  outColour = vec4(toDisplay(gc * 1.35) * ga, ga * 0.35);
+  #else
+  outColour = vec4(gc * light * 1.6, light * 0.3);
+  #endif
+}`,
+};
+
+export const COMPOSITE = {
+  vertex: `${HEAD}
+out vec2 vUv;
+void main() {
+  vec2 at = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+  vUv = at * 0.5 + 0.5;
+  gl_Position = vec4(at, 0.0, 1.0);
+}`,
+  fragment: `${HEAD}
+in vec2 vUv;
+uniform sampler2D uCloud;
+out vec4 outColour;
+void main() {
+  outColour = texture(uCloud, vUv);
 }`,
 };

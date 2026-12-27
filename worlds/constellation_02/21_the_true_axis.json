@@ -1,0 +1,38 @@
+{
+  "numeral": "XXI",
+  "slot": 20,
+  "title": "The True Axis",
+  "gate": "desyncing",
+  "sanctuary": "archipelago",
+  "idea": "The Echo pushes the stone out of the red light, in step. The plate lies two rows off the axis, so it can only be held by an Echo that is out of step: one that a pillar has held up twice.",
+  "front": [
+    "______.__",
+    "X!..__B_.",
+    "_...I..p.",
+    "....@.@..",
+    "_..C@....",
+    "Z=_______"
+  ],
+  "lands": 2,
+  "lamps": [
+    {
+      "at": [
+        8,
+        1
+      ],
+      "colour": "crimson",
+      "way": "west"
+    }
+  ],
+  "bolted": [
+    [
+      4,
+      2
+    ]
+  ],
+  "star": {
+    "col": 21,
+    "row": 13,
+    "land": 2
+  }
+}

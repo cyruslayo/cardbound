@@ -8,9 +8,9 @@ import { around, box, deliver, finish, lathe, loft, material, occludeApart, plac
 import { chance, crag, squareRing } from "./lib/rock.js";
 
 await reset(params);
-const lime = material("Limestone", "#f1e4c8", { rough: 0.82 }), joint = material("Limestone joint", "#d9c7a3", { rough: 0.9 }), ashlar = material("Ashlar", "#e8d8b6", { rough: 0.8 });
-const cliff = material("Pale cliff", "#d8c6a4", { rough: 0.94 }), under = material("Cliff shade", "#a99a86", { rough: 0.96 });
-const bedrock = material("Bedrock", "#8c8590", { rough: 0.8 }), obsidian = material("Obsidian trim", "#2c2a3c", { rough: 0.22 });
+const lime = material("Limestone", "#f3e7cf", { rough: 0.82 }), joint = material("Limestone joint", "#d9c7a3", { rough: 0.9 }), ashlar = material("Ashlar", "#e8d8b6", { rough: 0.8 });
+const cliff = material("Pale cliff", "#dbcaa8", { rough: 0.94 }), under = material("Cliff shade", "#ab9e8d", { rough: 0.96 });
+const bedrock = material("Bedrock", "#a89f96", { rough: 0.82 }), obsidian = material("Bronze slate trim", "#4f4a52", { rough: 0.34 });
 const brass = material("Brass", "#d6a548", { metal: 1, rough: 0.3 }), gold = material("Star gold", "#ffcf58", { metal: 1, rough: 0.24, glow: 0.5 });
 const walk = material("Wall walk", "#c9b186", { rough: 0.88 }), lapis = material("Lapis", "#24406f", { rough: 0.4 });
 const leaf = material("Ivy", "#5f8f46", { rough: 0.8 }), sprig = material("Young ivy", "#92b85c", { rough: 0.8 });
@@ -42,13 +42,16 @@ const pillar = finish("pillar", [
   place(lathe([[0.37, 0.55], [0.2, 0.64], [0, 0.7]], bedrock, { sides: 8, crease: 12 }), { turn: [0, 0, Math.PI / 8] }),
 ]);
 
+const slate = material("Dressed slate", "#525864", { rough: 0.68 }), slateTop = material("Slate cap", "#6a7280", { rough: 0.56 });
 const pushBlock = finish("push_block", [
-  place(box([0.74, 0.74, 0.56], ashlar, { bevel: 0.05 }), { at: [0, 0, 0.29] }),
-  place(box([0.52, 0.52, 0.03], lime, { bevel: 0.012 }), { at: [0, 0, 0.58] }),
-  // On each side a sunken grip: a brass frame, and a bar across it.
+  place(box([0.74, 0.74, 0.56], slate, { bevel: 0.045 }), { at: [0, 0, 0.29] }),
+  place(box([0.54, 0.54, 0.036], slateTop, { bevel: 0.012 }), { at: [0, 0, 0.582] }),
+  // Bright inlaid brass corner brackets for instant separation from pale Citadel walls.
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) => place(box([0.11, 0.11, 0.046], brass), { at: [sx * 0.32, sy * 0.32, 0.555] })),
+  // On each side a sunken grip: a brass frame and pull bar.
   around(4, () => place(box([0.03, 0.34, 0.2], brass), { at: [0.368, 0, 0.31] })),
-  around(4, () => place(box([0.03, 0.26, 0.12], obsidian), { at: [0.373, 0, 0.31] })),
-  around(4, () => place(box([0.04, 0.28, 0.034], brass), { at: [0.39, 0, 0.325] })),
+  around(4, () => place(box([0.03, 0.25, 0.12], obsidian), { at: [0.373, 0, 0.31] })),
+  around(4, () => place(box([0.044, 0.28, 0.036], brass), { at: [0.39, 0, 0.325] })),
 ]);
 
 // Three strands that fall down the front (-y) of a cliff.

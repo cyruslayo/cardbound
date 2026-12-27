@@ -75,7 +75,9 @@ const arms = [-1, 1].map((side) => [
   tube([[side * 0.108, 0.088, 0.345], [side * 0.12, 0.07, 0.27], [side * 0.112, 0.045, 0.205]], [0.022, 0.014, 0.001], cloak, { fine: 0, crease: 5 }),
 ]);
 
-const shell = finish("wraith", [robe, ribbons, drops, shoulders, collar, hood, crest, arms]);
+const body = finish("body", [robe, drops, shoulders, collar, hood, crest]);
+const armsNode = finish("arms", [arms]);
+const ribbonsNode = finish("ribbons", [ribbons]);
 const core = finish("core", [
   // A tall flame of light in the breast, the two eyes, and the spark between its hands.
   place(shard(0.036, 0.25, heart, { sides: 8, at: 0.55 }), { at: [0, 0.004, 0.2] }),
@@ -83,6 +85,6 @@ const core = finish("core", [
   place(shard(0.026, 0.088, eyes, { sides: 6, at: 0.45 }), { at: [0, 0.186, 0.372] }),
   around(3, (i) => place(shard(0.006, 0.026, heart, { at: 0.5 }), { at: [0, 0.046, 0.385 + i * 0.018] })).map((ob) => together([ob], { at: [0, 0.186, 0] })),
 ]);
-occlude([shell], { strength: 0.55, table: false });
-occlude([core], { rays: 1, strength: 0 });
-return await deliver([shell, core], { ...params, look: [0, 0, 0.45], far: 2.2 });
+occlude([body, armsNode, ribbonsNode], { strength: 0.55, table: false, gradient: true });
+occlude([core], { rays: 1, strength: 0, gradient: false });
+return await deliver([body, armsNode, ribbonsNode, core], { ...params, triangles: 3000, look: [0, 0, 0.45], far: 2.2 });

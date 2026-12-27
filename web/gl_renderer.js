@@ -31,14 +31,14 @@ export const MODELS = ["cartographer", "skiff", "lantern_prop", "moon_prop", "wr
 const DRAUGHT = 0.045;
 /** Which meshes of which model make each part of the scene. */
 const MODEL_PARTS = {
-  pawn: ["cartographer", ["cartographer"]],
+  pawn: ["cartographer", ["torso", "cloak", "head", "arm_l", "arm_r", "lamp", "leg_l", "leg_r"]],
   skiff: ["skiff", ["skiff"], translate(0, -DRAUGHT, 0)],
   lantern: ["lantern_prop", ["lantern"]],
   lanternFlame: ["lantern_prop", ["flame"]],
   moonDial: ["moon_prop", ["astrolabe"]],
   moonCrescent: ["moon_prop", ["crescent"]],
   // Its shell is clear, and its heart shines through that.
-  wraith: ["wraith", ["wraith"]],
+  wraith: ["wraith", ["body", "arms", "ribbons"]],
   wraithHeart: ["wraith", ["core"]],
   // Hangs and turns about its middle.
   key: ["key_prop", ["key"], translate(0, -0.043, 0)],

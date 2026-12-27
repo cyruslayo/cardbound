@@ -1,0 +1,68 @@
+{
+  "numeral": "XXV",
+  "slot": 24,
+  "title": "Blank Margin",
+  "gate": "papering",
+  "sanctuary": "citadel",
+  "idea": "The margin folds over the chasm and is a bridge. It also covers the seal that nobody can come near to put in the dark, and the other one is dark while somebody stands in its light.",
+  "front": [
+    "..__..s..",
+    "..__C..uZ",
+    "..s_____.",
+    "..___._!X",
+    "..___._._",
+    "..__...._"
+  ],
+  "lands": [
+    "001111111",
+    "001111111",
+    "001111111",
+    "001111111",
+    "001111111",
+    "001111111"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "..",
+      "..",
+      "..",
+      "..",
+      "..",
+      ".."
+    ],
+    "lands": 0
+  },
+  "lamps": [
+    {
+      "at": [
+        8,
+        0
+      ],
+      "colour": "gold",
+      "way": "west"
+    },
+    {
+      "at": [
+        8,
+        2
+      ],
+      "colour": "gold",
+      "way": "west"
+    },
+    {
+      "at": [
+        5,
+        4
+      ],
+      "colour": "crimson",
+      "way": "east",
+      "loose": true
+    }
+  ],
+  "star": {
+    "col": 21,
+    "row": 4,
+    "land": 4
+  }
+}

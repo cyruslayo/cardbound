@@ -3,6 +3,8 @@
 // One unit is one cell. The middle of the room is at 0,0, x runs right, z towards the player, and a floor is at height 0. The
 // flap turns about a line a little under the floor: what is on its back is modelled where it lies once folded.
 
+import { HERO_NODES, createFigure, poseHeroNodes, stepFigure } from "./gl_animator.js";
+import { SECRET_EXIT, biomeIn, floorIn } from "./fold_file.js";
 import { BLUR, BRIGHT, NOISE_SIZE, SHADOW, link } from "./gl_shaders.js";
 import { DAY_SOLID, DEVELOP_DAY, PATCH, RIBBON, SEAM, SKY } from "./gl_folded_shaders.js";
 import { GLASS, LEVEL, RAFTS, ROCKS, SEA } from "./gl_folded_water.js";
@@ -13,7 +15,7 @@ import { apply, clamp, identity, invert, lookAt, mix, multiply, nod, normalize, 
 // Codes from core/folded_format.blood.
 export const VOID = 0, FLOOR = 1, WALL = 2, PILLAR = 3, EXIT = 4, PLATE = 5, GILDED_GATE = 6, CRIMSON_GATE = 7, MIST = 8, SEAL = 9, UMBRAL_DOOR = 10, WATER = 11;
 /** Still water, and each kind that runs, north, east, south and west. */
-export const isWet = (floor) => floor >= WATER;
+export const isWet = (floor) => floor >= WATER && floor < SECRET_EXIT;
 const LEFT_FLAP = 1, PUSH_BLOCK = 3, MIRROR_SLASH = 4, MIRROR_BACK = 5, EMITTER = 6, MIRROR_VERT = 7, MIRROR_HORIZ = 8, ECHO_VERT = 9, ECHO_HORIZ = 10, BOULDER = 11, RAFT = 12;
 export const PREFIXES = ["citadel_", "canyon_", "archipelago_", "shoals_"];
 const CITADEL = 0, ARCHIPELAGO = 2, SHOALS = 3;
@@ -37,9 +39,28 @@ export const SUNK = -0.56, BOULDER_TOP = 0.08, ROCK = -0.27, ROCK_TOP = 0.01, RA
 /** Where the middle of a mirror's pane is, which way it faces, and how small the world in it looks. */
 export const PANE = [0.235, 0.43, 0], PANE_FACES = [0.868, 0.497, 0], IN_GLASS = 0.36;
 
-export const FOLDED_MODELS = ["cartographer", "mason", "wraith", "citadel_kit", "canyon_kit", "arch_kit", "archipelago_kit", "shoals_kit"];
+export const FOLDED_MODELS = ["cartographer", "mason", "wraith", "citadel_kit", "canyon_kit", "arch_kit", "archipelago_kit", "shoals_kit", "secret_obelisk"];
 
-/** Reads the models into lists of corners, by name. */
+/** Per-biome water & sky atmosphere tints (Citadel, Prism Canyons, Mirror Archipelago, Tiderunner Shoals). */
+export const BIOME_WATER = [[1.0, 1.0, 1.0], [0.96, 1.08, 0.92], [0.92, 1.12, 1.08], [0.76, 0.86, 1.04]];
+export const BIOME_SKY = [[1.0, 1.0, 1.0], [1.05, 0.95, 0.88], [0.96, 1.04, 1.06], [0.87, 0.91, 1.02]];
+const OBELISK_SKY = [0.93, 0.88, 1.08];
+
+/** Packs multiple articulated nodes of one hero into a single flat float array + per-node vertex ranges. */
+function packArticulated(model, nodeNames) {
+  const floats = [], ranges = {};
+  let first = 0;
+  for (const name of nodeNames) {
+    const part = toCorners(model, [name]);
+    const count = part.floats.length / STRIDE;
+    ranges[name] = { first, count };
+    for (let i = 0; i < part.floats.length; i++) floats.push(part.floats[i]);
+    first += count;
+  }
+  return { floats, ranges };
+}
+
+/** Reads the models into lists of corners, by name. Heroes are packed multi-node into one shared VBO/VAO each. */
 export function readFoldedParts(models) {
   const take = (file, names, prefix = "") => names.map((name) => {
     try {
@@ -48,12 +69,22 @@ export function readFoldedParts(models) {
       throw new Error(`${file}.glb can not be used: ${error.message}`, { cause: error });
     }
   });
+  const hero = (file, names) => {
+    try {
+      return packArticulated(models[file], names);
+    } catch (error) {
+      throw new Error(`${file}.glb can not be used: ${error.message}`, { cause: error });
+    }
+  };
   return Object.fromEntries([
-    ...take("cartographer", ["cartographer"]), ...take("mason", ["mason"]), ...take("wraith", ["wraith", "core"]),
+    ["cartographer", hero("cartographer", HERO_NODES[CARTOGRAPHER])],
+    ["mason", hero("mason", HERO_NODES[MASON])],
+    ["wraith", hero("wraith", HERO_NODES[WRAITH])],
     ...take("citadel_kit", ["tile", "wall", "skirt"], "citadel_"), ...take("canyon_kit", ["tile", "wall", "skirt"], "canyon_"),
     ...take("citadel_kit", ["pillar", "push_block", "ivy", "plate", "shrine"]), ...take("canyon_kit", ["emitter", "lens", "mirror", "crimson_posts", "crimson_bars", "seal"]),
     ...take("archipelago_kit", ["tile", "wall", "skirt"], "archipelago_"), ...take("archipelago_kit", ["cypress", "pine", "mirror_frame", "echo_frame", "pane"]),
     ...take("shoals_kit", ["tile", "wall", "skirt"], "shoals_"), ...take("shoals_kit", ["bollard", "boulder", "rock", "raft"]),
+    ["obelisk", take("secret_obelisk", ["secret_obelisk"])[0][1]],
     ...take("arch_kit", ["door_posts", "door_leaf", "umbra_posts", "umbra_leaf"]),
   ]);
 }
@@ -62,11 +93,21 @@ export function readFoldedParts(models) {
 export const chance = (...n) => { const x = Math.sin(n.reduce((sum, v, i) => sum + v * (12.9898 + i * 65.137), 4.1)) * 43758.5453; return x - Math.floor(x); };
 export const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 
+const MOST_TRIANGLES = 2 ** 21;
 /** The same triangles from the top down. A camera looks down on them, so what is hidden is found to be so before it is shaded. */
 export function fromAbove({ floats }) {
-  const long = STRIDE * 3, count = floats.length / long, high = Float32Array.from({ length: count }, (_, i) => floats[i * long + 1] + floats[i * long + STRIDE + 1] + floats[i * long + STRIDE * 2 + 1]);
-  const all = Float32Array.from(floats), out = new Float32Array(floats.length);
-  Array.from({ length: count }, (_, i) => i).sort((a, b) => high[b] - high[a]).forEach((from, to) => out.set(all.subarray(from * long, (from + 1) * long), to * long));
+  const long = STRIDE * 3, all = new Float32Array(floats), count = all.length / long, out = new Float32Array(all.length);
+  // Each is filed under one number: its height, highest first, and its old place after that. Plain numbers sort far faster than anything that has to be asked about.
+  const high = new Float32Array(1), bits = new Uint32Array(high.buffer), keys = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    high[0] = floats[i * long + 1] + floats[i * long + STRIDE + 1] + floats[i * long + STRIDE * 2 + 1] + 0;
+    keys[i] = (bits[0] >>> 31 ? bits[0] : 0x7fffffff - bits[0]) * MOST_TRIANGLES + i;
+  }
+  keys.sort();
+  for (let to = 0; to < count; to++) {
+    const from = (keys[to] % MOST_TRIANGLES) * long;
+    out.set(all.subarray(from, from + long), to * long);
+  }
   return { floats: out };
 }
 
@@ -85,20 +126,67 @@ export function stitch(b, matrix, open, from) {
   b.colour = [1, 1, 1];
   b.glow = 0;
   b.at(matrix, () => {
-    block(b, [-0.5, 0.5], [-0.05, 0.026], [-0.034, 0.034], [from, 0]);
-    for (let i = 0; i < 5; i++) b.at(multiply(translate(-0.4 + i * 0.2, 0, 0), turn(i % 2 ? 0.5 : -0.5)), () => block(b, [-0.028, 0.028], [-0.03, 0.04], [-0.17, 0.17], [from + i * 0.2, 0]));
+    block(b, [-0.5, 0.5], [-0.04, 0.022], [-0.028, 0.028], [from, 0]);
+    for (let i = 0; i < 5; i++) b.at(multiply(translate(-0.4 + i * 0.2, 0, 0), turn(i % 2 ? 0.5 : -0.5)), () => block(b, [-0.022, 0.022], [-0.024, 0.032], [-0.125, 0.125], [from + i * 0.2, 0]));
     open.forEach((is, i) => {
       if (!is) return;
       const end = i ? 0.5 : -0.5;
-      block(b, [end - 0.03, end + 0.03], [-0.62, 0.016], [-0.022, 0.022], [from + i, 0]);
-      for (let k = 0; k < 3; k++) block(b, [end - 0.035, end + 0.035], [-0.14 - k * 0.18, -0.1 - k * 0.18], [-0.11, 0.11], [from + i + k * 0.2, 0]);
+      block(b, [end - 0.026, end + 0.026], [-0.56, 0.016], [-0.02, 0.02], [from + i, 0]);
+      for (let k = 0; k < 3; k++) block(b, [end - 0.03, end + 0.03], [-0.14 - k * 0.16, -0.105 - k * 0.16], [-0.09, 0.09], [from + i + k * 0.2, 0]);
     });
   });
 }
 
+/** A builder for an island that is still being drawn. Most of it was there a stroke ago, so every part that was once put in a place is kept, ready to be laid there again. */
+const KEPT_FLOATS = 8e6;
+class Pile extends Builder {
+  static #kept = new Map();
+  static #size = 0;
+  #done = [];
+
+  #file() { if (this.floats.length) { this.#done.push(new Float32Array(this.floats)); this.floats = []; } }
+
+  stamp(part, matrix, look = {}) {
+    this.#file();
+    let places = Pile.#kept.get(part);
+    if (!places) Pile.#kept.set(part, places = new Map());
+    const own = `${multiply(this.matrix, matrix).join()} ${look.hex}`;
+    let floats = places.get(own);
+    if (!floats) {
+      if (Pile.#size > KEPT_FLOATS) { Pile.#kept.clear(); Pile.#size = 0; Pile.#kept.set(part, places = new Map()); }
+      const fresh = new Builder();
+      fresh.matrix = this.matrix;
+      places.set(own, floats = new Float32Array(fresh.stamp(part, matrix, look).floats));
+      Pile.#size += floats.length;
+    }
+    this.#done.push(floats);
+    return this;
+  }
+
+  /** Takes over what is on another pile. */
+  join(other) {
+    this.#file();
+    other.#file();
+    this.#done.push(...other.#done);
+    other.#done = [];
+  }
+
+  /** Everything on the pile, which is empty after that. */
+  take() {
+    this.#file();
+    const all = new Float32Array(this.#done.reduce((sum, { length }) => sum + length, 0));
+    let to = 0;
+    for (const floats of this.#done) { all.set(floats, to); to += floats.length; }
+    this.#done = [];
+    return all;
+  }
+}
+
 /** The island of one room: its meshes, and where everything in it stands. */
 class Island {
-  constructor(room, parts, upload) {
+  /** With `live` it is a drawing that will soon change again: made fast, and only its walls are sorted from the top down, as light shows through those. */
+  constructor(room, parts, upload, live = false) {
+    const Pencil = live ? Pile : Builder;
     const { width, height, floors, backs, foldMode, flap } = room;
     Object.assign(this, { width, height, floors, backs, foldMode, flap });
     this.half = [(width - 1) / 2, (height - 1) / 2];
@@ -107,16 +195,16 @@ class Island {
     this.onFlap = (col) => foldMode !== 0 && (left ? col < flap : col >= width - flap);
     this.landing = (col) => foldMode !== 0 && !this.onFlap(col) && (left ? col < flap * 2 : col >= width - flap * 2);
     /** What moves together, each with its floors and decoration, its walls, and its cliffs. */
-    this.groups = Object.fromEntries(["base", "covered", "holes", "top", "bare", "back"].map((name) => [name, { floor: new Builder(), walls: new Builder(), cliff: new Builder(), sea: new Builder() }]));
+    this.groups = Object.fromEntries(["base", "covered", "holes", "top", "bare", "back"].map((name) => [name, { floor: new Pencil(), walls: new Pencil(), cliff: new Pencil(), sea: new Pencil() }]));
     this.gates = [];
     this.columns = [];
     this.mists = [];
-    const floor = (col, row) => (col < 0 || row < 0 || col >= width || row >= height ? VOID : floors[row * width + col] & 15);
-    const back = (col, row) => (col < 0 || row < 0 || col >= width || row >= height ? VOID : backs[row * width + col] & 15);
+    const floor = (col, row) => (col < 0 || row < 0 || col >= width || row >= height ? VOID : floorIn(floors[row * width + col]));
+    const back = (col, row) => (col < 0 || row < 0 || col >= width || row >= height ? VOID : floorIn(backs[row * width + col]));
     /** What a cell holds once the flap is over. */
     const after = (col, row) => (this.onFlap(col) ? VOID : this.landing(col) ? back(col, row) : floor(col, row));
     this.floorAt = (col, row, folded) => (folded ? after(col, row) : floor(col, row));
-    const biome = (col, row, folded) => (folded && this.landing(col) ? backs : floors)[row * width + col] >> 4;
+    const biome = (col, row, folded) => biomeIn((folded && this.landing(col) ? backs : floors)[row * width + col]);
     /** What the water needs to know: a number for each cell of the open island, and under that for each of the folded one. */
     this.chart = new Uint8Array(16 * 24);
     for (let row = 0; row < height; row++) {
@@ -128,6 +216,13 @@ class Island {
       }
     }
     this.hasWater = this.chart.some((n) => n > 64);
+    // Dominant biome tint for water and sky atmosphere.
+    const counts = [0, 0, 0, 0];
+    for (let i = 0; i < floors.length; i++) if (floorIn(floors[i])) counts[biomeIn(floors[i])]++;
+    let dom = 0;
+    for (let b = 1; b < 4; b++) if (counts[b] > counts[dom]) dom = b;
+    this.biome = dom;
+    this.hasObelisk = floors.some((c) => floorIn(c) === SECRET_EXIT) || backs.some((c) => floorIn(c) === SECRET_EXIT);
     // How far inland a cell is, so that the rock under the middle hangs lowest.
     const inland = (col, row) => {
       let far = 9;
@@ -183,6 +278,7 @@ class Island {
       if (kind === WALL) walls.stamp(parts[`${land}wall`], at);
       else if (kind === PILLAR) b.stamp(parts.pillar, at);
       else if (kind === EXIT) { b.stamp(parts.shrine, at); this.columns.push({ col, row, group }); }
+      else if (kind === SECRET_EXIT) { b.stamp(parts.obelisk, at); this.columns.push({ col, row, group, secret: true }); }
       else if (kind === PLATE) b.stamp(parts.plate, at);
       else if (kind === SEAL) b.stamp(parts.seal, at);
       else if (kind === MIST) this.mists.push({ col, row, group });
@@ -204,8 +300,11 @@ class Island {
       }
     }
     // The cliffs under a covered floor stay where they are.
-    this.groups.base.cliff.floats = this.groups.base.cliff.floats.concat(this.groups.covered.cliff.floats);
-    this.groups.covered.cliff.floats = [];
+    if (live) this.groups.base.cliff.join(this.groups.covered.cliff);
+    else {
+      this.groups.base.cliff.floats = this.groups.base.cliff.floats.concat(this.groups.covered.cliff.floats);
+      this.groups.covered.cliff.floats = [];
+    }
 
     // Two biomes are sewn together wherever they meet.
     const sew = (look, folded) => {
@@ -234,7 +333,10 @@ class Island {
         for (const z of [-0.3, 0.3]) block(b, [this.hinge - 0.05, this.hinge + 0.05], [-0.1, 0.022], [row - this.half[1] + z - 0.09, row - this.half[1] + z + 0.09], [0.3, 1]);
       }
     }
-    for (const group of Object.values(this.groups)) for (const name of ["floor", "walls", "cliff", "sea"]) group[name] = group[name].floats.length ? upload(fromAbove(group[name])) : null;
+    for (const group of Object.values(this.groups)) for (const name of ["floor", "walls", "cliff", "sea"]) {
+      const made = live ? { floats: group[name].take() } : group[name];
+      group[name] = made.floats.length ? upload(live && name !== "walls" ? made : fromAbove(made)) : null;
+    }
   }
 
   /** Where each group is with the flap turned by `p`, from 0 to 1. */
@@ -254,9 +356,6 @@ class Island {
   meshes() { return Object.values(this.groups).flatMap(({ floor, walls, cliff, sea }) => [floor, walls, cliff, sea]).filter(Boolean); }
 }
 
-/** Which way a figure looks, turned smoothly after it. */
-const figure = () => ({ at: null, facing: 0, wanted: 0, stride: 0 });
-
 /** Poses an island from Blood's flat numbers, as lists of things to draw. */
 class Stage {
   island = null;
@@ -266,6 +365,9 @@ class Stage {
   patches = [];
   mists = [];
   corners = [];
+  waterMood = [1, 1, 1];
+  skyMood = [1, 1, 1];
+  obeliskClaimed = false;
   /** The water: { mesh, model, side }. */
   seas = [];
   /** The panes of the Standing Mirrors: { model, to, tone, flash, awake, plain }, where `to` is the spot on the island seen in it, or nothing but sky if it is plain. */
@@ -275,11 +377,16 @@ class Stage {
   /** What each thing on the water was doing, by its place in the room. */
   #afloat = [];
   #splashes = [];
+  #dust = [];
+  #prevProps = [];
+  #pushHold = [0, 0, 0];
+  #launchFlashes = [];
   /** The light in each cell, as the shader reads it, eased so that nothing blinks. */
   cells = new Uint8Array(16 * 12 * 4);
   #light = new Float32Array(16 * 12 * 4);
   #open = new Map();
-  #figures = [figure(), figure(), figure()];
+  #figures = [createFigure(), createFigure(), createFigure()];
+  #lastNodes = [[], [], []];
   /** The cell under the mouse, and the one being walked to, as { col, row }. */
   hover = null;
   target = null;
@@ -289,13 +396,23 @@ class Stage {
 
   constructor(parts) { this.parts = parts; }
 
-  settle(island) {
+  /** Puts another island in place. With `keep` it is the same one with something altered, and its light, its gates and its figures stay as they are. */
+  settle(island, keep) {
     this.island = island;
-    this.#light.fill(0);
-    this.#open.clear();
     this.#afloat = [];
     this.#splashes = [];
-    this.#figures = [figure(), figure(), figure()];
+    this.#dust = [];
+    this.#prevProps = [];
+    this.#pushHold = [0, 0, 0];
+    this.#launchFlashes = [];
+    const dom = island.biome ?? 0;
+    this.waterMood = [...BIOME_WATER[dom]];
+    this.skyMood = island.hasObelisk && !this.obeliskClaimed ? [...OBELISK_SKY] : [...BIOME_SKY[dom]];
+    if (keep) return;
+    this.#light.fill(0);
+    this.#open.clear();
+    this.#figures = [createFigure(), createFigure(), createFigure()];
+    this.#lastNodes = [[], [], []];
     this.hover = this.target = null;
   }
 
@@ -337,7 +454,7 @@ class Stage {
     this.panes = [];
     this.rocks.fill(0);
     this.rafts.fill(99);
-    const add = (mesh, model, { tint = WHITE, glow = 0, alpha = 1, walls = 0, shadow = true, late = false, tinted = 1, still = false } = {}) => items.push({ mesh, model, tint, glow, alpha, walls, shadow, late, tinted, still });
+    const add = (mesh, model, { tint = WHITE, glow = 0, alpha = 1, walls = 0, shadow = true, late = false, tinted = 1, still = false, first = 0, count = mesh?.count ?? 0 } = {}) => items.push({ mesh, model, tint, glow, alpha, walls, shadow, late, tinted, still, first, count });
 
     // Light first, as walls need it.
     const lit = (col, row) => state[LIT + row * PITCH + col];
@@ -394,7 +511,11 @@ class Stage {
       const y = floating ? floating.high : (below ? 0 : standing ? this.#footing(col, row, folded) : this.ground(col, folded)) + lift;
       const model = multiply(own ? own.model : identity(), translate(col - half[0], y, row - half[1]), own ? scale(1, Math.max(own.rise, 0.02), 1) : identity());
       if (kind === PUSH_BLOCK) add(parts.push_block, model);
-      else if (kind === MIRROR_SLASH || kind === MIRROR_BACK) add(parts.mirror, multiply(model, turn((kind === MIRROR_BACK ? 1 : -1) * Math.PI / 4)));
+      else if (kind === MIRROR_SLASH || kind === MIRROR_BACK) {
+        const aboard = this.#afloat.some((other) => other?.raft && Math.hypot(other.at[0] - col, other.at[1] - row) < 0.6);
+        const prismModel = multiply(own ? own.model : identity(), translate(col - half[0], below ? lift : this.#footing(col, row, folded) + lift, row - half[1]), own ? scale(1, Math.max(own.rise, 0.02), 1) : identity(), scale(aboard ? 0.88 : 1), turn((kind === MIRROR_BACK ? 1 : -1) * Math.PI / 4));
+        add(parts.mirror, prismModel);
+      }
       else if (kind === BOULDER) add(fixed ? parts.rock : parts.boulder, multiply(model, turn((chance(i, 7) + floating.rolled) * Math.PI * 2)));
       else if (kind === RAFT) add(parts.raft, multiply(model, nod(floating.pitch)));
       else if (standing) {
@@ -419,49 +540,108 @@ class Stage {
       }
     }
 
+    // Update sky tint for unclaimed Ancient Obelisks.
+    const wantSky = island.hasObelisk && !this.obeliskClaimed ? OBELISK_SKY : BIOME_SKY[island.biome ?? 0];
+    this.skyMood = wantSky;
+
+    // Track prop deltas to detect active pushing & Violet launches.
+    const movedProps = [];
+    const curProps = [];
+    for (let i = 0; i < count; i++) {
+      const at = PROPS + i * 6, [col, row] = state.subarray(at + 1, at + 3);
+      curProps.push([col, row]);
+      const prev = this.#prevProps[i];
+      if (prev) {
+        const pdx = col - prev[0], pdz = row - prev[1], pdist = Math.hypot(pdx, pdz);
+        if (pdist > 0.002 && pdist < 0.85) movedProps.push({ col, row, dx: pdx, dz: pdz });
+      }
+    }
+    this.#prevProps = curProps;
+
+    const wonNow = state[5] === 1;
     for (let who = 0; who < 3; who++) {
       const at = CAST + who * 6, own = this.#figures[who];
       if (!state[at]) continue;
       const [col, row, lift, leanX, leanZ] = state.subarray(at + 1, at + 6);
-      const [dx, dz] = own.at ? [col + leanX - own.at[0], row + leanZ - own.at[1]] : [0, 0];
-      if (Math.hypot(dx, dz) > 0.004 && Math.hypot(dx, dz) < 0.9) {
-        // Falling back from something it ran into, it goes on looking at it.
-        if (Math.hypot(leanX, leanZ) < 0.001) own.wanted = Math.atan2(dx, -dz);
-        else own.wanted = Math.atan2(leanX, -leanZ);
-        own.stride += Math.hypot(dx, dz);
-      } else if (!own.at) {
-        own.facing = own.wanted = Math.PI;
-      }
-      own.at = [col + leanX, row + leanZ];
-      const about = Math.atan2(Math.sin(own.wanted - own.facing), Math.cos(own.wanted - own.facing));
-      own.facing += about * ease(55);
+      const isPushingNow = movedProps.some((p) => {
+        const vx = p.col - col, vz = p.row - row, d = Math.hypot(vx, vz);
+        return d < 1.55 && (vx * p.dx + vz * p.dz) > 0;
+      });
+      if (isPushingNow) this.#pushHold[who] = 0.24;
+      else if (this.#pushHold[who] > 0) this.#pushHold[who] = Math.max(0, this.#pushHold[who] - ms / 1000);
+      const aboard = who !== WRAITH && this.#afloat.some((other) => other?.raft && Math.hypot(other.at[0] - col, other.at[1] - row) < 0.65);
+
+      stepFigure(own, {
+        col, row, leanX, leanZ, ms,
+        pushing: this.#pushHold[who] > 0 && lift < 0.02,
+        celebrating: wonNow && who === CARTOGRAPHER,
+        aboard,
+        still: this.still,
+        easeFn: ease,
+      });
+
       const over = isWet(island.floorAt(Math.round(col), Math.round(row), folded)), foot = who === WRAITH ? this.ground(col, folded) : this.#footing(col, row, folded);
-      const hover = who === WRAITH ? 0.06 + (over ? 0.02 : 0) + (this.still ? 0 : 0.03 * Math.sin(time * 1.9)) : 0;
-      const hop = who === CARTOGRAPHER ? Math.abs(Math.sin(own.stride * Math.PI)) * 0.045 : who === MASON ? Math.abs(Math.sin(own.stride * Math.PI)) * 0.02 : 0;
-      const y = foot + lift + hover + hop, rock = who === MASON ? Math.sin(own.stride * Math.PI) * 0.05 : 0;
-      const model = multiply(translate(col + leanX - half[0], y, row + leanZ - half[1]), turn(own.facing), roll(rock), scale(who === MASON ? 1.12 : 1.18));
-      if (who === WRAITH) {
-        add(parts.core, model, { glow: 1.2, shadow: false });
-        add(parts.wraith, model, { alpha: 0.5, shadow: false, tint: [0.75, 1, 1.1], glow: 0.12 });
-      } else {
-        add(who === MASON ? parts.mason : parts.cartographer, model, { tinted: 0.3 }); // Known by their colours, even inside bathed stone.
+      const hover = who === WRAITH ? 0.06 + (over ? 0.02 : 0) + (this.still ? 0 : 0.015 * Math.sin(time * 1.9) * (1 - clamp(own.speed, 0, 1))) : 0;
+      const y = foot + lift + hover;
+      const baseModel = multiply(translate(col + leanX - half[0], y, row + leanZ - half[1]), turn(own.facing), scale(who === MASON ? 1.12 : 1.18));
+      const nodes = poseHeroNodes(who, own, baseModel, time);
+      this.#lastNodes[who] = nodes;
+
+      const mesh = who === MASON ? parts.mason : who === WRAITH ? parts.wraith : parts.cartographer;
+      const ranges = mesh.ranges ?? {};
+      for (const { node, model } of nodes) {
+        const range = ranges[node];
+        if (!range) continue;
+        if (who === WRAITH) {
+          if (node === "core") add(mesh, model, { glow: 1.2, shadow: false, first: range.first, count: range.count });
+          else add(mesh, model, { alpha: 0.52, shadow: false, tint: [0.75, 1, 1.1], glow: 0.14, first: range.first, count: range.count });
+        } else {
+          // walls: -1 activates lean character shading (wrapped key-light + subtle silhouette edge) in both Crisp and High.
+          add(mesh, model, { tinted: 0.3, walls: -1, first: range.first, count: range.count });
+        }
       }
-      own.model = [y - hop, rock];
+      own.model = [y, 0];
+
+      // Subtle grounded contact shadow beneath plinth-free boots (or hovering wraith).
+      const shadowScale = who === WRAITH ? 0.34 : who === MASON ? 0.44 : 0.36;
+      const shadowAlpha = who === WRAITH ? 0.24 : Math.max(0.14, 0.40 - lift * 0.6);
+      this.patches.push({ at: [col + leanX - half[0], (who === WRAITH ? Math.max(this.level(col, row, folded), foot) : foot) + 0.012, row + leanZ - half[1]], size: shadowScale, kind: 5, look: [0.08, 0.09, 0.16, shadowAlpha] });
+
+      // Light footstep / heave dust puffs (capped <= 12 active).
+      if ((own.footstep || (isPushingNow && Math.random() < 0.12)) && !this.still && !over && lift < 0.02 && this.#dust.length < 12) {
+        const ox = (Math.sin(own.facing) * 0.08 * own.stepFoot);
+        const oz = (Math.cos(own.facing) * 0.08 * own.stepFoot);
+        this.#dust.push({ x: col - half[0] + ox, y: foot + 0.03, z: row - half[1] + oz, age: 0, size: own.pushBlend > 0.3 ? 0.24 : 0.16 });
+      }
+      // Subtle Violet launch burst when a companion is flying.
+      if (lift > 0.12 && !this.still && this.#launchFlashes.length < 6) {
+        this.#launchFlashes.push({ x: col - half[0], y: foot + lift + 0.25, z: row - half[1], age: 0, tone: [0.68, 0.42, 1.35] });
+      }
       if (state[2] === who) {
         this.patches.push({ at: [col - half[0], (who === WRAITH ? this.level(col, row, folded) : foot) + 0.03, row - half[1]], size: this.still ? 0.66 : 0.66 + 0.015 * Math.sin(time * 3), kind: 0, look: [...RINGS[who], 0.95] });
       }
     }
+
+    // Animate dust puffs.
+    for (const puff of this.#dust) {
+      puff.age += ms / 420;
+      if (puff.age < 1) {
+        const t = puff.age;
+        this.patches.push({ at: [puff.x, puff.y + t * 0.14, puff.z], size: puff.size * (0.65 + t * 0.95), kind: 2, seed: puff.x + puff.z, look: [0.92, 0.88, 0.80, (1 - t) * 0.42] });
+      }
+    }
+    this.#dust = this.#dust.filter(({ age }) => age < 1);
 
     this.#mirrored(state, shores, time, folded);
 
     for (const [cell, strength] of [[this.hover, 0.55], [this.target, 1]]) {
       if (cell) this.patches.push({ at: [cell.col - half[0], Math.max(this.level(cell.col, cell.row, folded), this.#footing(cell.col, cell.row, folded) - (isWet(island.floorAt(cell.col, cell.row, folded)) && this.#footing(cell.col, cell.row, folded) === this.ground(cell.col, folded) ? 9 : 0)) + (island.floorAt(cell.col, cell.row, folded) === WALL ? 0.62 : 0.035), cell.row - half[1]], size: 0.5, kind: 1, look: [1.3, 1.05, 0.55, strength] });
     }
-    for (const { col, row, group } of island.columns) {
+    for (const { col, row, group, secret } of island.columns) {
       const own = groups[group];
       if (own.gone || (group !== "base" && fold > 0 && fold < 1)) continue;
-      const x = col - half[0], z = row - half[1], won = state[5] === 1;
-      this.beams.push({ from: [x, 0.05, z], to: [x, won ? 2.6 : 1.25, z], wide: won ? 0.42 : 0.3, kind: 4, bright: won ? 1.1 : 0.55, start: 0 });
+      const x = col - half[0], z = row - half[1], won = state[5] === 1 && Math.round(state[CAST + 1]) === col && Math.round(state[CAST + 2]) === row;
+      this.beams.push({ from: [x, 0.05, z], to: [x, won ? 2.6 : secret ? 1.9 : 1.25, z], wide: won ? 0.42 : 0.3, kind: secret ? 8 : 4, bright: won ? 1.1 : 0.55, start: 0 });
     }
     for (const { col, row, group } of island.mists) {
       if (groups[group].gone) continue;
@@ -470,10 +650,24 @@ class Stage {
       for (let i = 0; i < 5; i++) this.mists.push({ at: [col - half[0], 0.06 + i * 0.13, row - half[1]], size: 0.72 - i * 0.05, kind: 2, seed: i, look: [1.12, 1.08, 1.24, thick * (0.8 - i * 0.09)] });
     }
 
+    const rayEnds = new Map();
     for (let i = 0; i < state[9]; i++) {
       const at = RAYS + i * 6, [colour, fromCol, fromRow, toCol, toRow] = state.subarray(at, at + 5);
-      this.beams.push({ from: [fromCol - half[0], BEAM_HIGH, fromRow - half[1]], to: [toCol - half[0], BEAM_HIGH, toRow - half[1]], wide: 0.2, kind: colour, bright: state[6], start: 0 });
+      const from = [fromCol - half[0], BEAM_HIGH, fromRow - half[1]], to = [toCol - half[0], BEAM_HIGH, toRow - half[1]];
+      this.beams.push({ from, to, wide: 0.2, kind: colour, bright: state[6], start: 0 });
+      // Crisp luminous impact flares at beam endpoints and 90-degree mirror bounce vertices.
+      const k = `${Math.round(toCol * 4)},${Math.round(toRow * 4)}`;
+      if (!rayEnds.has(k)) {
+        rayEnds.set(k, true);
+        const tone = TONES[colour] ?? WHITE;
+        this.patches.push({ at: [to[0], BEAM_HIGH + 0.01, to[2]], size: 0.28, kind: 6, seed: i * 1.3, look: [tone[0] * 1.25 + 0.2, tone[1] * 1.25 + 0.2, tone[2] * 1.25 + 0.2, state[6] * 0.9] });
+      }
     }
+    for (const fl of this.#launchFlashes) {
+      fl.age += ms / 320;
+      if (fl.age < 1) this.patches.push({ at: [fl.x, fl.y, fl.z], size: 0.34 * (0.6 + fl.age * 0.7), kind: 6, seed: fl.x, look: [...fl.tone, (1 - fl.age) * 0.85] });
+    }
+    this.#launchFlashes = this.#launchFlashes.filter(({ age }) => age < 1);
 
     for (const splash of this.#splashes) {
       splash.age += ms / 620;
@@ -487,6 +681,8 @@ class Stage {
     // The tip of a turning flap has to stay in sight.
     const x = island.width / 2, z = island.height / 2;
     this.corners = [-1, 1].flatMap((a) => [-1, 1].map((b) => [a * (x - 0.3), -0.7, b * (z - 0.15)]));
+    // So has the tip of an Obelisk.
+    for (const { col, row, group, secret } of island.columns) if (secret && !groups[group].gone && (group === "base" || fold === 0 || fold === 1)) this.corners.push([col - half[0], 1.5, row - half[1] - 0.2]);
     if (fold > 0 && fold < 1) {
       const long = island.flap, angle = Math.PI * fold, way = island.foldMode === LEFT_FLAP ? -1 : 1;
       for (const side of [-z, z]) this.corners.push([island.hinge + way * Math.cos(angle) * long, Math.sin(angle) * long, side]);
@@ -543,12 +739,20 @@ class Stage {
   #mirrored(state, shores, time, folded) {
     const { parts, island } = this, { half } = island, pulse = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 2.4);
     const show = (who, col, row, sideways, silver, seen, lift = 0) => {
-      const own = this.#figures[who], [high, rock] = own.model ?? [0, 0], from = CAST + who * 6;
+      const own = this.#figures[who], [high] = own.model ?? [0, 0], from = CAST + who * 6;
       if (!state[from] || seen <= 0.01) return;
       const y = who === WRAITH ? high : this.#footing(col, row, folded) + lift, x = col - half[0], z = row - half[1];
-      const model = multiply(translate(x, y, z), turn(sideways ? -own.facing : Math.PI - own.facing), roll(-rock), scale(who === MASON ? 1.12 : 1.18));
+      const base = multiply(translate(x, y, z), turn(sideways ? -own.facing : Math.PI - own.facing), scale(who === MASON ? 1.12 : 1.18));
+      const mesh = who === MASON ? parts.mason : who === WRAITH ? parts.wraith : parts.cartographer;
+      const ranges = mesh.ranges ?? {};
       const look = { alpha: (silver ? 0.78 + 0.12 * pulse : 0.9) * seen, shadow: false, walls: silver ? 3 : 4, glow: silver ? 0.08 * pulse : 0.02 };
-      this.items.push({ mesh: who === MASON ? parts.mason : who === WRAITH ? parts.wraith : parts.cartographer, model, tint: WHITE, late: false, tinted: 0, still: false, ...look });
+      // Mirror Preview Ghosts and Mirror-Echoes inherit the exact articulated pose and walk stride!
+      const nodes = poseHeroNodes(who, own, base, time);
+      for (const { node, model } of nodes) {
+        const range = ranges[node];
+        if (!range) continue;
+        this.items.push({ mesh, model, tint: WHITE, late: false, tinted: 0, still: false, first: range.first, count: range.count, ...look });
+      }
       const tone = silver ? [0.36, 0.68, 1.16] : [0.56, 0.28, 1.16];
       this.patches.push({ at: [x, (who === WRAITH ? this.level(col, row, folded) : y) + 0.028, z], size: 0.56, kind: 3, look: [...tone, (silver ? 0.95 : 0.6) * seen] });
       // A thread for each eye, so that it reads as gossamer and not as a beam.
@@ -585,7 +789,7 @@ export class FoldedRenderer {
   crisp = false;
 
   constructor(canvas, corners) {
-    const gl = canvas.getContext("webgl2", { antialias: false, depth: false, stencil: false, alpha: false, powerPreference: "high-performance" });
+    const gl = canvas.getContext("webgl2", { antialias: false, depth: true, stencil: true, alpha: false, powerPreference: "high-performance" });
     if (!gl) throw new Error("WebGL2 is not available");
     this.#gl = gl;
     this.canvas = canvas;
@@ -598,7 +802,11 @@ export class FoldedRenderer {
     this.#shadow = this.#makeShadow();
     this.#cells = this.#texture(gl.RGBA8, 16, 12);
     this.#chart = this.#texture(gl.R8, 16, 24, gl.NEAREST);
-    this.#parts = Object.fromEntries(Object.entries(corners).map(([name, builder]) => [name, this.#upload(builder)]));
+    this.#parts = Object.fromEntries(Object.entries(corners).map(([name, builder]) => {
+      const uploaded = this.#upload(builder);
+      if (builder.ranges) uploaded.ranges = builder.ranges;
+      return [name, uploaded];
+    }));
     // White metal takes the colour it is drawn in.
     for (const [name, hex] of [["door_leaf", "#ffc24a"]]) this.#parts[name] = this.#upload(new Builder().stamp(corners[name], identity(), { hex }));
     this.corners = corners;
@@ -608,13 +816,13 @@ export class FoldedRenderer {
   }
 
   /** Builds the island of a room, and lets go of the last one. */
-  load(room) {
+  load(room, keep = false) {
     const gl = this.#gl;
     for (const { vao, buffer } of this.stage.island?.meshes() ?? []) {
       gl.deleteVertexArray(vao);
       gl.deleteBuffer(buffer);
     }
-    this.stage.settle(new Island(room, this.corners, (builder) => this.#upload(builder)));
+    this.stage.settle(new Island(room, this.corners, (builder) => this.#upload(builder), keep), keep);
     this.#marked = null;
     for (const cut of this.#cuts.values()) this.#drop(cut);
     this.#cuts.clear();
@@ -771,11 +979,12 @@ export class FoldedRenderer {
       gl.uniformMatrix4fv(at.uLight, false, light);
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1.2, 2);
-      for (const { mesh, model, shadow } of stage.items) {
+      let lastVao = null;
+      for (const { mesh, model, shadow, first = 0, count = mesh.count } of stage.items) {
         if (!shadow) continue;
         gl.uniformMatrix4fv(at.uModel, false, model);
-        gl.bindVertexArray(mesh.vao);
-        gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+        if (mesh.vao !== lastVao) { gl.bindVertexArray(mesh.vao); lastVao = mesh.vao; }
+        gl.drawArrays(gl.TRIANGLES, first, count);
       }
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }
@@ -802,12 +1011,13 @@ export class FoldedRenderer {
     gl.uniform1i(solid.at.uNoise, 1);
     gl.uniform1i(solid.at.uCells, CELLS);
     gl.uniform1f(solid.at.uTime, time);
-    const paint = ({ mesh, model, tint, glow, alpha, walls, tinted = 1 }) => {
+    let boundVao = null;
+    const paint = ({ mesh, model, tint, glow, alpha, walls, tinted = 1, first = 0, count = mesh.count }) => {
       gl.uniformMatrix4fv(solid.at.uModel, false, model);
       gl.uniform3fv(solid.at.uTint, tint);
       gl.uniform4f(solid.at.uFade, glow, alpha, walls, tinted);
-      gl.bindVertexArray(mesh.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      if (mesh.vao !== boundVao) { gl.bindVertexArray(mesh.vao); boundVao = mesh.vao; }
+      gl.drawArrays(gl.TRIANGLES, first, count);
     };
     // What stands on the island hides some of its floor, and that hides most of its rock, so they are drawn in that order.
     for (const late of [false, true]) {
@@ -822,15 +1032,17 @@ export class FoldedRenderer {
     gl.uniformMatrix4fv(sky.at.uBack, false, invert(camera.view));
     gl.uniform3fv(sky.at.uEye, camera.eye);
     gl.uniform3fv(sky.at.uToLight, TO_SUN);
+    if (sky.at.uSkyMood) gl.uniform3fv(sky.at.uSkyMood, stage.skyMood);
     gl.uniform1i(sky.at.uNoise, 1);
     gl.uniform1f(sky.at.uTime, time);
     gl.bindVertexArray(this.#blank);
     gl.depthMask(false);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (stage.panes.length) this.#mirrors(camera, solid, paint, light, time);
+    if (stage.panes.length) { boundVao = null; this.#mirrors(camera, solid, paint, light, time); }
 
     gl.enable(gl.BLEND);
     gl.useProgram(solid.program);
+    boundVao = null;
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     if (stage.ghosts.length) {
       gl.enable(gl.CULL_FACE);
@@ -897,6 +1109,7 @@ export class FoldedRenderer {
     gl.uniformMatrix4fv(at.uLight, false, light);
     gl.uniform3fv(at.uEye, eye);
     gl.uniform3fv(at.uToLight, TO_SUN);
+    if (at.uWaterMood) gl.uniform3fv(at.uWaterMood, stage.waterMood);
     gl.uniform2fv(at.uHalf, stage.island.half);
     for (const [name, unit] of [["uShadowMap", 0], ["uNoise", 1], ["uCells", CELLS], ["uChart", CHART]]) gl.uniform1i(at[name], unit);
     gl.uniform1f(at.uTime, time);

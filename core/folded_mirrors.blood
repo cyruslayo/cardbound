@@ -4,7 +4,7 @@
 ///
 /// An amethyst pane calls up a Mirror-Echo there instead. It copies each step in mirror image, with the strength of its companion,
 /// and holds still when something is in its way. It is of silver, so it weighs down a plate whoever it is an image of. It never
-/// boards a raft or stands on the Exit. Letting it go is free, by asking the mirror again or by handing the move to another.
+/// boards a raft or stands on an Exit. Letting it go is free, by asking the mirror again or by handing the move to another.
 namespace cardbound.folded
 
 /// What a mirror offers a companion.
@@ -43,8 +43,8 @@ priv fn Room.is_opaque(room: Room, s: State, light: Light, cell: u8) -> bool {
 }
 
 /// Whether an Echo of a companion can stand in a cell, if nobody else does.
-priv fn Room.admits_echo(room: Room, s: State, light: Light, of: u8, cell: u8) -> bool {
-    room.floor_at(cell, s.folded) != EXIT && !room.is_raft(s, light, cell) && room.admits(s, light, of, cell)
+pub fn Room.admits_echo(room: Room, s: State, light: Light, of: u8, cell: u8) -> bool {
+    !is_way_out(room.floor_at(cell, s.folded)) && !room.is_raft(s, light, cell) && room.admits(s, light, of, cell)
 }
 
 pub fn Room.has_mirrors(room: Room) -> bool {
@@ -115,17 +115,18 @@ pub fn Room.consult(room: Room, s: State, light: Light, who: u8) -> Option<Strid
     room.finish(s, Stride { state: to, stepped: to, crossed: !seen.echo }, NORTH)
 }
 
-/// Moves the Echo after its companion has taken a step, if nothing is in its way. Both step in the same light.
-pub fn Room.echo_steps(room: Room, s: State, light: Light, dir: u8, mut done: Stride) {
+/// Moves the Echo after its companion has taken a step, if nothing is in its way. Both step in the same light. False if there can be no such step.
+pub fn Room.echo_steps(room: Room, s: State, light: Light, dir: u8, mut done: Stride) -> bool {
     let way = s.mirrored(dir)
-    let .Some(goal) = room.beside(s.echo, way) else { return }
+    let .Some(goal) = room.beside(s.echo, way) else { return room.laws.desyncing }
     let now = light.clone()
     room.census(done.state, mut now)
-    if !room.admits_echo(done.state, now, s.echo_of, goal) { return }
+    if !room.admits_echo(done.state, now, s.echo_of, goal) { return room.laws.desyncing }
     let to = done.state
-    let .Some(moved) = room.push_on(done.state, now, room.strength(s.echo_of), goal, way, mut to) else { return }
+    let .Some(moved) = room.push_on(done.state, now, room.strength(s.echo_of), goal, way, mut to) else { return room.laws.desyncing }
     to.echo = goal
     done.state = to
     done.pushed = std.num.max(done.pushed, moved.0)
     done.splashes[1] = moved.1
+    true
 }

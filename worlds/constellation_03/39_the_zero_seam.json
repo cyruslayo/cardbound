@@ -1,0 +1,65 @@
+{
+  "numeral": "XXXIX",
+  "slot": 38,
+  "title": "The Zero Seam",
+  "sanctuary": "antipode",
+  "idea": "Where all four realms converge into one crossroads: fold the Paper Citadel seam to link your island, dispatch the Iron Mason to weigh the Citadel plate, awaken your Mirror-Echo to press the Archipelago plate across the bolted glass, glide the Glass Wraith over open water to anchor the prism-loaded Drift-Raft beneath the Emerald beam, and step through the vaulted seam into the Unfolded Dawn.",
+  "front": [
+    "_____@X@____",
+    "_____@#@____",
+    "____.=.@____",
+    "____@@_@____",
+    "____NR~w.___",
+    "____@@@@@___",
+    "____CI.Bp___",
+    "_________MBp"
+  ],
+  "lands": [
+    "000001111111",
+    "000001111111",
+    "000022222222",
+    "000033333111",
+    "000033333311",
+    "000033333333",
+    "000022222222",
+    "000000000000"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "__",
+      "__",
+      "_.",
+      "_.",
+      "_.",
+      "_.",
+      "_.",
+      "__"
+    ],
+    "lands": [
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00"
+    ]
+  },
+  "lamps": [
+    {
+      "at": [8, 4],
+      "colour": "emerald",
+      "way": "west"
+    }
+  ],
+  "bolted": [
+    [5, 6]
+  ],
+  "star": {
+    "col": 0,
+    "row": 0,
+    "land": 4
+  }
+}

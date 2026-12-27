@@ -169,6 +169,49 @@ cast rays. `lighthouse` has 678 triangles, `foundry_anvil` 438, `confluence_cair
 - Shade in the corners is cast by rays, and kept in the colours. Every base stands at 0.
 - To build only this: `node assets/baku/build.mjs torus_props`. The other models were not rebuilt, and are the same to the byte.
 
+## The Sanctuary and the Obelisk (Grand Phase 5)
+
+| File | Triangles | Bytes | What it is |
+| --- | --- | --- | --- |
+| `sanctuary_pavilion.glb` | 632 | 40,540 | A round pavilion on four posts, under the brass arches of an astrolabe |
+| `secret_obelisk.glb` | 260 | 23,480 | A needle of amethyst bound in gold, at the back of an octagonal compass |
+
+- `build.mjs` refuses more than 650 and 380.
+- **The ring of the pavilion is 1.52 high** so that the Cartographer is seen beneath it from the game's camera. A lower one hid them.
+- The needle stands 0.2 behind the middle of its cell, so that a figure fits before it.
+- To build only these: `node assets/baku/build.mjs sanctuary_pavilion secret_obelisk`. The older models were not rebuilt.
+
+## Phase 6 art-direction pass (`assets/refs/`)
+
+Guided by three Nano Banana reference sheets saved in `assets/refs/` (`biome_style_sheet.png`, `hero_turnaround.png`, `landmarks_sheet.png`):
+
+| File in `web/assets/` | Bytes | Triangles | Change |
+| --- | --- | --- | --- |
+| `cartographer.glb` | 132,908 | 2,692 | Rebuilt from 3,976 tris (new `LIMITS.cartographer = 3000`); terracotta-sienna cloak (`#b56740`), surveyor felt (`#8c613e`), ochre trim (`#dca048`), grounded at `y = 0.000..0.730`, 0 faults |
+| `citadel_kit.glb` | 129,936 | 1,512 | Harmonized pillar bedrock (`#a89f96`) and bronze-slate trim (`#4f4a52`), warmer limestone (`#f3e7cf`) and pale cliff (`#dbcaa8`); every piece `<= 280` tris, grounded at `y = 0.000..1.031`, 0 faults |
+
+## Phase 6B — Plinth-Free Articulated Heroes & Kit Readability (`folded-atlas-phase-6b`)
+
+All three companions were converted into plinth-free, joint-pivoted multi-node rigs with tucked rounded hip/shoulder socket balls (no hollow gaps during limb swings), grounded directly on `y = 0`. `occlude()` in `assets/baku/lib/kit.js` now bakes a top-to-bottom value and warmth gradient into `COLOR_0` alongside hemisphere AO (feet ~27% darker/cooler, crown/shoulders ~11% warmer, strictly clamped to `[0, 1]`); `occludeApart()` keeps `gradient: false` so terrain stays consistent with Phase 6.
+
+| File in `web/assets/` | Bytes | Triangles | Nodes | Bounds (y) | Key Changes |
+| --- | --- | --- | --- | --- | --- |
+| `cartographer.glb` | 159,372 | 2,902 | 8 (`torso` 840, `cloak` 472, `head` 590, `arm_l` 148, `arm_r` 148, `lamp` 212, `leg_l` 246, `leg_r` 246) | `0.000..0.717` | Plinth removed; separate boots on `y = 0`; deep cobalt-indigo cloak (`#243d73`), cream-parchment hat (`#efe1c2`) tilted back `+14°`, bright ochre trim/collar/hatband (`#e8b048`); added articulated `arm_l` |
+| `mason.glb` | 212,824 | 2,968 | 7 (`pelvis` 184, `torso` 812, `head` 460, `arm_l` 538, `arm_r` 538, `leg_l` 218, `leg_r` 218) | `0.000..0.715` | Plinth removed; heavy armored boots on `y = 0`; weathered steel upper plates (`#707b8a`), brighter burnished-brass pauldron caps (`#dfa744` / `#f5cb6c`), stronger furnace glow (`#ff9c38`, 2.6) |
+| `wraith.glb` | 202,432 | 2,168 | 4 (`body` 1,100, `arms` 112, `ribbons` 828, `core` 128) | `0.000..0.878` | Split shell into `body`, `arms`, `ribbons` plus `core` for floating glide lean and orbiting ribbon animation |
+| `citadel_kit.glb` | 134,092 | 1,560 | 8 pieces (`<= 280` tris each) | `0.000..1.031` | `push_block` (`280` tris) upgraded to dressed slate (`#525864` / `#6a7280`) with inlaid brass corner brackets & grips for immediate contrast beside pale Citadel walls |
+| `canyon_kit.glb` | 126,064 | 1,530 | 9 pieces (`<= 280` tris each) | `0.000..1.034` | `lens` (`112` tris) enriched with stepped brass bezel & faceted crystal crown |
+
+Limits in `assets/baku/build.mjs` tightened to `cartographer: 3000`, `mason: 3000`, `wraith: 3000`. All 5 rebuilt assets passed `verify.mjs` with `0` slivers and `0` faults.
+
+## Phase 8 — Cartographer Hem Clearance & Boot Readability (`folded-atlas-phase-8`)
+
+| File in `web/assets/` | Bytes | Triangles | Nodes | Bounds (y) | Key Changes |
+| --- | --- | --- | --- | --- | --- |
+| `cartographer.glb` | 158,940 | 2,902 | 8 (`torso` 840, `cloak` 472, `head` 590, `arm_l` 148, `arm_r` 148, `lamp` 212, `leg_l` 246, `leg_r` 246) | `0.000..0.717` | Cropped cobalt cloak to mid-thigh (`FOOT = 0.135`, wider front split `mix(0.96, 0.22, ...)`, reduced back flare `+16%`), widened stance (`x = ±0.068`), sturdier/brighter saddle-leather boots (`#8f4f26` / `#c47e42`) so alternating strides clear the hem unmistakably at 47° |
+
+Passed `node assets/baku/verify.mjs` with `0` slivers and `0` faults (bounds `x: -0.190..0.187`, `y: 0.000..0.717`, `z: -0.257..0.203`, `sha256: 61f2b97c4a1c`).
+
 ## Quirks
 
 - `budget.textures: 0` is refused: `budget.textures must be a positive integer`. Leave it out.

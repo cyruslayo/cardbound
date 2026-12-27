@@ -156,8 +156,10 @@ test "a walk goes over each edge, and the picture never jumps" {
     assert j.is_at(0, 0) && j.lifted == Hop {}
     // Halfway through a step over the edge it stands halfway between the two cells.
     j.walk(WEST)
-    j.tick(STROLL_MS * 0.25)
-    j.tick(STROLL_MS * 0.25)
+    j.tick(STROLL_MS * 0.125)
+    j.tick(STROLL_MS * 0.125)
+    j.tick(STROLL_MS * 0.125)
+    j.tick(STROLL_MS * 0.125)
     assert std.f32.abs(j.walker().0.col + 0.5) < 0.01
 }
 
@@ -354,9 +356,9 @@ test "all twelve stars and all seven conches can be come to from the Spire, and 
 }
 
 test "what each of the four riddles opens can not be come to without it" {
-    // The beam round the world: the two inner stars of the Archipelago.
+    // The beam round the world: the inner court of the Archipelago. The shrine on its outer pier asks for nothing.
     let dark = without_law(Laws { colours: 15 - bit(CRIMSON) })
-    assert !dark.stars[6] && !dark.stars[7] && dark.stars[9] && dark.stars[10] && dark.stars[5]
+    assert dark.stars[6] && !dark.stars[7] && dark.stars[9] && dark.stars[10] && dark.stars[5]
     // The boulders: the island of the Shoals.
     let still = without_law(Laws { skipping: false })
     assert !still.stars[9] && still.stars[6] && still.stars[10] && still.stars[5]
@@ -376,7 +378,7 @@ test "the lamp, both boulders, the mirror and the stone all have to be moved" {
     for i in 0..whole.things.len() {
         if whole.things[i].fixed { continue }
         let star: u64 = match whole.things[i].kind {
-            EMITTER => 6
+            EMITTER => 7
             BOULDER => 9
             PUSH_BLOCK => 5
             _ => 10
@@ -390,7 +392,7 @@ test "the lamp, both boulders, the mirror and the stone all have to be moved" {
 }
 
 /// Nobody has to be told that the stars near the Spire can be walked to at once.
-test "six stars and three conches are open from the start" {
+test "seven stars and three conches are open from the start" {
     let w = overworld()
     let cells = w.flood(w.start(), w.glow(w.start()))
     let stars: u64 = 0
@@ -400,7 +402,7 @@ test "six stars and three conches are open from the start" {
         heard += 1
         break
     } } }
-    assert stars == 6 && heard == 3
+    assert stars == 7 && heard == 3
 }
 
 fn play() -> Journey { Journey.begin(overworld()) }
@@ -426,8 +428,21 @@ test "the beam goes west out of the Canyons and opens the Archipelago from the e
     assert shaft.from == j.world.cell(5, 9) && shaft.dir == WEST && shaft.long == 12
     for col in [4u64, 1, 0, 31, 30, 29, 28, 27] { assert light.lit[j.world.cell(col, 9)] }
     assert j.events & CRIMSON_TURN != 0
-    assert j.tap(26, 8) > 0 && j.is_at(26, 8)
+    assert j.tap(26, 10) > 0 && j.is_at(26, 10)
     assert j.lifted.x == 26 - 32
+}
+
+test "whoever walks east from the Spire comes to a shrine of the Archipelago before the red gate" {
+    let j = play()
+    let shrine = j.world.stars[6].at
+    assert j.world.stars[6].room == 6 && j.world.stars[6].land == ARCHIPELAGO && j.world.biome[shrine] == ARCHIPELAGO
+    // Straight on until the sea, and then a few steps along the pier, with nothing moved and the gate still shut.
+    j.go(">>>>>>")
+    assert j.tap(22, 10) > 0 && j.tap(22, 10) == 0 && j.place.at == shrine
+    assert j.lifted == Hop { x: 22, y: 10 } && j.past.len() == 0
+    assert !j.world.glow(j.place).lit[j.world.cell(28, 9)] && j.visited[6]
+    // Star VIII and the court round it are still behind the gate.
+    assert !j.world.flood(j.place, j.world.glow(j.place)).contains(j.world.stars[7].at)
 }
 
 test "two boulders make a dry way over the strait" {

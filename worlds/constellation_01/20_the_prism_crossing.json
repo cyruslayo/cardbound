@@ -1,0 +1,29 @@
+{
+  "numeral": "XX",
+  "slot": 19,
+  "title": "The Prism Crossing",
+  "idea": "The light that throws the boulder through the headland throws her after it, and the boulder is where she lands.",
+  "front": [
+    "_..C...___",
+    "_.@..___X.",
+    "_.@.O_#~~.",
+    "_.__._#~~~",
+    "______#~~~",
+    "_______~~~",
+    "________~_"
+  ],
+  "lands": [
+    "1111111333",
+    "1111111333",
+    "1111111333",
+    "1111111333",
+    "1111111333",
+    "1111111333",
+    "1111111333"
+  ],
+  "lamps": [
+    {"at": [1, 1], "colour": "violet", "way": "east", "loose": true},
+    {"at": [4, 0], "colour": "emerald", "way": "south", "loose": true}
+  ],
+  "star": {"col": 7, "row": 16, "land": 4}
+}

@@ -1,0 +1,20 @@
+{
+  "numeral": "XVI",
+  "slot": 15,
+  "title": "Shadow Relay",
+  "idea": "Her shadow opens the door. The Wraith has none, so it can stand in the doorway and let the light run on.",
+  "front": [
+    "______X__",
+    "../.._m__",
+    ".._#_#.__",
+    "..@#um.W_",
+    "C.@#s#.._",
+    "........_",
+    "____.____"
+  ],
+  "lands": 1,
+  "lamps": [
+    {"at": [4, 6], "colour": "gold", "way": "north"}
+  ],
+  "star": {"col": 11, "row": 10, "land": 1}
+}

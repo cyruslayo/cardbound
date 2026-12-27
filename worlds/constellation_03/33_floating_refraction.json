@@ -1,0 +1,37 @@
+{
+  "numeral": "XXXIII",
+  "slot": 32,
+  "title": "Floating Refraction",
+  "sanctuary": "prism",
+  "idea": "Push the 90-degree mirror prism aboard the Cedar Drift-Raft and sail it along the foam current into the Emerald Phase Beam to bend phase light straight through the thick sandstone seawall.",
+  "front": [
+    "_____@X@__",
+    "___o.###__",
+    "__oCo###__",
+    "__o/oo.___",
+    "..oR>>~@__",
+    "___^<<<___",
+    "__________"
+  ],
+  "lands": [
+    "1111111111",
+    "1113111111",
+    "1131311111",
+    "1131331111",
+    "1133333311",
+    "1113333311",
+    "1111111111"
+  ],
+  "lamps": [
+    {
+      "at": [0, 4],
+      "colour": "emerald",
+      "way": "east"
+    }
+  ],
+  "star": {
+    "col": 11,
+    "row": 13,
+    "land": 1
+  }
+}

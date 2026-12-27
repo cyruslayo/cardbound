@@ -1,0 +1,17 @@
+{
+  "numeral": "XIV",
+  "slot": 13,
+  "title": "The Hidden Reverse",
+  "idea": "The stone that is missing lies on the back of the paper. It has to come off the flap before the flap can go back, and then it crosses the crease by hand.",
+  "front": [
+    "__..___=X",
+    "_......._",
+    "_..o....p",
+    "_..______",
+    "_C.._____",
+    "__.._____"
+  ],
+  "lands": 0,
+  "fold": {"side": "right", "back": ["__", "..", "Bo", "__", "__", "__"], "lands": 0},
+  "star": {"col": 10, "row": 1, "land": 0}
+}

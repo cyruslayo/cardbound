@@ -12,10 +12,13 @@
 /// Running water is water. A raft or a sunken boulder makes a dry place in it: see `folded_tides.blood`. What Standing Mirrors do
 /// is in `folded_mirrors.blood`.
 ///
-/// * Of the companions, only the Cartographer may stand on the Exit, so that no other can ever be shut in there.
+/// * Of the companions, only the Cartographer may stand on the Exit, so that no other can ever be shut in there. An Ancient Obelisk is an exit in every
+///   way. Play ends on either, and `Room.win_kind` tells which it was.
 ///
 /// Violet light throws whoever rests in it straight along the beam, over void, water and bathed walls, to the last floor before
-/// something is in the way. It throws companions, stones and boulders. An Echo has no weight to throw, and mirrors and emitters stand firm, as a beam is there to be bent.
+/// something is in the way. It throws companions, Echoes, and everything that can be pushed. Lamps, mirrors and Echoes stand firm on open
+/// floor, as a beam is there to be bent, and are only thrown from a brink: where the next cell on the way that the light was going is no floor for
+/// them, but void, water or a bathed wall. No lamp is thrown by its own light.
 /// If no floor lies further on, or the light also comes back the other way, it throws nobody.
 namespace cardbound.folded
 
@@ -83,12 +86,20 @@ pub fn Room.start(room: Room) -> State {
     begun.state
 }
 
+/// Everything where it was drawn, before any light or water has moved it, on one side of the flap or the other. The Studio shows this.
+pub fn Room.laid_out(room: Room, folded: bool) -> State {
+    let s = State { cast: room.cast, folded }
+    for i in 0..room.count { s.props[i] = room.props[i].at }
+    if !folded { for i in 0..room.count { if room.props[i].back && !room.props[i].fixed { s.asleep += 1 << i.to_u32() } } }
+    s
+}
+
 /// Whether somebody can stand in a cell, if nobody else does. `kind` is a companion or a kind of prop.
 pub fn Room.admits(room: Room, s: State, light: Light, kind: u8, cell: u8) -> bool {
     let held = light.who[cell.to_u64()] != NOBODY
     match room.floor_at(cell, s.folded) {
         FLOOR | PLATE | SEAL => true
-        EXIT => kind == CARTOGRAPHER
+        EXIT | SECRET_EXIT => kind == CARTOGRAPHER
         WALL => room.laws.phasing && light.shows(cell, EMERALD)
         GILDED_GATE => light.gilded || held
         CRIMSON_GATE => light.shows(cell, CRIMSON) || held
@@ -97,7 +108,7 @@ pub fn Room.admits(room: Room, s: State, light: Light, kind: u8, cell: u8) -> bo
         VOID | PILLAR => false
         // Water. A raft has room for one, and a sunken boulder takes nothing that is pushed.
         _ => match room.kind_of(s, light.deck[cell.to_u64()]) {
-            RAFT => (kind == CARTOGRAPHER || kind == MASON || is_standing_mirror(kind)) && !held
+            RAFT => (kind == CARTOGRAPHER || kind == MASON || is_raft_mirror(kind)) && !held
             BOULDER => kind <= WRAITH && (room.laws.stepping || kind == WRAITH)
             _ => kind == WRAITH
         }
@@ -156,7 +167,7 @@ pub fn Room.stride(room: Room, s: State, light: Light, who: u8, dir: u8) -> Opti
     to.cast[who.to_u64()] = goal
     to.active = who
     let done = Stride { state: to, stepped: to, pushed: moved.0, phased: room.floor_at(goal, s.folded) == WALL, splashes: [moved.1, NOBODY] }
-    if s.echo != NOWHERE { room.echo_steps(s, light, dir, mut done) }
+    if s.echo != NOWHERE { if !room.echo_steps(s, light, dir, mut done) { return .None } }
     room.finish(s, move done, dir)
 }
 
@@ -220,7 +231,19 @@ pub fn Room.settle(room: Room, mut done: Stride) {
             done.state = room.after(done.state, flight)
         }
     }
-    done.state.won = room.floor_at(done.state.cast[0], done.state.folded) == EXIT
+    // Only a draft can be without the Cartographer.
+    done.state.won = done.state.cast[0] != NOWHERE && is_way_out(room.floor_at(done.state.cast[0], done.state.folded))
+}
+
+pub fn is_way_out(floor: u8) -> bool { floor == EXIT || floor == SECRET_EXIT }
+
+pub const STAR_AWAKENED: u32 = 1
+pub const OBELISK_CLAIMED: u32 = 2
+
+/// How a play was won: 0 it is not, 1 on the Exit, 2 on an Ancient Obelisk. It follows from the ground that the Cartographer stands on.
+pub fn Room.win_kind(room: Room, s: State) -> u32 {
+    if !s.won { return 0 }
+    if room.floor_at(s.cast[0], s.folded) == SECRET_EXIT { OBELISK_CLAIMED } else { STAR_AWAKENED }
 }
 
 priv fn Room.has_violet(room: Room, s: State) -> bool {
@@ -235,17 +258,30 @@ pub fn Room.after(room: Room, s: State, flight: Flight) -> State {
         to.cast[flight.who.to_u64()] = flight.to
         return to
     }
+    if flight.who == TWIN {
+        to.echo = flight.to
+        return to
+    }
     let i = flight.who.to_u64() - 3
     to.props[i] = flight.to
     if !flight.sails { return to }
     for k in 0..3u64 { if s.cast[k] == s.props[i] { to.cast[k] = flight.to } }
     for k in 0..room.count {
-        if k != i && s.props[k] == s.props[i] && is_standing_mirror(room.props[k].kind) && room.is_awake(s, k) { to.props[k] = flight.to }
+        if k != i && s.props[k] == s.props[i] && is_raft_mirror(room.props[k].kind) && room.is_awake(s, k) { to.props[k] = flight.to }
     }
     to
 }
 
-/// The first that violet light is about to throw: companions before stones.
+/// Whether violet light may throw a kind of thing. A raft lies too low.
+priv fn Room.is_thrown(room: Room, kind: u8) -> bool {
+    match kind {
+        PUSH_BLOCK | BOULDER => room.laws.throws_stone
+        RAFT => false
+        _ => room.laws.throws_tools
+    }
+}
+
+/// The first that violet light is about to throw: companions, then an Echo, then things.
 priv fn Room.next_flight(room: Room, s: State, light: Light) -> Option<Flight> {
     if room.laws.throws_cast {
         for who in 0..3u8 {
@@ -253,14 +289,15 @@ priv fn Room.next_flight(room: Room, s: State, light: Light) -> Option<Flight> {
             if room.landing_of(s, light, who, s.cast[who.to_u64()]) is .Some(to) { return .Some(Flight { who, to }) }
         }
     }
-    if room.laws.throws_stone {
-        for i in 0..room.count {
-            let kind = room.props[i].kind
-            if (kind != PUSH_BLOCK && kind != BOULDER) || room.props[i].fixed || !room.is_awake(s, i) { continue }
-            // A boulder that has sunk lies too deep.
-            if light.who[s.props[i].to_u64()] != i.to_u8() + 3 { continue }
-            if room.landing_of(s, light, kind, s.props[i]) is .Some(to) { return .Some(Flight { who: i.to_u8() + 3, to }) }
-        }
+    if room.laws.throws_tools && s.echo != NOWHERE {
+        if room.landing_of(s, light, TWIN, s.echo) is .Some(to) { return .Some(Flight { who: TWIN, to }) }
+    }
+    for i in 0..room.count {
+        let kind = room.props[i].kind
+        if !room.is_thrown(kind) || room.props[i].fixed || !room.is_awake(s, i) { continue }
+        // A boulder that has sunk lies too deep.
+        if light.who[s.props[i].to_u64()] != i.to_u8() + 3 { continue }
+        if room.landing_of(s, light, kind, s.props[i]) is .Some(to) { return .Some(Flight { who: i.to_u8() + 3, to }) }
     }
     .None
 }
@@ -275,14 +312,21 @@ priv fn Room.landing_of(room: Room, s: State, light: Light, kind: u8, cell: u8) 
     let dir: u8 = 0
     while pull / bit(dir) % 2 == 0 { dir += 1 }
     let found: Option<u8> = .None
+    let grips = !(kind <= WRAITH || kind == PUSH_BLOCK || kind == BOULDER)
+    let at_first = true
     let at = cell
     loop {
         let .Some(next) = room.beside(at, dir) else { break }
-        if light.pull[next.to_u64()] / bit(dir) % 2 == 0 || light.who[next.to_u64()] != NOBODY { break }
+        if light.who[next.to_u64()] != NOBODY || !room.lets_by(s, light, VIOLET, next) { break }
         at = next
         // Nobody is left inside a wall, and nobody falls: the landing has to be floor.
-        if room.floor_at(at, s.folded) != WALL && room.admits(s, light, kind, at) { found = .Some(at) }
-        else if kind == BOULDER && room.is_open_water(s, light, at) { found = .Some(at) }
+        let rests = if kind == TWIN { room.admits_echo(s, light, s.echo_of, at) } else { room.admits(s, light, kind, at) }
+        if room.floor_at(at, s.folded) != WALL && rests {
+            // It grips the floor, and there is more of it right ahead.
+            if grips && at_first { return .None }
+            found = .Some(at)
+        } else if kind == BOULDER && room.is_open_water(s, light, at) { found = .Some(at) }
+        at_first = false
     }
     // One that comes down on water skips on.
     if kind == BOULDER && found is .Some(end) && room.is_open_water(s, light, end) { return .Some(room.skip_from(s, light, end, dir)) }

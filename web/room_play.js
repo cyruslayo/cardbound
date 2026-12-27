@@ -1,0 +1,276 @@
+// One room in play: what is asked of Blood, what is drawn, and what a finger means. The game and the Studio both play rooms with this, so that a room
+// behaves the same wherever it is tried. What stands round the picture belongs to whoever holds this.
+
+import { DEEDS } from "./audio.js";
+import { biomeIn, floorIn } from "./fold_file.js";
+import { apply } from "./gl_math.js";
+
+export const UNDO = 5, RESET = 6, FOLD = 7, REFLECT = 8, CYCLE = 9, CHOOSE = 10;
+export const KEYS = { w: 1, arrowup: 1, d: 2, arrowright: 2, s: 3, arrowdown: 3, a: 4, arrowleft: 4, z: UNDO, backspace: UNDO, r: RESET, f: FOLD, " ": FOLD, e: REFLECT, tab: CYCLE, 1: 10, 2: 11, 3: 12 };
+export const CAST = [{ name: "Cartographer", ring: "#c8922e" }, { name: "Iron Mason", ring: "#d9601a" }, { name: "Glass Wraith", ring: "#1593a8" }];
+/** What asking a mirror would do, by what `folded_read_shores` calls it. */
+export const ASKING = ["", "Reflect", "Call Echo", "Release Echo"];
+const LANDS = ["Paper Citadel", "Prism Canyons", "Mirror Archipelago", "Tiderunner Shoals"];
+const STATE_FLOATS = 706, SHORE_FLOATS = 16, BYTES = 4096;
+/** How far round the camera stands where a mirror faces left and right, so that its glass can be looked into. Less on a phone, where width is dear. */
+const ASIDE = -17, ASIDE_NARROW = -10, DEGREE = Math.PI / 180;
+/** How far a finger may wobble in a tap, and how close to a companion one has to land, in pixels of the page. */
+export const WOBBLE = 10, NEAR = 30;
+
+/** Starts Blood, and lends it memory: `alloc` for good, and `give` for the length of one call. */
+export async function wakeBlood(url = "./cardbound.wasm") {
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`HTTP ${response.status} loading cardbound.wasm`);
+  const blood = (await WebAssembly.instantiate(await response.arrayBuffer(), {})).instance.exports;
+  blood.__wasm_call_ctors?.();
+  const alloc = (bytes) => {
+    const pointer = blood.blood_alloc(bytes, 16) >>> 0;
+    if (pointer === 0) throw new Error("blood_alloc failed");
+    return pointer;
+  };
+  /** Calls `use` with where the bytes lie and how many they are. */
+  const give = (bytes, use) => {
+    const size = Math.max(bytes.length, 1), pointer = alloc(size);
+    try {
+      new Uint8Array(blood.memory.buffer, pointer, bytes.length).set(bytes);
+      return use(pointer, bytes.length);
+    } finally {
+      blood.blood_free(pointer, size);
+    }
+  };
+  return { blood, alloc, give };
+}
+
+/** Rooms as text for a link. Blood says what is good, and these only carry bytes to it. */
+export function codes({ blood, alloc, give }) {
+  const out = alloc(BYTES), taken = (long) => new Uint8Array(blood.memory.buffer, out, long).slice();
+  return {
+    /** The code of a room's file, or "" if there is anything wrong with it. */
+    write: (file) => new TextDecoder().decode(taken(give(file, (at, long) => blood.folded_write_code(at, long, out, BYTES)))),
+    /** The file of a code, or null if it is no code of a good room. */
+    read(code) {
+      const letters = new TextEncoder().encode(code);
+      if (!letters.length || letters.length > BYTES) return null;
+      const long = give(letters, (at, count) => blood.folded_read_code(at, count, out, BYTES));
+      return long ? taken(long) : null;
+    },
+    /** What the address of this page carries: undefined if no room, null if a damaged one, and else its file. */
+    fromHash(hash) {
+      const found = /^#room=(.*)$/s.exec(hash);
+      if (!found) return undefined;
+      let code = found[1];
+      try { code = decodeURIComponent(code); } catch { /* Then it is no code either, and Blood says so. */ }
+      return this.read(code.trim());
+    },
+  };
+}
+
+/** The name of the lands that a room lies in. */
+export const nameLands = (lands) => (lands.length > 3 ? "Four Lands" : lands.length > 1 ? lands.map((land) => LANDS[land]?.split(" ")[1]).join(" × ") : LANDS[lands[0]] ?? "Uncharted");
+
+export class RoomPlay {
+  route = [];
+  room = null;
+  lands = [];
+  /** How the room was won: 0 not yet, 1 its star is awake, 2 its Ancient Obelisk is claimed. */
+  get winKind() { return this.blood.folded_win_kind(this.game); }
+  /** Whether there is a Standing Mirror about, whose button needs its place. */
+  mirrored = false;
+  renderer = null;
+  #floats;
+  #tides;
+  #bytes;
+
+  constructor({ blood, alloc, give, foley, camera, canvas }) {
+    Object.assign(this, { blood, give, foley, camera, canvas, game: blood.folded_init(0n) });
+    [this.#floats, this.#tides, this.#bytes] = [alloc(STATE_FLOATS * 4), alloc(SHORE_FLOATS * 4), alloc(BYTES)];
+    camera.limits = { diorama: 47 * DEGREE, overhead: 88 * DEGREE, yaw: 40 * DEGREE, lowest: 20 * DEGREE, highest: 84 * DEGREE, reach: 120 };
+    camera.pitch = camera.limits.diorama;
+  }
+
+  // Views are made fresh each time: older ones break if WebAssembly memory grows.
+  readState() {
+    this.blood.folded_read_state(this.game, this.#floats, STATE_FLOATS);
+    return new Float32Array(this.blood.memory.buffer, this.#floats, STATE_FLOATS);
+  }
+  readShores() {
+    this.blood.folded_read_shores(this.game, this.#tides, SHORE_FLOATS);
+    return new Float32Array(this.blood.memory.buffer, this.#tides, SHORE_FLOATS);
+  }
+  #read(long) { return new Uint8Array(this.blood.memory.buffer, this.#bytes, long).slice(); }
+  #readRoom() {
+    const data = this.#read(this.blood.folded_read_room(this.game, this.#bytes, BYTES)), [width, height, foldMode, flap] = data, area = width * height;
+    return { width, height, foldMode, flap, floors: data.subarray(4, 4 + area), backs: data.subarray(4 + area, 4 + area * 2) };
+  }
+  get title() { return new TextDecoder().decode(this.#read(this.blood.folded_read_title(this.game, this.#bytes, BYTES))); }
+  /** The file of any room that Blood knows by a number, or null. */
+  file(id) { const long = this.blood.folded_slot_file(this.game, id, this.#bytes, BYTES); return long ? this.#read(long) : null; }
+
+  /** Deals a room by its number, or from the bytes of any FOLD file. Returns whether there was one, and changes nothing if not. */
+  open(id) { return this.blood.folded_open_room(this.game, id) === 1; }
+  deal(file) { return this.give(file, (at, long) => this.blood.folded_load_binary(this.game, at, long)) === 1; }
+
+  /** Lays out a room that is still being drawn, as it is before anything moves. */
+  sketch(file, folded) { return this.give(file, (at, long) => this.blood.folded_load_draft(this.game, at, long, folded ? 1 : 0)) === 1; }
+
+  /** Puts whatever room Blood holds on the screen. With `keep` it is the last one with something altered, and nobody looks away from it. */
+  show(keep = false) {
+    const state = this.readState(), room = (this.room = this.#readRoom());
+    this.renderer.load(room, keep);
+    const kinds = Array.from({ length: state[11] }, (_, i) => state[34 + i * 6]);
+    this.mirrored = kinds.some((kind) => kind >= 7 && kind <= 10);
+    this.camera.home = kinds.some((kind) => kind === 7 || kind === 9) ? (this.canvas.clientWidth < 760 ? ASIDE_NARROW : ASIDE) * DEGREE : 0;
+    if (!keep) this.camera.look(this.camera.overhead);
+    this.lands = [...new Set([...room.floors, ...room.backs].filter((cell) => floorIn(cell)).map(biomeIn))].sort();
+    // The trees of the Archipelago lean out past its edge.
+    this.camera.reach = [room.width / 2 + (this.lands.includes(2) ? 0.35 : 0), room.height / 2];
+    this.halt();
+  }
+
+  halt() {
+    this.route = [];
+    this.renderer.stage.target = null;
+  }
+
+  send(action) {
+    this.halt();
+    this.foley.unlock();
+    this.blood.folded_input(this.game, action);
+  }
+
+  /** Answers a key that is in KEYS. One held down goes on once the last step is over, but folds and switches only once. */
+  press(action, repeated) {
+    if (!repeated || (action <= UNDO && !this.readState()[10])) this.send(action);
+  }
+
+  /** What is under a point of the page: a companion, or a cell. */
+  pick([x, y]) {
+    const state = this.readState(), { camera, room } = this, { stage } = this.renderer, wide = this.canvas.clientWidth, high_ = this.canvas.clientHeight;
+    let who = -1, least = NEAR;
+    for (let i = 0; i < 3; i++) {
+      const spot = stage.spot(state, i);
+      if (!spot) continue;
+      const [sx, sy] = apply(camera.view, spot), far = Math.hypot((sx + 1) / 2 * wide - x, (1 - sy) / 2 * high_ - y);
+      // On a small screen a cell may be narrower than that, and its neighbours have to stay in reach: above all the one behind,
+      // whose middle is hardly further from this chest than the companion's own feet.
+      const [ex] = apply(camera.view, [spot[0] + 0.5, spot[1], spot[2]]), limit = Math.min(least, Math.max((ex - sx) / 2 * wide * 0.8, 10));
+      if (far < limit) [who, least] = [i, far];
+    }
+    const { col, row, inside: within } = this.cellAt([x, y]), inside = within && stage.island.floorAt(col, row, state[1] === 1) !== 0;
+    // The cell somebody stands on is theirs too, down to their feet.
+    if (who < 0) who = [0, 1, 2].findIndex((i) => state[16 + i * 6] && Math.round(state[17 + i * 6]) === col && Math.round(state[18 + i * 6]) === row);
+    // The silver ghost, and the glass that leads to it, stand taller than their cells.
+    const { ghost } = stage, half = stage.island.half;
+    const near = ({ col: c, row: r }, high) => {
+      const spot = [c - half[0], high, r - half[1]], [sx, sy] = apply(camera.view, spot), [ex] = apply(camera.view, [spot[0] + 0.5, high, spot[2]]);
+      return Math.hypot((sx + 1) / 2 * wide - x, (1 - sy) / 2 * high_ - y) < Math.max((ex - sx) / 2 * wide * 0.8, 10);
+    };
+    const own = 16 + state[2] * 6, beside = ghost && Math.abs(ghost.mirror.col - state[own + 1]) + Math.abs(ghost.mirror.row - state[own + 2]) < 1.5;
+    const is = (place) => inside && col === place.col && row === place.row;
+    // Right beside a mirror, a tap on it leans on it, as on anything else that can be pushed.
+    const across = Boolean(ghost) && (is(ghost) || near(ghost, 0.42) || (!beside && (is(ghost.mirror) || near(ghost.mirror, 0.42))));
+    return { who, cell: inside ? { col, row } : null, state, across };
+  }
+
+  /** The cell that a point of the page falls on, whatever lies there, and whether that is still part of the room. */
+  cellAt([x, y]) {
+    const { from, way } = this.camera.screenToWorldRay(x, y, this.canvas.clientWidth, this.canvas.clientHeight), t = -from[1] / way[1], { room } = this;
+    const col = Math.round(from[0] + way[0] * t + (room.width - 1) / 2), row = Math.round(from[2] + way[2] * t + (room.height - 1) / 2);
+    return { col, row, inside: t > 0 && col >= 0 && row >= 0 && col < room.width && row < room.height };
+  }
+
+  /** Taps a point: leads another companion, asks a mirror, or walks. */
+  tap(point) {
+    this.foley.unlock();
+    const { who, cell, state, across } = this.pick(point);
+    if (who >= 0 && who !== state[2]) return this.send(CHOOSE + who);
+    if (state[5]) return;
+    if (across) return this.send(REFLECT);
+    if (!cell) return;
+    const steps = this.blood.folded_find_walk_path(this.game, cell.col, cell.row, this.#bytes, BYTES);
+    if (steps) {
+      this.halt();
+      this.route = [...this.#read(steps)];
+      this.renderer.stage.target = cell;
+      return;
+    }
+    // Right beside whoever has the move, lean on it, to show that it will not give.
+    const own = 16 + state[2] * 6, dx = cell.col - Math.round(state[own + 1]), dy = cell.row - Math.round(state[own + 2]);
+    if (Math.abs(dx) + Math.abs(dy) === 1) this.send(dx === 1 ? 2 : dx === -1 ? 4 : dy === 1 ? 3 : 1);
+    else this.foley.play(DEEDS.BUMP);
+  }
+
+  /** Lets time pass, walks on along the route, and returns how things stand then. */
+  tick(ms) {
+    const { blood, game } = this;
+    blood.folded_tick(game, ms);
+    const events = blood.folded_take_events(game);
+    if (events) this.foley.play(events);
+    // A step at a time, and no further once anything out of the ordinary has happened.
+    if (events & (DEEDS.LAUNCH | DEEDS.BUMP | DEEDS.REFLECT | DEEDS.SAIL)) this.halt();
+    const state = this.readState();
+    if (this.route.length && !state[10]) {
+      blood.folded_input(game, this.route.shift());
+      return this.readState();
+    }
+    if (!this.route.length && this.renderer.stage.target && !state[10]) this.halt();
+    return state;
+  }
+
+  #framed = "";
+  /** Makes the next frame look for the right distance again. */
+  reframe() { this.#framed = ""; }
+  /** Poses the island as it stands, and draws it on a canvas of the given shape. */
+  draw(ms, clock, still, state = this.readState()) {
+    const { camera, canvas, renderer } = this, { stage } = renderer;
+    stage.still = still;
+    stage.pose(state, Math.min(ms, 100), clock, this.readShores());
+    camera.tick(ms);
+    camera.corners = stage.corners;
+    // Finding the right distance takes a while, and most frames stand where the last one did.
+    const framing = [canvas.width / canvas.height, camera.pitch, camera.yaw, camera.zoom, camera.approach, camera.room, camera.aside, camera.reach, camera.corners].join(), moved = framing !== this.#framed;
+    if (moved) camera.frame(canvas.width / canvas.height);
+    this.#framed = framing;
+    renderer.draw(camera, clock);
+    return moved;
+  }
+}
+
+/** Finds how many pixels to draw. High gives up some of its sharpness if frames come late, and takes it back when they have not for a while. */
+export class Pace {
+  crisp = false;
+  /** Whether the whole world is in view. It has far more to fill than a room. */
+  wide = false;
+  #sharpness = 1;
+  #seen = 0;
+  #late = 0;
+  #smooth = 0;
+  #patience = 4;
+  constructor(canvas) { this.canvas = canvas; }
+  fresh() { this.#sharpness = 1; this.#seen = this.#late = this.#smooth = 0; this.#patience = 4; }
+  tick(ms) {
+    if (!this.crisp && !document.hidden && ms <= 250) this.#judge(ms);
+    this.#resize();
+  }
+  #judge(ms) {
+    this.#seen++;
+    if (ms > 1000 / 48) this.#late++;
+    if (this.#seen < 45) return;
+    const share = this.#late / this.#seen;
+    this.#seen = this.#late = 0;
+    this.#smooth = share < 0.03 ? this.#smooth + 1 : 0;
+    if (share > 0.1 && this.#sharpness > 0.65) this.#sharpness -= 0.1;
+    else if (this.#smooth >= this.#patience && this.#sharpness < 0.95) { this.#sharpness += 0.1; this.#smooth = 0; this.#patience *= 2; }
+  }
+  #resize() {
+    // From this width on, Crisp draws a little under one pixel for each of the page's: integrated graphics can not fill more in time.
+    const { canvas } = this, dense = window.devicePixelRatio || 1, ratio = this.crisp ? Math.min(dense, 1) * (canvas.clientWidth > 1440 ? (this.wide ? 0.80 : 0.85) : 1) : Math.min(dense, 2) * this.#sharpness;
+    const width = Math.max(1, Math.round(canvas.clientWidth * ratio)), height = Math.max(1, Math.round(canvas.clientHeight * ratio));
+    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+  }
+}
+
+/** Every model that rooms and the world are made of, by name. */
+export async function fetchModels(names, loadGlb, version) {
+  return Object.fromEntries((await Promise.all(names.map((name) => loadGlb(`./assets/${name}.glb${version}`)))).map((model, i) => [names[i], model]));
+}

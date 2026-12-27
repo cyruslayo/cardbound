@@ -1,0 +1,153 @@
+/// Three laws that are nowhere explained to the player: the Wraith as a backstop, violet light on everything that can be pushed, and
+/// paper that covers what it is folded over. No room is given away here.
+namespace cardbound.folded
+
+const VIOLET_EAST: Lamp = Lamp { col: 0, row: 0, colour: VIOLET, dir: EAST }
+
+/// The same room with the Wraith hovering at a cell.
+fn haunted(room: Room, cell: u8) -> Room {
+    let other = room.clone()
+    other.cast[2] = cell
+    through_file(other)
+}
+
+test "the Wraith stops a skipping boulder one cell short, over still water and running" {
+    for front in [["CO~~~~.X", "........", "........", "........", "........"], ["CO~~>~.X", "........", "........", "........", "........"]] {
+        let room = sketch(front)
+        assert room.play("C>").state.props[0] == cell_of(5, 0)
+        assert haunted(room, cell_of(4, 0)).play("C>").state.props[0] == cell_of(3, 0)
+        // Right at the shore, there is nowhere to go at all.
+        assert haunted(room, cell_of(2, 0)).play("C>").refused == 1
+    }
+}
+
+test "the Wraith stops a raft one cell short, over still water and in a current" {
+    for front in [["CR~~~.X", ".......", ".......", ".......", "......."], ["CR>>>~X", ".......", ".......", ".......", "......."]] {
+        let room = sketch(front)
+        assert room.play("C>>").state.props[0] >= cell_of(4, 0)
+        let held = haunted(room, cell_of(4, 0)).play("C>>")
+        assert held.state.props[0] == cell_of(3, 0) && held.state.cast[0] == cell_of(3, 0) && held.unsteady == 0
+    }
+}
+
+test "the Wraith stops a violet flight before it, over water, a current and dark mist" {
+    // It rests there itself, as it may not be thrown on to the Exit.
+    for front in [["..__.~X", ".......", "C......", ".......", "......."], ["..__.>X", ".......", "C......", ".......", "......."], ["..__.mX", ".......", "C......", ".......", "......."]] {
+        let room = with_lamps(front, [VIOLET_EAST])
+        assert room.play("C>^^").state.cast[0] == cell_of(6, 0)
+        let held = haunted(room, cell_of(5, 0)).play("C>^^")
+        assert held.state.cast[0] == cell_of(4, 0) && held.state.cast[2] == cell_of(5, 0) && held.unsteady == 0
+    }
+    let sea = with_lamps(["..__~~~X", ".O......", ".C......", "........", "........"], [VIOLET_EAST])
+    assert sea.play("C^").state.props[0] == cell_of(6, 0)
+    assert haunted(sea, cell_of(6, 0)).play("C^").state.props[0] == cell_of(5, 0)
+}
+
+const PUSHED: [u8; 9] = [PUSH_BLOCK, MIRROR_SLASH, MIRROR_BACK, EMITTER, MIRROR_VERT, MIRROR_HORIZ, ECHO_VERT, ECHO_HORIZ, BOULDER]
+
+/// A lane of violet light, with one thing below it that the Cartographer pushes up into it.
+fn lane(top: str, kind: u8) -> Room {
+    let room = draw("Lane", 0, [top.clone(), ".......", ".C.....", ".......", "......."])
+    room.light_up(VIOLET_EAST)
+    room.add(Prop { kind, at: cell_of(1, 1), dir: if kind == EMITTER { SOUTH } else { 0 } })
+    through_file(room)
+}
+
+test "violet light throws everything that can be pushed over void and over water" {
+    for kind in PUSHED {
+        for top in ["..__.@X", "..~~.@X"] {
+            let room = lane(top, kind)
+            let done = room.play("C^")
+            assert done.refused == 0 && done.unsteady == 0 && done.state.props[1] == cell_of(4, 0)
+            let firm = room.clone()
+            firm.laws = Laws { throws_stone: false, throws_tools: false }
+            assert firm.play("C^").state.props[1] == cell_of(1, 0)
+        }
+    }
+}
+
+test "lamps and mirrors grip open floor, and stones do not" {
+    for kind in PUSHED {
+        let at = lane(".....@X", kind).play("C^").state.props[1]
+        assert at == (if kind == PUSH_BLOCK || kind == BOULDER { cell_of(4, 0) } else { cell_of(1, 0) })
+    }
+}
+
+test "a boulder thrown on to water skips on, and into a current" {
+    assert lane("..__~~X", BOULDER).play("C^").state.props[1] == cell_of(5, 0)
+    assert lane("..__~>X", BOULDER).play("C^").state.props[1] == cell_of(5, 0)
+}
+
+test "no lamp is thrown by its own light, though another can throw it" {
+    let front = [".__.__|@", "........", "C.......", "........", ".......X"]
+    let own = with_lamps(front, [Lamp { col: 3, row: 0, colour: VIOLET, dir: EAST, loose: true }])
+    assert own.play("Cv").state.props[1] == cell_of(3, 0) && own.play("Cv").unsteady == 0
+    let other = with_lamps(front, [Lamp { col: 3, row: 0, colour: GOLD, dir: SOUTH, loose: true }, Lamp { col: 5, row: 4, colour: VIOLET, dir: WEST }])
+    assert other.start().props[1] == cell_of(3, 0)
+    let struck = with_lamps(["..._.__.", "........", "C.......", "........", ".......X"], [Lamp { col: 4, row: 0, colour: GOLD, dir: SOUTH, loose: true }, Lamp { col: 7, row: 0, colour: VIOLET, dir: WEST }])
+    assert struck.start().props[0] == cell_of(0, 0)
+}
+
+test "violet light throws an Echo, and undo brings it back" {
+    let front = ["........@", "C...I....", "........_", ".........", "X........"]
+    let room = draw("Echo", 0, front)
+    room.floor[cell_of(8, 0).to_u64()] = FLOOR
+    room.light_up(Lamp { col: 8, row: 0, colour: VIOLET, dir: SOUTH })
+    let read = through_file(room)
+    let done = read.play("CE")
+    assert done.refused == 0 && done.unsteady == 0 && done.state.echo == cell_of(8, 4) && done.state.cast[0] == cell_of(0, 1)
+    let game = Game.new(read)
+    game.consult()
+    assert game.state.echo == cell_of(8, 4) && game.take_events() & LAUNCH != 0
+    for i in 0..200 { game.motion.tick(50.0) }
+    assert game.motion.from == game.state
+    game.undo()
+    assert game.state.echo == NOWHERE
+}
+
+/// A room whose left flap comes down, blank, on columns 2 and 3.
+fn papered(top: str, back: [str], lamps: [Lamp]) -> Room {
+    let room = draw("Paper", 0, [top.clone(), ".......", ".....C.", ".......", "X....u."])
+    room.hinge(LEFT_FLAP, CITADEL, back)
+    for lamp in lamps { room.light_up(lamp) }
+    through_file(room)
+}
+
+const BLANK: [str; 5] = ["..", "..", "..", "..", ".."]
+
+test "blank paper folded over wall, void, water, mist or a seal is floor, for feet and for light" {
+    let gold = [Lamp { col: 6, row: 0, colour: GOLD, dir: WEST }]
+    for top in ["..##...", "..__...", "..~~...", "..mm...", "..ss..."] {
+        let room = papered(top, BLANK, gold)
+        let done = room.play("F")
+        assert done.refused == 0
+        let light = room.shine(done.state)
+        for col in 2..4u8 {
+            assert room.admits(done.state, light, CARTOGRAPHER, cell_of(col, 0)) && light.shows(cell_of(col, 0), GOLD)
+        }
+        assert room.play("F C^^<<").state.cast[0] == cell_of(3, 0)
+    }
+    let wall = papered("..##...", BLANK, gold)
+    assert !wall.shine(wall.start()).shows(cell_of(3, 0), GOLD)
+}
+
+test "a seal buried under paper is dark, and opens the Umbral Doors" {
+    let room = papered("..s....", BLANK, [Lamp { col: 6, row: 0, colour: GOLD, dir: WEST }])
+    assert !room.shine(room.start()).umbra
+    let done = room.play("F")
+    assert room.shine(done.state).umbra && !room.shine(done.state).flickers
+    assert !room.shine(room.play("FF").state).umbra
+    // Another that is still lit keeps them shut.
+    let two = papered("..s.s..", BLANK, [Lamp { col: 6, row: 0, colour: GOLD, dir: WEST }])
+    assert !two.shine(two.play("F").state).umbra
+    // Without any seal there is nothing to be dark, and one on the back counts once it is turned up.
+    let none = papered(".......", BLANK, [])
+    assert !none.shine(none.play("F").state).umbra
+    let under = papered(".......", ["s.", "..", "..", "..", ".."], [])
+    assert !under.shine(under.start()).umbra && under.shine(under.play("F").state).umbra
+}
+
+test "what lies loose where the flap comes down still holds it" {
+    let room = papered("..B....", BLANK, [])
+    assert room.play("F").refused == 1
+}

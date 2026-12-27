@@ -14,6 +14,7 @@ priv const LIT_AT: u64 = 514
 pub struct Session {
     id: u32 = 0
     game: Game
+    library: Library = Library {}
 }
 
 /// Pass 0 for a new game on the first room, or a handle to deal its room again. Returns the handle, or 0.
@@ -42,12 +43,12 @@ pub fn folded_load_room(handle: u64, room_id: u32) -> u32 { if room_id < ROOMS {
 @export("folded_open_room")
 pub fn folded_open_room(handle: u64, room_id: u32) -> u32 { open_room(handle, room_id) }
 
-/// Deals a built-in room, read from its own `FOLD` file. Returns 1, or 0 for a bad handle or id, which changes nothing.
+/// Deals a room, read from its own `FOLD` file: one that is built in, or one that was put into a slot. Returns 1, or 0 for a bad handle or id, which
+/// changes nothing.
 priv fn open_room(handle: u64, room_id: u32) -> u32 {
-    if room_id >= ALL_ROOMS { return 0 }
-    let .Some(room) = decode(room_file(room_id)) else { return 0 }
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
     defer { std.hot.box_put<Session>(handle, move session) }
+    let .Some(room) = decode(session.library.file(room_id)) else { return 0 }
     session.id = room_id
     session.game = Game.new(move room)
     1
@@ -112,6 +113,14 @@ pub fn folded_tick(handle: u64, dt_ms: f32) -> bool {
     true
 }
 
+/// How the play was won: 0 it is not yet, 1 its star is awake, 2 the Ancient Obelisk is claimed. 0 as well for a bad handle.
+@export("folded_win_kind")
+pub fn folded_win_kind(handle: u64) -> u32 {
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    session.game.room.win_kind(session.game.state)
+}
+
 /// Returns and clears what has happened since the last call. The bits are in `folded_game.blood`.
 @export("folded_take_events")
 pub fn folded_take_events(handle: u64) -> u32 {
@@ -134,7 +143,7 @@ pub fn folded_find_walk_path(handle: u64, col: u32, row: u32, mut out: [u8]) -> 
 }
 
 /// What of a room never changes: width, height, fold mode, flap width, then a byte for each of its cells row by row, floor + 16
-/// * biome, and as many again for the back of the flap where it lands, 0 everywhere else. Returns the number of bytes, or 0.
+/// * biome, or 64 + 16 * biome for an Obelisk, and as many again for the back of the flap where it lands, 0 everywhere else. Returns the number of bytes, or 0.
 @export("folded_read_room")
 pub fn folded_read_room(handle: u64, mut out: [u8]) -> u32 {
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
@@ -151,8 +160,8 @@ pub fn folded_read_room(handle: u64, mut out: [u8]) -> u32 {
         for col in 0..width {
             let cell = cell_of(col, row).to_u64()
             let at = ROOM_HEAD + row.to_u64() * width.to_u64() + col.to_u64()
-            out[at] = session.game.room.floor[cell] + session.game.room.biome[cell] * 16
-            out[at + area] = session.game.room.back_floor[cell] + session.game.room.back_biome[cell] * 16
+            out[at] = cell_byte(session.game.room.floor[cell], session.game.room.biome[cell])
+            out[at + area] = cell_byte(session.game.room.back_floor[cell], session.game.room.back_biome[cell])
         }
     }
     (ROOM_HEAD + area * 2).to_u32()
@@ -285,7 +294,8 @@ pub fn folded_read_shores(handle: u64, mut out: [f32]) -> u32 {
         out[12] = flag(stage.kind == .Skip)
         if stage.kind == .Sail { out[13] = stage.who.to_f32() - 3.0 }
     }
-    out[14] = flag(session.game.room.is_raft(s, light, s.cast[s.active.to_u64()]))
+    let stands = s.cast[s.active.to_u64()]
+    out[14] = flag(stands != NOWHERE && session.game.room.is_raft(s, light, stands))
     SHORES_LEN.to_u32()
 }
 

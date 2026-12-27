@@ -22,6 +22,20 @@ export const SEAM = 20;
 /** The film of the classic table, without its dark edges. */
 export const DEVELOP_DAY = { vertex: DEVELOP.vertex, fragment: DEVELOP.fragment.replace(HEAD, `${HEAD}#define DAY\n`) };
 
+/** Direct ACES + fast sRGB curve for Torus Crisp so it can render straight to the canvas without the develop pass. */
+export const TO_DISPLAY = `
+vec3 toDisplay(vec3 c) {
+#if defined(TORUS) && defined(CRISP)
+  c *= 0.72;
+  c = max(mix(vec3(dot(c, vec3(0.27, 0.67, 0.06))), c, 1.08), 0.0) + 0.0025;
+  c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+  return sqrt(c);
+#else
+  return c;
+#endif
+}
+`;
+
 const TONES = `
 const vec3 GOLD = vec3(1.0, 0.56, 0.06), EMERALD = vec3(0.06, 0.92, 0.36), VIOLET = vec3(0.50, 0.18, 1.0), CRIMSON = vec3(1.0, 0.07, 0.10);
 `;
@@ -66,10 +80,10 @@ uniform sampler2DShadow uShadowMap;
 uniform sampler2D uCells;   // The light in each cell: gold, emerald, violet and crimson.
 uniform vec3 uEye, uToLight, uTint;
 uniform vec2 uHalf;         // From the middle of the island to the middle of its top left cell.
-uniform vec4 uFade;         // Glow, opacity, which walls (0 all, 1 those of stone, 2 those bathed in emerald) or 3 a ghost of silver or 4 of amethyst, and how much beams tint it.
+uniform vec4 uFade;         // Glow, opacity, which walls (-1 articulated hero character shading, 0 all, 1 those of stone, 2 those bathed in emerald) or 3 a ghost of silver or 4 of amethyst, and how much beams tint it.
 uniform float uTime;
 out vec4 outColour;
-${NOISE}${TONES}${AROUND}${HAZE}
+${NOISE}${TONES}${AROUND}${HAZE}${TO_DISPLAY}
 float sunlit() {
   #ifdef TORUS
   vec2 aside = abs(vShadow.xy - 0.5);
@@ -93,7 +107,7 @@ void main() {
     // Dark in its hollows, so that it stands out on marble as well as on water.
     vec3 pale = echo ? vec3(1.10, 0.84, 1.45) : vec3(1.05, 1.18, 1.32), dark = echo ? vec3(0.17, 0.05, 0.46) : vec3(0.05, 0.13, 0.30);
     vec3 body = mix(dark, pale * (echo ? vec3(0.52, 0.36, 0.72) : vec3(0.46, 0.56, 0.72)), form * form * 0.72 + 0.4 * min(dot(vColour, vec3(0.6)), 1.0));
-    outColour = vec4(mix(body, pale, clamp(rim * 1.1 + band * 0.06 + uFade.x, 0.0, 1.0)), clamp(uFade.y * (0.92 + 0.3 * rim), 0.0, 1.0));
+    outColour = vec4(toDisplay(mix(body, pale, clamp(rim * 1.1 + band * 0.06 + uFade.x, 0.0, 1.0))), clamp(uFade.y * (0.92 + 0.3 * rim), 0.0, 1.0));
     return;
   }
   int surface = int(vSurface.x + 0.5);
@@ -107,20 +121,44 @@ void main() {
   float rough = clamp(vPlace.x, 0.08, 1.0), metal = vPlace.y, glow = vSurface.y + uFade.x;
   vec3 albedo = vColour * uTint;
   if (surface == ${SEAM}) {
-    float along = vPlace.x, shift = sin(along * 5.0 - uTime * 1.6);
-    vec3 thread = mix(vec3(1.0, 0.44, 0.03), mix(vec3(1.0, 0.22, 0.42), vec3(0.45, 0.85, 1.0), 0.5 + 0.5 * sin(along * 3.1 + uTime)), 0.22 + 0.16 * shift);
-    outColour = vec4(thread * (1.55 + 0.5 * shift) * (0.7 + 0.3 * n.y), 0.42 + 0.16 * shift);
+    float along = vPlace.x, shift = sin(along * 4.5 - uTime * 1.4);
+    vec3 thread = mix(vec3(0.95, 0.56, 0.10), vec3(1.12, 0.84, 0.34), 0.5 + 0.5 * shift);
+    outColour = vec4(toDisplay(thread * (1.28 + 0.28 * shift) * (0.75 + 0.25 * n.y)), 0.36 + 0.12 * shift);
     return;
   }
-  float facing = dot(n, uToLight), sun = facing > 0.0 ? facing * sunlit() : 0.0;
+  float facing = dot(n, uToLight), isChar = step(uFade.z, -0.5);
+  float diffTerm = isChar > 0.5 ? clamp((facing + 0.34) / 1.34, 0.0, 1.0) : max(facing, 0.0);
+  float sun = diffTerm > 0.0 ? diffTerm * (isChar > 0.5 ? mix(0.32, 1.0, sunlit()) : sunlit()) : 0.0;
+  vec3 sunColour = isChar > 0.5 ? vec3(1.08, 0.93, 0.75) * 1.48 : vec3(1.04, 0.90, 0.72) * 1.44;
+  vec3 fill = mix(vec3(0.25, 0.25, 0.34), vec3(0.22, 0.36, 0.70), n.y * 0.5 + 0.5);
+  // Light that a sunlit floor throws back up the walls beside it.
+  fill += vec3(0.16, 0.11, 0.06) * (1.0 - abs(n.y));
+  // Subtle dark grazing-angle silhouette edge computed only for hero limbs.
+  float charEdge = 1.0;
+  if (isChar > 0.5) charEdge = mix(1.0, 0.44, pow(1.0 - max(dot(n, toEye), 0.0), 2.4) * 0.68);
+  #ifdef CRISP
+  vec3 colour = albedo * (1.0 - metal) * (sunColour * sun + fill);
+  if (metal >= 0.05) {
+    vec3 half_ = normalize(uToLight + toEye);
+    float spec = pow(max(dot(n, half_), 0.0), mix(18.0, 64.0, 1.0 - rough));
+    vec3 base = mix(vec3(0.04), albedo, metal);
+    colour += base * (spec * 0.6 * sunColour * sun + vec3(0.68, 0.65, 0.60) * 0.65);
+  }
+  // Beams tint whatever is near them. On Torus Crisp, skip cliffs and sub-islets below floor level.
+  #ifdef TORUS
+  if (vWorld.y > -0.05) {
+  #else
+  if (vWorld.y > -0.5) {
+  #endif
+    vec4 light = texture(uCells, (cell + 0.5) / vec2(textureSize(uCells, 0)));
+    float near = exp(-max(vWorld.y - 0.35, 0.0) * 2.5) * smoothstep(-0.5, -0.05, vWorld.y);
+    colour += (albedo * 0.8 + 0.06) * near * (GOLD * light.r * 0.55 + EMERALD * light.g * 0.6 + VIOLET * light.b * 0.75 + CRIMSON * light.a * 0.62) * uFade.w;
+  }
+  #else
   vec3 half_ = normalize(uToLight + toEye);
   float nh = max(dot(n, half_), 0.0), fresnel = pow(1.0 - max(dot(n, toEye), 0.0), 5.0), r2 = rough * rough;
   r2 *= r2;
   float lobe = nh * nh * (r2 - 1.0) + 1.0, shine = min(r2 / (3.1416 * lobe * lobe) * 0.25, 6.0);
-  vec3 sunColour = vec3(1.0, 0.88, 0.70) * 1.42;
-  vec3 fill = mix(vec3(0.30, 0.24, 0.24), vec3(0.24, 0.34, 0.64), n.y * 0.5 + 0.5);
-  // Light that a sunlit floor throws back up the walls beside it.
-  fill += vec3(0.16, 0.11, 0.06) * (1.0 - abs(n.y));
   vec3 base = mix(vec3(0.04), albedo, metal);
   vec3 colour = albedo * (1.0 - metal) * (sunColour * sun + fill);
   colour += base * shine * sunColour * sun;
@@ -135,7 +173,9 @@ void main() {
     float near = exp(-max(vWorld.y - 0.35, 0.0) * 2.5) * smoothstep(-0.5, -0.05, vWorld.y);
     colour += (albedo * 0.8 + 0.06) * near * (GOLD * light.r * 0.55 + EMERALD * light.g * 0.6 + VIOLET * light.b * 0.75 + CRIMSON * light.a * 0.62) * uFade.w;
   }
+  #endif
   colour += albedo * glow;
+  colour *= charEdge;
   // Morning haze gathers under the island.
   colour = mix(colour, vec3(0.50, 0.66, 0.90), smoothstep(-0.5, -4.2, vWorld.y) * 0.8);
   if (uFade.z > 1.5) {
@@ -147,7 +187,11 @@ void main() {
   #ifdef TORUS
   colour = hazed(colour, toEye, length(uEye - vWorld));
   #endif
+  #ifdef CRISP
+  outColour = vec4(toDisplay(colour), uFade.y < 1.0 ? uFade.y : clamp(glow * 0.45, 0.0, 1.0));
+  #else
   outColour = vec4(colour, uFade.y < 1.0 ? uFade.y + (1.0 - uFade.y) * fresnel : clamp(glow * 0.45, 0.0, 1.0));
+  #endif
 }`,
 };
 
@@ -165,10 +209,10 @@ void main() {
 }`,
   fragment: `${HEAD}
 in vec3 vWay;
-uniform vec3 uEye, uToLight;
+uniform vec3 uEye, uToLight, uSkyMood;
 uniform float uTime;
 out vec4 outColour;
-${NOISE}
+${NOISE}${TO_DISPLAY}
 /** One deck of clouds: how thick it is, and how much of the sun reaches it. */
 vec2 deck(vec3 d, float height, float size, float drift, float cover) {
   vec2 p = (uEye.xz + d.xz * (height - uEye.y) / d.y) * size + vec2(uTime * drift, uTime * drift * 0.35);
@@ -192,13 +236,13 @@ void main() {
   vec3 colour = mix(vec3(0.045, 0.27, 0.62), vec3(0.24, 0.56, 0.88), smoothstep(0.0, 0.55, far));
   vec3 gold = vec3(1.7, 1.0, 0.46);
   if (d.y < -0.08) {
+    #ifndef CRISP
     vec2 sea = uEye.xz + d.xz * (-60.0 - uEye.y) / d.y;
     colour += vec3(1.0, 0.9, 0.7) * pow(noise(sea * vec2(0.9, 1.6) + uTime * 0.3) * noise(sea * 0.31 - uTime * 0.05), 3.0) * 0.7;
-    float veiled = smoothstep(0.30, 1.0, far);
-    #ifndef CRISP
     vec2 low = deck(d, -44.0, 0.045, 0.012, 0.5);
     colour = mix(colour, mix(vec3(0.40, 0.58, 0.86), vec3(0.88, 0.90, 0.94), low.y), low.x * 0.6);
     #endif
+    float veiled = smoothstep(0.30, 1.0, far);
     vec2 high = deck(d, -19.0, 0.105, 0.03, 0.56);
     vec3 cloud = mix(vec3(0.58, 0.72, 1.04), vec3(2.3, 2.02, 1.66), high.y);
     colour = mix(colour, cloud, high.x * 0.94);
@@ -208,7 +252,8 @@ void main() {
     colour = mix(gold, vec3(0.12, 0.38, 0.88), smoothstep(-0.02, 0.6, d.y));
     colour += vec3(1.3, 1.0, 0.6) * pow(max(dot(d, uToLight), 0.0), 60.0);
   }
-  outColour = vec4(colour, 0.0);
+  colour *= uSkyMood;
+  outColour = vec4(toDisplay(colour), 0.0);
 }`,
 };
 
@@ -230,10 +275,10 @@ void main() {
   fragment: `${HEAD}
 in vec2 vPlace;
 in float vLong;
-uniform int uKind;       // 0 gold, 1 emerald, 2 violet, 3 crimson, 4 the light that stands over the Exit, 5 a line of sight, 6 the same to an Echo, 7 the light over a star that sleeps.
+uniform int uKind;       // 0 gold, 1 emerald, 2 violet, 3 crimson, 4 the light that stands over the Exit, 5 a line of sight, 6 the same to an Echo, 7 the light over a star that sleeps, 8 the light over an Obelisk.
 uniform float uBright, uTime, uStart;
 out vec4 outColour;
-${NOISE}${TONES}
+${NOISE}${TONES}${TO_DISPLAY}
 void main() {
   float v = vPlace.x, u = vPlace.y + uStart, away = abs(v), halo = pow(max(1.0 - away, 0.0), 2.0), core, more = 0.0;
   vec3 tone;
@@ -267,16 +312,22 @@ void main() {
     float hair = smoothstep(0.16, 0.02, away) * 0.55, mote = fract(u * 1.6 - uTime * 0.55) - 0.5;
     more = smoothstep(0.30, 0.0, length(vec2(mote * 1.5, v * 0.7)));
     float share = clamp(hair + more * 0.9 + halo * 0.10, 0.0, 1.0) * uBright;
-    outColour = vec4(pale * share, share * 0.55);
+    outColour = vec4(toDisplay(pale) * share, share * 0.55);
     return;
   } else {
     float up = vPlace.y / vLong, soft = pow(1.0 - up, 1.6) * smoothstep(1.0, 0.0, away);
-    outColour = vec4((uKind == 7 ? vec3(1.12, 0.52, 0.46) : vec3(1.0, 0.78, 0.36)) * soft * uBright, soft * uBright * 0.42);
+    vec3 pillar = uKind == 7 ? vec3(1.12, 0.52, 0.46) : uKind == 8 ? vec3(0.72, 0.42, 1.25) : vec3(1.0, 0.78, 0.36);
+    #if defined(TORUS) && defined(CRISP)
+    float pa = clamp(soft * uBright * 0.65, 0.0, 1.0);
+    outColour = vec4(toDisplay(pillar) * pa, pa * 0.6);
+    #else
+    outColour = vec4(pillar * soft * uBright, soft * uBright * 0.42);
+    #endif
     return;
   }
   vec3 colour = tone * (halo * 0.75 + more * 1.3) + mix(tone, vec3(1.0), uKind == 3 ? 0.06 : 0.36) * core * 1.7;
   float cover = clamp(halo * 0.6 + core * 0.8 + more * 0.45, 0.0, 0.94);
-  outColour = vec4(colour * uBright, cover * uBright);
+  outColour = vec4(toDisplay(colour * uBright), cover * uBright);
 }`,
 };
 
@@ -295,11 +346,11 @@ void main() {
 }`,
   fragment: `${HEAD}
 in vec2 vPlace, vWorld;
-uniform int uKind;      // 0 a ring round whoever has the move, 1 the cell under the mouse, 2 mist, 3 where a mirror leads, 4 a splash.
+uniform int uKind;      // 0 a ring round whoever has the move, 1 the cell under the mouse, 2 mist, 3 where a mirror leads, 4 a splash, 5 contact shadow, 6 beam impact flare.
 uniform vec4 uLook;     // Colour, and opacity.
 uniform float uTime, uSeed;
 out vec4 outColour;
-${NOISE}
+${NOISE}${TO_DISPLAY}
 void main() {
   float shape, bloom = 0.0;
   if (uKind == 0) {
@@ -319,11 +370,22 @@ void main() {
   } else if (uKind == 4) {
     float r = length(vPlace) + 0.10 * (noise(vWorld * 9.0) - 0.5);
     shape = smoothstep(0.12, 0.03, abs(r - 0.84)) + 0.6 * smoothstep(0.08, 0.02, abs(r - 0.58));
+  } else if (uKind == 5) {
+    // Grounded contact shadow directly under boots / hero plinthless stance.
+    float r = length(vPlace * vec2(1.0, 1.12));
+    shape = smoothstep(0.95, 0.12, r);
+  } else if (uKind == 6) {
+    // Crisp 4-point luminous impact flare at beam endpoints, mirror bounces, and Violet launch bursts.
+    float r = length(vPlace);
+    float core = smoothstep(0.42, 0.0, r);
+    float star = smoothstep(0.95, 0.0, abs(vPlace.x) * 1.1 + abs(vPlace.y) * 5.2) + smoothstep(0.95, 0.0, abs(vPlace.y) * 1.1 + abs(vPlace.x) * 5.2);
+    float pulse = 0.84 + 0.16 * sin(uTime * 7.0 + uSeed * 6.0);
+    shape = clamp((core * 1.15 + star * 0.45) * pulse, 0.0, 1.0);
   } else {
     float puff = noise(vWorld * 2.3 + vec2(uTime * 0.22 + uSeed * 9.0, uSeed * 5.0 - uTime * 0.1)) * 0.65 + noise(vWorld * 5.1 - vec2(uTime * 0.3, uSeed * 7.0)) * 0.35;
     shape = smoothstep(0.24, 0.72, puff) * smoothstep(1.0, 0.55, length(vPlace));
   }
   float a = clamp(shape * uLook.a, 0.0, 1.0);
-  outColour = vec4(uLook.rgb * a, a);
+  outColour = vec4(toDisplay(uLook.rgb) * a, a);
 }`,
 };

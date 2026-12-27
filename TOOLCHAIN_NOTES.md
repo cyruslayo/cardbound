@@ -760,6 +760,220 @@ GPU ms / fps, headless Edge, Intel UHD 620:
   The map in Crisp at 1920x1080 has two speeds: 4 of 7 runs took 8.6 to 8.9 ms, and 3 took 13.3 to 15.6. Half the layers of cloud did not cure the slow ones, so the GPU's
   own clock is the likely cause, but that was not proved. With another program busy on the same GPU, Crisp took 13 to 21 ms: look at the load first.
 
+## Rooms from outside, and the Studio (Grand Phase 4)
+
+| File | What is in it |
+| --- | --- |
+| `core/folded_pack.blood` | The constellation (`PACK v1`): many FOLD files and their places in the world, and the share code of one room |
+| `core/folded_referee.blood` | The referee that a page can ask: is it whole, can it be won, in how few moves, and how many dead ends |
+| `core/pack_tests.blood` | Proofs written by hand. `core/constellation_01_tests.blood` is written by the tool below: do not edit it |
+| `worlds/constellation_01/*.json`, `tools/build_pack.mjs` | The drawings of rooms XIII to XX, and what makes `web/packs/constellation_01.foldpack` of them. `--check` only compares |
+| `web/fold_file.js` | FOLD and PACK bytes, read and written in JS. Blood has the last word on whether they are good |
+| `web/room_play.js` | How a room is played, the share codes, the wasm. The game and the Studio both use it |
+| `web/studio.html`, `web/studio.js`, `web/studio_icons.js` | The Studio's page, what holds it together, and its palette |
+| `web/draft.js` | What a stroke does to a drawing. It knows nothing of the screen |
+| `web/referee.js` | The worker that asks the referee |
+
+- **Every way in from outside goes through Blood first**: packs, room files, `#room=` codes, the Studio's kept draft. Each has a numbered fault, none traps, and nothing is changed by a bad one.
+- Rooms in slots 12 to 19 come from the pack. If it does not arrive, the game plays on with twelve stars and keeps the scores of the others. Rooms that a player imports go to slots from 512, under
+  a key of their own (`folded_atlas_guests_v1`), and wake no star. The Studio keeps its drawing under `folded_studio_v1`. It only reads `folded_atlas_v1`, for the sound and the visuals.
+- A saved world of Phase 3 is recognised by the mark of that very world and moved over: place, things, clouds, letters and stars. Phase 3 does not know the new format: gone back to, it begins at the Spire again, with
+  every score, star and letter kept. Star VII moved to (22, 10), and whoever was saved on its old place is still there.
+- The live referee stops at 24,000 states, which takes a tenth of a second or so when warm. All twenty rooms but VI fit. Past that the worker goes on alone up to 200,000 (`folded_referee_deepen`): VI has 69,326, about 5 s.
+- `folded_load_draft` lays out a drawing that is not a whole room yet, and lets nothing move. That is how the Studio shows it on the real island.
+- **An island is made anew after every stroke.** That took 80 to 170 ms, most of it in `Builder.stamp` and `fromAbove`. Both give the same bytes as before in less time, and `Island` has a `live` way that
+  keeps the parts already placed (`Pile`) and sorts only the walls, since light shows through those. The picture is the same in all twenty rooms, but for one pixel in VIII. A stroke now takes 8 to 28 ms
+  (median), and on a busy machine some take far longer. The game itself does not use `live`.
+- A test browser that has several tabs answers no input in those behind. Use one tab at a time, or one browser for each.
+- The browser may refuse the clipboard. Then the link is shown, selected, to be copied by hand.
+
+Sizes: the pack is 889 bytes for eight rooms, 111 a room, so about 111 KB for 1,000 of them. `cardbound.wasm` is 463,018 bytes, and it does not grow with rooms from a pack.
+
+GPU ms in Crisp (median), headless Edge, Intel UHD 620, **with other programs keeping the CPU 60 to 80% and the GPU about 20% busy**. Phase 3 (`89a2276`) was measured in turn with this version,
+since numbers from such a machine mean something only side by side:
+
+| Scene | Phase 3, 1280x800 | now, 1280x800 | Phase 3, 1920x1080 | now, 1920x1080 |
+| --- | --- | --- | --- | --- |
+| Overworld, clouds gone, at the Antipode | 10.6, 11.5, 12.2, 11.9 | 11.4, 11.0, 13.6, 13.4, 13.4 | 16.1, 16.1 | 15.9, 15.3, 16.9 |
+| Overworld, clouds gone, at the Spire | 10.4, 11.6, 12.4, 11.6 | 11.1, 10.0, 13.0, 15.2, 13.5 | 15.5, 15.6 | 16.7, 14.2, 17.3 |
+| Studio, rooms VI, XIV and XIX | | 3.8 to 8.3 | | 6.8 to 14.6 |
+
+**The 12 ms were not confirmed for the Overworld at either size, nor for the Studio at 1920x1080.** Phase 3 itself did not keep to them on that day, though it took 6.6 to 10.1 ms on a quiet machine. This version
+came out about 1 ms dearer than Phase 3 on the whole. That is less than the runs differ among themselves, but eight more shrines may well cost something.
+Measure again when nothing else runs before believing any of these. A test script that is killed from outside leaves its browser running, and that spoils every later number: let it close its own.
+
+## Three hidden laws (Grand Phase 5)
+
+Nobody tells the player of these. The proofs are in `core/folded_gates_tests.blood`, and none of the twenty rooms needs them: each kept its exact par, its number of states and no dead end.
+
+- **The Wraith is a backstop.** Over water, a current or dark mist it stops a skipping boulder, a raft and a violet flight one cell short. This was so already. Violet light throws the Wraith too, if there
+  is a landing for it further on, so it only holds where there is none.
+- **Violet light throws everything that can be pushed**, and an Echo. Lamps and mirrors used to stand firm. What the light meets is thrown the way that the light was going when it struck.
+  - **Lamps, mirrors and Echoes grip open floor**, and are only thrown from a brink: where the next cell that way is no floor for them, but void, water or a bathed wall. Without that no loose mirror on open floor could
+    bend violet light, and two older proofs of the mirrors say that it can. The same rule for stones and companions as well was tried: it changed older rooms, so they fly over floor as before.
+  - No lamp is thrown by its own light. Companions fly first, then an Echo, then things: so the beam that a mirror bends can throw somebody before the mirror itself goes.
+  - `Laws { throws_tools: false }` switches it off for a proof. `Room.lets_by` is the one place that says what ground lets which light by.
+- **Paper covers what it is folded over.** For walls, void, water and mist this was so already. A Shadow Seal that was buried used to count as no seal at all, so if it was the only one the Umbral Doors stayed shut. Now it is
+  there and dark. A seal on the underside still counts only once it is turned up.
+
+## Obelisks, Sanctuaries and the stitch (Grand Phase 5)
+
+| File | What is in it |
+| --- | --- |
+| `core/folded_obelisk_tests.blood` | The second way out of a room: winning by it, undo, reset, tap to walk, the referee's two pars |
+| `core/constellation_02_proof_tests.blood` | By hand: what each of rooms XXI to XXX needs, by switching one law off at a time. `constellation_02_tests.blood` is written by the tool |
+| `core/torus_sanctum.blood` | The shipped world: the world of Phase 4 with six Sanctuaries, the island in the north and its boulder. The older one stays as it was, for the older proofs |
+| `core/torus_sanctum_tests.blood` | Proofs of the gate of the Antipode, the stitch and the Sanctuaries, and real saves of Phase 4 moved over |
+| `worlds/constellation_02/*.json` | The drawings of rooms XXI to XXX, all made by hand |
+| `web/sanctuary.js` | The sky of a Sanctuary. It is told what to show, and knows nothing of the game |
+
+- **`FOLD v3`** is only written for a room with an Obelisk (floor 16). Files of v1 and v2 are the same to the byte. **`PACK v2`** can put many rooms on one cell; v1 is still read, and `constellation_01` is still v1.
+- **`folded_win_kind` says how a room was won**: 1 by its star, 2 by its Obelisk. The event `1 << 19` means `SECRET_WIN` with `WIN`, but the same bit is also that of an Echo, so do not go by it alone.
+- An Obelisk wakes no star. It is kept under `secrets` in the save, and those of the world under `claimed`. Dead ends are counted for the star only.
+- The referee writes both pars; 0 for the second means that there is no Obelisk, or no way to it.
+- **The Antipode** also needs a star awake behind the Crimson Gate in the east. One star there counts for its land as well. Bit 16 of number 18 in the view tells of it. Number 17 is only the veil: number 19 is the seals.
+  A save of Phase 4 in which XII was awake stays let in. Any other is sealed again, and whoever stood inside is taken home.
+- **The stitch**: a boulder pushed south from (16, 19) skips over the edge y = 23 to (16, 1), and is the only step to the island of the Obelisk (13, 1) and of the eighth conch (12, 0).
+- Numbers of script versions are `?v=32`. In `web/index.html` and `web/studio.html` they must be raised together.
+
+Sizes: `constellation_02.foldpack` is 937 bytes for ten rooms, `cardbound.wasm` 481,636.
+
+**Checking in a browser:** a `ResizeObserver` runs a frame or more after the window changed, and later still on a busy machine. Wait a second before measuring boxes.
+
+**GPU, headless Edge, Intel UHD 620, median ms of a frame, a timer round the whole frame.** Phase 4 (`85fe923`) was measured in turn with this version. At the usual 60 frames the GPU lowers its clock when it can,
+so a lighter picture can seem to take as long. With `--disable-gpu-vsync --disable-frame-rate-limit` it stays high, and the builds can be compared.
+
+| Scene | Phase 4 | now |
+| --- | --- | --- |
+| Torus, Crisp, 1280x800 | 11.0, 12.1 | 12.9, 10.4 |
+| Torus, High, 1280x800 | 13.2, 11.8 | 14.9, 14.8 |
+| Sanctuary on the Torus, Crisp / High, 1280x800 | | 11.6, 12.8 / 12.1, 14.9 |
+| Sanctuary with its sky open, Crisp / High, 1280x800 | | 12.3, 10.7 / 13.7, 13.5 |
+| Room XIX, Crisp / High, 1280x800 | 8.5, 7.7 / 12.0, 12.0 | 8.4, 8.5 / 12.0, 12.2 |
+| Room XXX, Crisp / High, 1280x800 | | 6.3, 6.3 / 9.5, 9.7 |
+| Torus, Crisp, 1920x1080 | 13.4, 14.0, 13.4 | 15.5, 15.5; 14.5 with the smaller picture |
+| Torus, High, 1920x1080 (High picks its own size: 1920 or 1728 wide, so compare roughly) | 26.5, 23.5 | 22.5, 26.1 |
+| Sanctuary with its sky open, Crisp / High, 1920x1080 | | 12.6, 16.3; 15.5 with the smaller picture / 25.1, 25.5 |
+| Room XIX, Crisp / High, 1920x1080 | 10.6, 9.9, 9.7 / 15.7, 15.5 | 8.4, 9.0, 9.7 / 14.6, 14.1 |
+| Room XXX, Crisp / High, 1920x1080 | | 6.5, 6.3, 7.3 / 13.6, 13.4 |
+| Torus, Crisp, 1280x800, no limit on frames | 12.6, 12.5 | 13.3, 13.0 |
+| Sanctuary with its sky open, Crisp, no limit | | 1280: 13.7, 16.5. 1920: 19.3; 17.6, 15.6 with the smaller picture |
+| Rooms XIX and XXX, Crisp, 1920x1080, no limit | XIX 10.8, 10.8 | XIX 9.9 to 10.7, XXX 10.6 to 10.9 |
+| Torus, Crisp, 1920x1080, no limit on frames | 17.3, 18.0 | 17.2 at the same size; 13.9, 16.8 with the smaller picture |
+
+- **The Torus is not under 12 ms in Crisp at 1920x1080, in either version, and an open Sanctuary is not either.** At 1280x800 both come out on either side of 12. Rooms in Crisp are under it everywhere.
+- At the same size the Torus is 0 to 2 ms dearer than in Phase 4.
+- On a page wider than 1440, Crisp now draws the Torus at 0.76 of the page (it was 0.85). Rooms stay at 0.85.
+
+## Performance, art-direction, audio polish & hygiene (Grand Phase 6)
+
+- **`SECRET_WIN` separated from `ECHO`:** in `core/folded_game.blood`, `SECRET_WIN` moved from bit 19 (`524288`, which collided with `ECHO`) to its own dedicated bit 29 (`536870912`). Classic `core/game.blood` is untouched. `web/audio.js` exposes `DEEDS.SECRET_WIN = 536870912` (playing the Obelisk chime on `CLAIM | SECRET_WIN` and suppressing `WIN`), and `web/room_play.js` no longer masks `ECHO`. A new pure-Blood test proves bitwise disjointness and verifies claiming an Obelisk with an Echo active sets `WIN | SECRET_WIN` with `ECHO == 0`. All **533** uncached Blood tests pass with 0 lint findings; `web/cardbound.wasm` is `481,638` bytes.
+- **3-state Sound control & warm DSP mix (`web/audio.js`, `web/folded.js`, `web/studio.js`, `web/index.html`):** `#sound` cycles `Full` → `Foley` → `Muted` (`save.sound`, backward-compatible with legacy `save.muted`). Both `Soundscape` and `Meadow` pass through a `2200 Hz` low-pass ceiling (`Q = 0.55`) with `≥ 12 ms` attacks and soft-knee master limiting (`threshold -3 dB`, `ratio 8`). `STEP`, `PUSH`, and `UNDO` include independent pitch (±4%) and filter (±5%) micro-variation. Offline `OfflineAudioContext` audit verified `0` clips, peak `≤ -9.74 dBFS`, HF > 3.5 kHz `-48.4 to -48.6 dB` relative in ambient, and ambience-vs-foley RMS separation of **`16.55 dB`** (`Meadow`) and **`17.10 dB`** (`Soundscape` Dawn).
+- **Art-direction lock (`assets/refs/*.png`):** three Nano Banana miniature reference sheets (`biome_style_sheet.png`, `hero_turnaround.png`, `landmarks_sheet.png`) guided targeted refinements to `cartographer.js` (terracotta-sienna cloak, 2,692 tris), `citadel_kit.js` (harmonized limestone & pillar bedrock), `gl_folded_shaders.js` (golden sun vs cerulean-indigo shadow fill, inlaid warm-gold `SEAM`), `gl_folded_water.js` (seafoam-teal → cerulean-sapphire), and slimmer `stitch()`. Script versions bumped to `?v=33`.
+- **Torus GPU optimizations (Intel UHD 620, `EXT_disjoint_timer_query_webgl2`):**
+  1. Freeze 3D redraws behind modal overlays (Sanctuary, Journal, Drawer) — Open Sanctuary draws **1 frame** on open, then `0` frames until close.
+  2. Dedicated `1024×1024` dirty-flag cached Torus shadow map (`2048×2048` kept inside Shrines).
+  3. Split `adorn()` sub-islets into distance-culled `square.decor` (`far <= 22`), skipped `isFullyVeiled` squares (`told.squares`: `26 → 16`), enabled `gl.CULL_FACE` on `solid`.
+  4. Static `128×96` `RGBA8` `waterField` texture on unit `7` (`WATER_FIELD = 7`; avoids unit `6` `SEEN`), skipping the 3×3 `chart()` loop, 4 brink fetches, `uRafts`, and Crisp Torus caustics/sparkles.
+  5. Direct-to-backbuffer Crisp Torus using fast `sqrt()` ACES+sRGB `TO_DISPLAY` (`develop: 0.001 ms`), lean matte `DAY_SOLID` fast-path, and half-resolution depth-tested `VEIL` cloud pass (`clouds`: `4.46–5.36 → 2.03 ms`).
+  6. Crisp `>1440px` Torus backing scale raised from **`0.76` (`1459×821`) → `0.80` (`1536×864`, +11% pixels)**.
+
+Per-pass Torus Crisp GPU breakdown on Intel UHD 620 (ms, cached shadow):
+
+| Pass | Phase 5 (`1459×821`, 76%) | Phase 6 (`1459×821`, 76%) | Phase 6 (`1536×864`, 80%) |
+| --- | --- | --- | --- |
+| `shadow` (cached) | 0.001 | 0.002 | 0.002 |
+| `landmarks_props` | 0.710 | 0.722 | 0.665 |
+| `opaque_land` | 6.639 | 4.964 | 4.661 |
+| `water` | 1.884 | 1.392 | 1.365 |
+| `sky_panes` | 0.711 | 0.923 | 0.920 |
+| `beams_fx` | 0.073 | 0.105 | 0.099 |
+| `clouds` (`VEIL` + `glint`) | 4.463 | 2.069 | 2.029 |
+| `develop` | 1.401 | 0.001 | 0.001 |
+| **Total** | **15.88 ms** | **10.18 ms** | **9.74 ms** |
+
+Side-by-side GPU frame times (Intel UHD 620, ms):
+
+| Scene | Resolution / Quality | Phase 5 | Phase 6 |
+| --- | --- | --- | --- |
+| Torus | `1280×800` Crisp (`1280×800`) | 12.6–13.3 | **9.23** |
+| Torus | `1920×1080` Crisp | 15.5–17.2 (76%) | **9.74 (80%, `1536×864`)** |
+| Torus | `1280×800` High | 14.8–14.9 | 20.80 (full res) |
+| Torus | `1920×1080` High | 22.5–26.1 | 28.41 (full res) |
+| Open Sanctuary | `1280×800` & `1920×1080` Crisp | 13.7–19.3 | **~0 (1 frame on open, frozen)** |
+| Room XXX | `1280×800` Crisp (`1280×800`) | 6.3 | **5.38** |
+| Room XXX | `1920×1080` Crisp (`1632×918`) | 6.5–10.9 | **7.67** |
+| Room XXX | `1280×800` High (`1280×800`) | 9.5–9.7 | **8.47** |
+
+## Living Craft & Articulated Locomotion (Grand Phase 6B)
+
+- **Continuous multi-tile `.Glide` velocity smoothing (`core/folded_motion.blood`, `core/torus_game.blood`):** visual-only C1-continuous cubic Hermite blend across consecutive same-direction `.Glide` steps (`t` middle, `t²(2-t)` entry, `t(1+t-t²)` exit, `smoothstep` single step) with `WALK_MS` / `STROLL_MS` tuned to `142.0 ms` and a `28 ms` grace window between queued inputs. Zero rule, move-count, Par, Secret Par, or event-flag changes; **533/533** Blood tests pass with `0` lint findings.
+- **Procedural articulation (`web/gl_animator.js`):** removed the hardcoded `0.045` / `0.02` chess-piece sine hops from both `gl_folded.js` and `gl_torus.js`. Each hero packs into **one shared VBO/VAO** with per-node `{ first, count }` ranges (`cartographer` 8 nodes, `mason` 7 nodes, `wraith` 4 nodes). Drives alternating mod-2 bipedal strides (`±28°` Cartographer, `±20°` Mason stomp with `±4°` shoulder roll, weightless Wraith lean + orbiting ribbons), two-handed `+55°` pushing with `~18°` torso lean, bump recoil, win/reflect celebrations, raft-balancing idle, wrist-pivoted lantern pendulum, velocity-trailing cloak billow, grounded contact shadows (`PATCH` kind 5), and lightweight dust puffs. Mirror Preview Ghosts and Mirror-Echoes inherit the exact articulated pose and walk stride.
+- **Classic compatibility (`web/gl_renderer.js`):** `MODEL_PARTS` merges all articulated nodes of `cartographer.glb` and `wraith.glb` into rest-pose buffers so `classic.html` (`?v=28`) renders the plinth-free heroes cleanly with zero errors.
+- **Character shading, seabed grid, biome palettes & flares (`web/gl_folded_shaders.js`, `web/gl_folded_water.js`):** lean `uFade.z < -0.5` character branch in `DAY_SOLID` (wrapped key-light + grazing-angle silhouette edge computed only for hero limbs, working identically in Crisp `TO_DISPLAY` and High), pure-ALU depth-attenuated submerged stone tile grid compatible with `WATER_FIELD = 7`, per-biome `uWaterMood` / `uSkyMood` tints (plus subtle amethyst-twilight tint for unclaimed Obelisk rooms), and crisp 4-point beam impact/bounce/launch flares (`PATCH` kind 6).
+- **Diegetic UI, HUD restraint & crests (`web/index.html`, `web/folded.js`):** `#badges` 3D-anchored contextual micro-badges (`E · Reflect` / `Call Echo` / `Release Echo`, `F · Fold`, active Torus landmarks) clamped clear of bars on `390×844` / `360×740`, `body.solving` peripheral HUD auto-softening (`0.48` desktop / `0.72` touch → `1.0` on hover/focus/active), unboxed Land Crest + serif title flourish (`#crest`, suppressed behind open Sanctuary dialogs), and soft perimeter cloud-bank dive framing (`#mist`). Cache versions bumped to `?v=34` (`index.html`, `studio.html`) and `?v=28` (`classic.html`).
+
+Side-by-side GPU frame times (Intel UHD 620, `EXT_disjoint_timer_query_webgl2`, median ms; `p10` in parentheses for Phase 6B):
+
+| Scene | Resolution / Quality | Phase 6 (`c5b45e6`) | Phase 6B |
+| --- | --- | --- | --- |
+| Torus | `1280×800` Crisp (`1280×800`) | 9.23 | **10.30** (`9.01`) |
+| Torus | `1920×1080` Crisp (`80%`, `1536×864`) | 9.74 | **11.41** (`9.67`) |
+| Open Sanctuary | `1280×800` & `1920×1080` Crisp | ~0 (frozen) | **~0 (`0` redraws / 900 ms)** |
+| Room VI | `1280×800` Crisp (`1280×800`) | — | **7.15** (`6.93`) |
+| Room XI | `1280×800` Crisp (`1280×800`) | — | **8.13** (`7.44`) |
+| Room XXX | `1280×800` Crisp (`1280×800`) | 5.38 | **6.12** (`5.96`) |
+| Room XXX | `1920×1080` Crisp (`85%`, `1632×918`) | 7.67 | **8.70** (`7.41`) |
+| Room XXX | `1280×800` High (`1280×800`) | 8.47 | **10.29** (`10.12`) |
+
+## Constellation Wave 3 & The Zero Seam (Grand Phase 7)
+
+- **Raft-carried 90° prism unification (`core/folded_beams.blood`, `core/folded_rules.blood`):** added `is_raft_mirror(kind)` covering `StandingMirror`, `EchoMirror`, `MirrorSlash` (`/`), and `MirrorBack` (`\`). Uniformly enabled boarding and sailing aboard `RAFT` in `Room.admits` and `Room.after` with **0 regressions** across all 30 existing rooms (`I`–`XXX`) and all 533 existing Blood tests. `web/gl_folded.js` seats 90° prisms cleanly inside the raft (`0.88` scale + raft footing elevation).
+- **6-Obelisk Finale Gate & cardinal sightlines (`core/torus_world.blood`, `core/torus_game.blood`, `core/torus_api.blood`, `core/package.blood`):** kept `TORUS_STATE_LEN = 24` intact (`out[10]` remains Room `XII` / slot `11`) and fixed `World.mark()` to preserve the base Antipode `EXIT` when slot `38` (`XXXIX`) is bound at `(0, 0)`. Added `torus_set_room_obelisks(handle, 0..5)` and `torus_read_finale(handle, out[8])` (total Obelisks `0..6`, Room XII awake, Zero Seam unlocked at `XII + 6/6`, Zero Seam awake / Unfolded Dawn, and 4 cardinal realm sightlines).
+- **Constellation Wave 3 (`web/packs/constellation_03.foldpack`, `1,200` bytes):** 9 hand-authored rooms (`XXXI`–`XXXIX`, slots `30`–`38`) stored in `worlds/constellation_03/*.json` and compiled via `tools/build_pack.mjs` (`dead ends = 0`, `restless = 0` on every room). Fills all 6 Sanctuaries to **exactly 3 linked stars each** (`XXXI`–`XXXVIII`) and binds `XXXIX · The Zero Seam` (`12×8`, Par `16`, `557` states, all 8 mechanic ablations `UNSOLVABLE`) to the Antipode Arch `(0, 0)`.
+- **Macro-sightlines, Conch #9, Unfolded Dawn & cache bump (`?v=35`):** added 4 toroidal-wrapped golden filaments inside the existing `beams_fx` pass (zero new shaders, zero extra render passes), 6 inlaid amethyst-gold keystone pips on the Antipode Arch crown, `#act-finale` / `X` choice plaque when unsealed, Conch #9 (`LETTERS[8]`, via `save.lore` id `8` preserving `w.conches.len() == 8`), final golden Journal synthesis entry, `DAWN_SKY` / `DAWN_WATER` mood blend, and warm D major-ninth `#dawnPad()` inside `Meadow` (`920 Hz` low-pass under the `2200 Hz` ceiling, offline DSP `dawnPeakDb: -22.36 dBFS`, `0` clips). Phase 6B pooled dust puffs were verified already active in both `gl_folded.js` and `gl_torus.js` and left untouched.
+- **Full uncached proof gate & artifact sizes:** **`BLOOD_NO_VERDICT_CACHE=1 blood test` passed `538/538`** (`executed=538`, `cached=0`, `failed=0`, `0` lint findings; includes 5 new Phase 7 proof suites in `core/phase7_tests.blood`). `web/cardbound.wasm` is `486,557` bytes; `web/packs/constellation_03.foldpack` is `1,200` bytes.
+
+Side-by-side GPU frame times (Intel UHD 620, `EXT_disjoint_timer_query_webgl2`, median ms):
+
+| Scene | Resolution / Quality | Phase 6B (`002f22f`) | Phase 7 (same-session A/B) |
+| --- | --- | --- | --- |
+| Torus (NO sightlines / ~6B path) | `1280×800` Crisp (`1280×800`) | 10.30 | 13.95 |
+| Torus (WITH 4 sightlines) | `1280×800` Crisp (`1280×800`) | — | **13.68** (`Δ -0.27 ms`) |
+| Torus (NO sightlines / ~6B path) | `1920×1080` Crisp (`1536×864`) | 11.41 | 15.57 |
+| Torus (WITH 4 sightlines) | `1920×1080` Crisp (`1536×864`) | — | **16.50** (Dawn: **15.06**) |
+| Fresh Spire Torus | `1280×800` Crisp (`1280×800`) | 10.30 (`p10 9.01`) | 12.02 (`p10 9.90`) |
+| Fresh Spire Torus | `1920×1080` Crisp (`1536×864`) | 11.41 (`p10 9.67`) | 14.29 (`p10 12.89`) |
+| Open Sanctuary | `1280×800` & `1920×1080` Crisp | ~0 (frozen) | **~0 (`0` redraws / 400 ms)** |
+| Room `XXXIX` (*The Zero Seam*) | `1280×800` Crisp (`1280×800`) | — | **7.93–10.39** |
+| Room `XXXIX` (*The Zero Seam*) | `1920×1080` Crisp (`1632×918`) | — | **8.21–11.05** |
+| Room `XXXIX` (*The Zero Seam*) | `1920×1080` High (`1728×972`) | — | **14.61–21.22** |
+
+*Note: `git diff 002f22f -- web/gl_torus.js` contains zero shader, pass, shadow, or water changes — only 6 glint pips, 4 `beams_fx` quads, and `DAWN_SKY`/`DAWN_WATER` mood blending. Same-session A/B deltas (`-0.27` to `+0.93 ms`, Dawn `-0.51 ms`) confirm sightline cost is negligible within Intel UHD 620 thermal/boost variance.*
+
+## Locomotion Feel & Release-Candidate Polish (Grand Phase 8)
+
+- **Grounded locomotion timing & backlog cap (`core/folded_motion.blood`, `core/torus_game.blood`, `core/torus_tests.blood`):** visual interpolation only (zero rule, move-count, Par, Secret Par, or event-flag changes). Raised `WALK_MS` / `STROLL_MS` from `142.0` → **`220.0 ms`** (~13.2 frames at 60 FPS), `HEAVE_MS` from `170.0` → **`225.0 ms`**, `glide_grace` from `28.0` → **`40.0 ms`**, kept `UNDO_MS = 110.0 ms`, and capped continuous multi-tile `.Glide` backlog acceleration at **`1.30×` (`~169.2 ms/tile`)**. Also fixed `Journey.tick()` so backlog scaling advances `j.elapsed` cleanly without distorting `Journey.along()`.
+- **Articulated top-down gait & discrete L/R parity (`web/gl_animator.js`, `web/gl_folded.js`, `assets/baku/cartographer.js`):**
+  - Lowered stride accumulation threshold (`moved > 0.0002`), calibrated speed scaling for `220 ms` (`÷ 4.2`), and snapped `stride` to integer boundaries when resting/teleporting so paused single key taps strictly alternate Left ↔ Right (`+44.0° → -44.6° → +44.6° → -44.6°`).
+  - Eliminated upward pelvis pop (`maxPelvisY = 0.0001` Cartographer / `0.0019` Mason; downward settle `-0.012` / `-0.014`). Widened leg swing (`±43°` Cartographer, `±32°` Mason), opposite arm counter-swing (`±34°/30°` Cartographer, `±26°` Mason), torso/hip counter-yaw (`±10°` / `±8.5°`), and Mason shoulder roll (`±6°`). Damped Wraith hover bob by `(1 - speed)` for zero vertical bob while gliding.
+  - Shortened Cartographer's cobalt cloak to a mid-thigh surveyor coat (`FOOT = 0.135`, wider front split, `+16%` back flare) and widened/brightened her saddle-leather boots (`x = ±0.068`, `#8f4f26` / `#c47e42`) so stepping boots clear the hem unmistakably from the 47° camera.
+- **Studio Wave 3 & Journal Rose fixes (`web/studio.js`, `web/journal_folded.js`, `web/folded.js`):** added `constellation_03` to `studio.js` `PACKS` so all **39 official rooms (`I`–`XXXIX`)** appear in Remix (`XXXIII`: `Verified · Par 12 · 0 Dead Ends · 75 States`; `XXXIX`: `Verified · Par 16 · 0 Dead Ends · 557 States`; Playtest + `#room=` share round-trip verified). Guarded Journal SVG sightline/goal rendering in `journal_folded.js` to finite arrays clamped to `[6, 94]` and set `from: null, to: null` on the Unfolded Dawn list entry in `folded.js` (0 stray top-left diamonds on desktop and mobile).
+- **Torus draw deduplication & shadow-cache fix (`web/gl_torus.js`):** deduplicated shared non-Sanctuary star cells (`drawnStarCells` covering `(0, 0)` where Rooms `XII` and `XXXIX` co-bind), culled zero-alpha veiled beams/glints, guarded `uCells` uploads behind `cellsFresh`, instrumented `told.{draws, tris}`, and **fixed a major live-play shadow-map cache bug**: `stage.mark` previously hashed every articulated hero sub-node's idle breathing/sway matrix, re-rendering the `1024×1024` Torus shadow map (`+85` draws / `+92k` tris) every single idle frame. Keying `stage.mark` off the Cartographer's root state (`col, row, lift, facing, stride`) + non-hero shadow casters keeps idle frames strictly cached.
+- **Proof gate & versions:** **`BLOOD_NO_VERDICT_CACHE=1 blood test` passed `538/538`** (`executed=538`, `cached=0`, `failed=0`, `0` lint findings). `web/cardbound.wasm` is `486,777` bytes; `web/assets/cartographer.glb` is `158,940` bytes (`2,902` tris, `0` slivers, `0` faults). Cache versions bumped to `?v=36` (`index.html`, `studio.html`) and `?v=29` (`classic.html`).
+
+Side-by-side GPU frame times (Intel UHD 620, `EXT_disjoint_timer_query_webgl2`, median ms; `p10` in parentheses):
+
+| Scene | Resolution / Quality | Phase 7 (`187a7e4`) | Phase 8 |
+| --- | --- | --- | --- |
+| Fresh Spire Torus | `1280×800` Crisp (`1280×800`) | 12.64 (`p10 10.72`) · 138 draws (live rAF 223) | **11.36** (`p10 9.55`) · **125 draws** (live rAF 125–127) |
+| Fresh Spire Torus | `1920×1080` Crisp (`1536×864`) | 13.96 (`p10 12.69`) · 145 draws (live rAF 223) | **13.70** (`p10 11.89`) · **127 draws** (live rAF 127) |
+| Unfolded Dawn Torus (26 squares) | `1280×800` Crisp (`1280×800`) | 20.50* (`p10 16.14`) · live rAF 226 | **12.56** (`p10 10.89`) · **173 draws** (`121,040` tris) |
+| Unfolded Dawn Torus (26 squares) | `1920×1080` Crisp (`1536×864`) | 43.13* (`p10 36.12`) · live rAF 226 | **15.43** (`p10 13.73`) · **190 draws** (`122,424` tris) |
+| Open Sanctuary | `1280×800` & `1920×1080` Crisp | ~0 (frozen) | **~0 (`0` redraws / 600 ms)** |
+
+*\*Phase 7 Dawn baseline ran with idle shadow-map invalidation active on live rAF (`226` draws / `174,278` tris) and `1280×800` backed at `896×560` due to a pre-fix reload race in the bench harness.*
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.
