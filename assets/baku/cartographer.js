@@ -11,8 +11,8 @@ const cloth = material("Cobalt indigo wool", "#243d73", { rough: 0.84 });
 const hem = material("Ochre trim", "#e8b048", { rough: 0.65 });
 const tunic = material("Teal slate tunic", "#386878", { rough: 0.82 });
 const trouser = material("Slate trouser", "#2e394a", { rough: 0.88 });
-const leather = material("Saddle leather", "#5a341c", { rough: 0.56 });
-const bootDark = material("Boot leather", "#422414", { rough: 0.52 });
+const leather = material("Saddle leather", "#c47e42", { rough: 0.48 });
+const bootDark = material("Boot leather", "#8f4f26", { rough: 0.46 });
 const felt = material("Parchment felt", "#efe1c2", { rough: 0.82 });
 const skin = material("Skin", "#e0a274", { rough: 0.62 });
 const paper = material("Vellum", "#f3e5c2", { rough: 0.78 });
@@ -22,18 +22,18 @@ const flame = material("Lantern glass", "#ffbc4f", { rough: 0.24, glow: 1.85 });
 const out = (angle, r, z) => [Math.sin(angle) * r, Math.cos(angle) * r, z];
 
 // ---- Cloak (separate node pivoted at upper back [0, -0.02, 0.44]) ----
-// Open wider at the front so both swinging boots and the belted tunic read clearly from above.
-const FOOT = 0.036, NECK = 0.452;
-const WIDE = [[0, 0.172], [0.22, 0.148], [0.52, 0.126], [0.8, 0.112], [0.92, 0.092], [1, 0.056]];
+// Cropped to a mid-thigh surveyor's coat with a wide front split so alternating stepping boots read clearly from 47°.
+const FOOT = 0.135, NECK = 0.452;
+const WIDE = [[0, 0.155], [0.22, 0.140], [0.52, 0.124], [0.8, 0.110], [0.92, 0.092], [1, 0.056]];
 const cloakAt = (angle, z, lift = 0) => {
   const t = (z - FOOT) / (NECK - FOOT), loose = clamp(1 - t) ** 1.2;
-  const folds = 0.019 * loose * Math.cos(8 * angle + 0.8 * Math.sin(2 * angle) + 1.4 * t);
-  const swept = 1 + 0.24 * loose * clamp(-Math.cos(angle));
+  const folds = 0.017 * loose * Math.cos(8 * angle + 0.8 * Math.sin(2 * angle) + 1.4 * t);
+  const swept = 1 + 0.16 * loose * clamp(-Math.cos(angle));
   return out(angle, (curve(WIDE, t) + folds + lift) * swept, z);
 };
-const COLUMNS = 20, HEM = 0.06, ROWS = [HEM, 0.34, 0.68, 1];
+const COLUMNS = 20, HEM = 0.07, ROWS = [HEM, 0.36, 0.70, 1];
 const cloakRow = (t, lift = 0) => Array.from({ length: COLUMNS }, (_, j) => {
-  const gap = mix(0.66, 0.14, t ** 0.72), angle = mix(gap, Math.PI * 2 - gap, j / (COLUMNS - 1));
+  const gap = mix(0.96, 0.22, t ** 0.72), angle = mix(gap, Math.PI * 2 - gap, j / (COLUMNS - 1));
   const edge = Math.min(j, COLUMNS - 1 - j) / 2.0;
   return cloakAt(angle, mix(FOOT, NECK, t), lift + 0.012 * clamp(1 - edge) * (1 - t));
 });
@@ -73,17 +73,18 @@ const torsoNode = finish("torso", [
   ], { at: [-0.158, -0.022, 0.195], turn: [0, 0.12, 0.12] }),
 ]);
 
-// ---- Legs (separate boots planted flat on z = 0; hip pivots at [±0.048, 0, 0.19]) ----
+// ---- Legs (separate boots planted flat on z = 0; hip pivots at [±0.068, 0, 0.19]) ----
 function makeLeg(side, name) {
+  const x = side * 0.068;
   return finish(name, [
-    // Tucked hip ball so ±30 deg swings stay seamlessly connected to pelvis.
-    place(ball(0.038, trouser, { sides: 7, rings: 4 }), { at: [side * 0.048, 0.0, 0.19] }),
-    tube([[side * 0.048, 0.0, 0.19], [side * 0.048, 0.006, 0.098]], [0.037, 0.033], trouser, { fine: 1 }),
-    // Boot cuff + shaft + flat-bottomed boot sole right at z = 0.
-    lathe([[0.03, 0.072], [0.039, 0.074], [0.039, 0.092], [0.03, 0.094]], leather, { sides: 8, crease: 25 }),
-    place(lathe([[0, 0], [0.038, 0], [0.04, 0.02], [0.034, 0.074], [0, 0.074]], bootDark, { sides: 8, crease: 28 }), { at: [side * 0.048, 0.012, 0] }),
-    place(box([0.07, 0.122, 0.042], bootDark, { bevel: 0.014 }), { at: [side * 0.048, 0.036, 0.021] }),
-    place(box([0.068, 0.12, 0.014], leather, { bevel: 0.004 }), { at: [side * 0.048, 0.036, 0.007] }),
+    // Tucked hip ball so ±43 deg swings stay seamlessly connected to pelvis.
+    place(ball(0.042, trouser, { sides: 7, rings: 4 }), { at: [x, 0.0, 0.19] }),
+    tube([[x, 0.0, 0.19], [x, 0.008, 0.105]], [0.040, 0.036], trouser, { fine: 1 }),
+    // Contrasting saddle-leather cuff + sturdy shaft + flat-bottomed boot sole right at z = 0.
+    lathe([[0.032, 0.088], [0.044, 0.090], [0.044, 0.112], [0.032, 0.114]], leather, { sides: 8, crease: 25 }),
+    place(lathe([[0, 0], [0.042, 0], [0.044, 0.024], [0.037, 0.092], [0, 0.092]], bootDark, { sides: 8, crease: 28 }), { at: [x, 0.014, 0] }),
+    place(box([0.078, 0.146, 0.048], bootDark, { bevel: 0.016 }), { at: [x, 0.046, 0.024] }),
+    place(box([0.076, 0.142, 0.018], leather, { bevel: 0.005 }), { at: [x, 0.048, 0.009] }),
   ]);
 }
 const legLNode = makeLeg(-1, "leg_l");

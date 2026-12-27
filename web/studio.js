@@ -11,7 +11,7 @@ import { apply } from "./gl_math.js";
 import { ASKING, CAST, CHOOSE, CYCLE, FOLD, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
 import { FLOORS, LANDS, THINGS } from "./studio_icons.js";
 
-const PACKS = ["constellation_01", "constellation_02"], FIRST_SLOT = 12, EMITTER = 6, WALL = 2, MOST_UNDO = 200;
+const PACKS = ["constellation_01", "constellation_02", "constellation_03"], FIRST_SLOT = 12, EMITTER = 6, WALL = 2, MOST_UNDO = 200;
 const roman = (n) => "X".repeat(Math.floor(n / 10)) + ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"][n % 10];
 const $ = (selector) => document.querySelector(selector), canvas = $("#island");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");

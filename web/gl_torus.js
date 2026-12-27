@@ -575,11 +575,13 @@ class TorusStage {
     const add = (mesh, model, { tint = WHITE, glow = 0, alpha = 1, walls = 0, shadow = true, tinted = 1, big = 1, first = 0, count = mesh?.count ?? 0 } = {}) => items.push({ mesh, model, tint, glow, alpha, walls, shadow, tinted, big, first, count });
 
     this.fresh = false;
+    this.cellsFresh = false;
     for (let i = 0; i < cells.length; i++) {
       const lit = cells[i] & 1;
       this.light[i] += (lit - this.light[i]) * ease(90);
       if (Math.abs(lit - this.light[i]) < 0.004) this.light[i] = lit;
-      this.cells[i * 4 + 3] = Math.round(this.light[i] * 255);
+      const litByte = Math.round(this.light[i] * 255);
+      if (this.cells[i * 4 + 3] !== litByte) { this.cells[i * 4 + 3] = litByte; this.cellsFresh = true; }
       const clear = clearing[i], was = this.parted[i];
       const now = was < 0 || !slowly || this.still ? clear : was + clamp(clear - was, -1, ms / 1500);
       if (now !== was) { this.parted[i] = now; this.seen[i] = Math.round(smooth(0, 1, now) * 255); this.fresh = true; }
@@ -654,46 +656,62 @@ class TorusStage {
       if (!stars.length) return;
       // One light for all its rooms: rose while any sleeps, and gold after that. Beside it hangs a violet one for whatever is still untouched in them.
       const awake = stars.filter((star) => marks[star] & 1).length / stars.length, tone = ROSE.map((n, k) => mix(n, GOLDEN[k], awake === 1 ? 1 : awake * 0.6)), clear = this.parted[cell], y = globe.high[cell], beat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.4 + i);
-      this.beams.push({ from: [col, y + 2.27, row], to: [col, y + 4.4, row], wide: 0.34, kind: awake === 1 ? 4 : 7, bright: 0.62 * clear, start: 0 });
-      this.glints.push({ at: [col, y + 2.3, row], size: 1.7, look: [...tone, mix(0.62 + 0.3 * beat, 0.95, awake) * mix(0.6, 1, clear)], seed: i + 40 });
-      if (this.uncharted?.has(cell)) this.glints.push({ at: [col, y + 0.95, row], size: 0.95 + 0.25 * beat, look: [0.72, 0.42, 1.3, (0.5 + 0.4 * beat) * clear], seed: i + 50 });
+      if (clear > 0.005) this.beams.push({ from: [col, y + 2.27, row], to: [col, y + 4.4, row], wide: 0.34, kind: awake === 1 ? 4 : 7, bright: 0.62 * clear, start: 0 });
+      const glowAlpha = mix(0.62 + 0.3 * beat, 0.95, awake) * mix(0.6, 1, clear);
+      if (glowAlpha > 0.005) this.glints.push({ at: [col, y + 2.3, row], size: 1.7, look: [...tone, glowAlpha], seed: i + 40 });
+      if (this.uncharted?.has(cell) && clear > 0.005) this.glints.push({ at: [col, y + 0.95, row], size: 0.95 + 0.25 * beat, look: [0.72, 0.42, 1.3, (0.5 + 0.4 * beat) * clear], seed: i + 50 });
     });
     world.obelisks.forEach(({ col, row }, i) => {
       const claimed = marks[world.stars.length + world.conches.length + i] & 1, clear = this.parted[world.at(col, row)], y = globe.highAt(col, row);
-      this.beams.push({ from: [col, y + 0.06, row], to: [col, y + (claimed ? 3.4 : 2.4), row], wide: 0.34, kind: 8, bright: (claimed ? 0.9 : 0.6) * clear, start: 0 });
+      if (clear > 0.005) this.beams.push({ from: [col, y + 0.06, row], to: [col, y + (claimed ? 3.4 : 2.4), row], wide: 0.34, kind: 8, bright: (claimed ? 0.9 : 0.6) * clear, start: 0 });
       if (clear > 0.5) this.glints.push({ at: [col, y + 1.42, row - 0.2], size: claimed ? 1.2 : 0.85, look: [0.72, 0.42, 1.3, 0.8 * clear], seed: i + 60 });
     });
+    // Deduplicate shared non-Sanctuary star cells (e.g. Room XII and Room XXXIX both bound at Antipode (0, 0)).
+    const drawnStarCells = new Set();
     world.stars.forEach((star, i) => {
       if (world.floorAt(star.col, star.row) === SANCTUARY) return;
-      const awake = (marks[i] & 1) !== 0, sealed = (marks[i] & 4) !== 0, y = globe.highAt(star.col, star.row), was = this.#bloom[i] ?? (awake ? 1 : 0), own = Math.abs(awake - was) < 0.003 ? +awake : was + (awake - was) * ease(420);
+      const cell = world.at(star.col, star.row);
+      if (drawnStarCells.has(cell)) return;
+      drawnStarCells.add(cell);
+      let awake = (marks[i] & 1) !== 0, sealed = (marks[i] & 4) !== 0, anySealed = star.sealed;
+      for (let j = i + 1; j < world.stars.length; j++) {
+        if (world.at(world.stars[j].col, world.stars[j].row) !== cell) continue;
+        awake = awake || (marks[j] & 1) !== 0;
+        sealed = sealed && (marks[j] & 4) !== 0;
+        anySealed = anySealed || world.stars[j].sealed;
+      }
+      const y = globe.highAt(star.col, star.row), was = this.#bloom[i] ?? (awake ? 1 : 0), own = Math.abs(awake - was) < 0.003 ? +awake : was + (awake - was) * ease(420);
       this.#bloom[i] = own;
-      const clear = this.parted[world.at(star.col, star.row)], tone = ROSE.map((n, k) => mix(n, GOLDEN[k], own)), beat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.6 + i);
+      const clear = this.parted[cell], tone = ROSE.map((n, k) => mix(n, GOLDEN[k], own)), beat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.6 + i);
       // It makes room for whoever comes to stand under it.
       const near = smooth(1.3, 0.35, Math.hypot(...[[star.col, state[0], width], [star.row, state[1], height]].map(([a, b, size]) => { const d = wrap(a - b, size); return Math.min(d, size - d); })));
       const hang = BLOOM_HIGH + y + 0.62 * near + (this.still ? 0 : 0.045 * Math.sin(time * 1.15 + i * 1.9)), dim = sealed ? 0.35 : 1;
-      if (!star.sealed || state[17]) {
+      if (!anySealed || state[17]) {
         add(parts.bloom, multiply(translate(star.col, hang, star.row), turn(this.still ? 0 : time * (0.35 + 0.25 * own) + i)), { tint: tone, glow: mix(0.35 + 0.35 * beat, 0.95, own) * dim, shadow: false, tinted: 0.2 });
-        this.beams.push({ from: [star.col, y + 0.05, star.row], to: [star.col, y + mix(2.1, 3.4, own), star.row], wide: mix(0.26, 0.34, own), kind: own > 0.5 ? 4 : 7, bright: (0.45 + 0.3 * own) * dim * clear, start: 0 });
+        if (clear > 0.005) this.beams.push({ from: [star.col, y + 0.05, star.row], to: [star.col, y + mix(2.1, 3.4, own), star.row], wide: mix(0.26, 0.34, own), kind: own > 0.5 ? 4 : 7, bright: (0.45 + 0.3 * own) * dim * clear, start: 0 });
         // A star that sleeps under the clouds is a glow in them.
-        this.glints.push({ at: [star.col, hang + 0.05, star.row], size: mix(1.15, 1.35, own) * (0.8 + 0.2 * clear), look: [...tone, mix(0.42 + 0.5 * beat, 0.9, own) * dim * mix(0.6, 1, clear)], seed: i, star: i });
+        const starAlpha = mix(0.42 + 0.5 * beat, 0.9, own) * dim * mix(0.6, 1, clear);
+        if (starAlpha > 0.005) this.glints.push({ at: [star.col, hang + 0.05, star.row], size: mix(1.15, 1.35, own) * (0.8 + 0.2 * clear), look: [...tone, starAlpha], seed: i, star: i });
       }
-      if (!star.sealed || !state[17]) return;
+      if (!anySealed || !state[17]) return;
       const m = translate(star.col, y, star.row);
       add(parts.arch, m, { big: 2.6 });
       add(parts.keystone, m, { glow: 0.5 + 0.35 * beat + 0.5 * own, big: 2.6, shadow: false });
-      this.glints.push({ at: [star.col, y + 2.42, star.row], size: 1.5 + 0.2 * beat, look: [...GOLDEN, (state[19] ? 1.0 : 0.45) * clear], seed: 7 });
-      // All four lands are lit, and still it is shut: what it waits for shines in it, the red of the gate in the east.
-      if ((state[18] & 31) === 15 && !state[19]) this.glints.push({ at: [star.col, y + 2.42, star.row], size: 1.9 + 0.5 * beat, look: [1.4, 0.12, 0.14, (0.55 + 0.4 * beat) * clear], seed: 9 });
-      LEGS.forEach(([x, z], land) => { if ((state[18] >> land) & 1) this.glints.push({ at: [star.col + x, y + 1.05, star.row + z], size: 0.8, look: [...FACETS[land], 0.8 * clear], seed: land * 2 }); });
-      // Six inlaid keystone sockets across the crown of the Antipode Arch (amethyst-gold when claimed, recessed stone while empty).
-      const claimedCount = Math.round(finale[0] ?? 0), zeroAwake = (finale[3] ?? 0) > 0.5;
-      for (let k = 0; k < 6; k++) {
-        const ang = (k / 5 - 0.5) * 1.18, sx = star.col + Math.sin(ang) * 0.92, sy = y + 2.02 + Math.cos(ang) * 0.42;
-        const lit = k < claimedCount || zeroAwake;
-        const pipColour = lit ? (k % 2 ? [1.28, 0.92, 0.36] : [0.96, 0.62, 1.38]) : [0.22, 0.20, 0.28];
-        this.glints.push({ at: [sx, sy, star.row + 0.16], size: lit ? 0.34 + 0.05 * beat : 0.21, look: [...pipColour, (lit ? 0.95 : 0.38) * clear], seed: 80 + k });
+      if (clear > 0.005) {
+        this.glints.push({ at: [star.col, y + 2.42, star.row], size: 1.5 + 0.2 * beat, look: [...GOLDEN, (state[19] ? 1.0 : 0.45) * clear], seed: 7 });
+        // All four lands are lit, and still it is shut: what it waits for shines in it, the red of the gate in the east.
+        if ((state[18] & 31) === 15 && !state[19]) this.glints.push({ at: [star.col, y + 2.42, star.row], size: 1.9 + 0.5 * beat, look: [1.4, 0.12, 0.14, (0.55 + 0.4 * beat) * clear], seed: 9 });
+        LEGS.forEach(([x, z], land) => { if ((state[18] >> land) & 1) this.glints.push({ at: [star.col + x, y + 1.05, star.row + z], size: 0.8, look: [...FACETS[land], 0.8 * clear], seed: land * 2 }); });
+        // Six inlaid keystone sockets across the crown of the Antipode Arch (amethyst-gold when claimed, recessed stone while empty).
+        const claimedCount = Math.round(finale[0] ?? 0), zeroAwake = (finale[3] ?? 0) > 0.5;
+        for (let k = 0; k < 6; k++) {
+          const ang = (k / 5 - 0.5) * 1.18, sx = star.col + Math.sin(ang) * 0.92, sy = y + 2.02 + Math.cos(ang) * 0.42;
+          const lit = k < claimedCount || zeroAwake;
+          const pipColour = lit ? (k % 2 ? [1.28, 0.92, 0.36] : [0.96, 0.62, 1.38]) : [0.22, 0.20, 0.28];
+          this.glints.push({ at: [sx, sy, star.row + 0.16], size: lit ? 0.34 + 0.05 * beat : 0.21, look: [...pipColour, (lit ? 0.95 : 0.38) * clear], seed: 80 + k });
+        }
+        if (zeroAwake) this.glints.push({ at: [star.col, y + 2.48, star.row], size: 2.3 + 0.25 * beat, look: [1.35, 1.02, 0.48, 0.92 * clear], seed: 99 });
       }
-      if (zeroAwake) this.glints.push({ at: [star.col, y + 2.48, star.row], size: 2.3 + 0.25 * beat, look: [1.35, 1.02, 0.48, 0.92 * clear], seed: 99 });
     });
     // Feather-light overworld macro-sightlines inside existing beams_fx pass (zero new shaders or passes).
     const dawnActive = (finale[3] ?? 0) > 0.5;
@@ -733,7 +751,11 @@ class TorusStage {
     }
     this.#splashes = this.#splashes.filter(({ age }) => age < 1);
     for (const [cell, strength] of [[this.hover, 0.55], [this.target, 1]]) if (cell) this.patches.push({ at: [cell.col, this.level(cell.col, cell.row) + 0.035, cell.row], size: 0.5, kind: 1, look: [1.3, 1.05, 0.55, strength] });
-    this.mark = `${items.filter(({ shadow }) => shadow).map(({ model }) => Array.from(model, (n) => n.toFixed(3)).join()).join(";")}`;
+    // Key shadow-map cache off static/moving object roots + hero root (ignoring sub-millimeter idle breathing/sway)
+    // so the 1024x1024 Torus shadow map stays cached at ~0 ms while standing idle.
+    const heroMark = `${state[0].toFixed(3)},${state[1].toFixed(3)},${state[2].toFixed(3)},${this.#figure.facing.toFixed(2)},${this.#figure.stride.toFixed(2)}`;
+    const propMark = items.filter(({ shadow, mesh }) => shadow && mesh !== parts.cartographer).map(({ model }) => Array.from(model, (n) => n.toFixed(3)).join()).join(";");
+    this.mark = `${heroMark}|${propMark}`;
   }
 
   #apart = new Uint8Array(0);
@@ -961,6 +983,18 @@ export class TorusRenderer {
     items.sort((a, b) => a.far - b.far);
     this.told = { squares: list.length, items: items.length };
 
+    let draws = 0, tris = 0;
+    const countDraw = (mode, count) => {
+      draws++;
+      if (mode === gl.TRIANGLES) tris += count / 3;
+      else if (mode === gl.TRIANGLE_STRIP || mode === gl.TRIANGLE_FAN) tris += Math.max(0, count - 2);
+    };
+    const drawIndexedOrArrays = (mesh, first, count) => {
+      if (mesh.indices) gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+      else gl.drawArrays(gl.TRIANGLES, first, count);
+      countDraw(gl.TRIANGLES, count);
+    };
+
     // Shadows are drawn anew when something moved, or when the camera has gone a little way.
     const step = 2, sun = Math.min(high ? 23 : 14.5 * Math.max(camera.far / 19, 0.8), 23), stood = middle.map((n) => Math.round(n / step) * step), key = `${stood} ${sun.toFixed(1)} ${stage.mark}`;
     if (key !== this.#lit) {
@@ -978,8 +1012,7 @@ export class TorusRenderer {
       const cast = (mesh, model, first = 0, count = mesh.count) => {
         gl.uniformMatrix4fv(at.uModel, false, model);
         if (mesh.vao !== lastCastVao) { gl.bindVertexArray(mesh.vao); lastCastVao = mesh.vao; }
-        if (mesh.indices) gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
-        else gl.drawArrays(gl.TRIANGLES, first, count);
+        drawIndexedOrArrays(mesh, first, count);
       };
       for (const { cast: mesh, x, z, wide, long } of globe.squares) if (mesh) for (const [dx, dz] of this.#spots(this.#light, stood, sun * 1.5, [x - 0.6, x + wide + 0.6], [-0.2, 3], [z - 0.6, z + long + 0.6])) cast(mesh, translate(dx, 0, dz));
       for (const { mesh, model, shadow: is, big, first = 0, count = mesh.count } of stage.items) {
@@ -1001,7 +1034,7 @@ export class TorusRenderer {
     bind(SEEN, this.#seen);
     if (stage.fresh) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, world.width, world.height, gl.RED, gl.UNSIGNED_BYTE, stage.seen);
     bind(CELLS, this.#cells);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, world.width, world.height, gl.RGBA, gl.UNSIGNED_BYTE, stage.cells);
+    if (stage.cellsFresh || stage.cellsFresh === undefined) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, world.width, world.height, gl.RGBA, gl.UNSIGNED_BYTE, stage.cells);
 
     const solid = program("solid torus", this.solid, crisp), use = (own) => {
       gl.useProgram(own.program);
@@ -1021,8 +1054,7 @@ export class TorusRenderer {
       gl.uniform3fv(solid.at.uTint, tint);
       gl.uniform4f(solid.at.uFade, glow, alpha, walls, tinted);
       if (mesh.vao !== lastVao) { gl.bindVertexArray(mesh.vao); lastVao = mesh.vao; }
-      if (mesh.indices) gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
-      else gl.drawArrays(gl.TRIANGLES, first, count);
+      drawIndexedOrArrays(mesh, first, count);
     };
     use(solid);
     for (const item of items) if (item.alpha === 1) paint(item);
@@ -1045,6 +1077,7 @@ export class TorusRenderer {
         if (!square.sea) continue;
         gl.uniformMatrix4fv(at.uModel, false, model);
         drawMesh(gl, square.sea);
+        countDraw(gl.TRIANGLES, square.sea.count);
       }
     }
 
@@ -1054,6 +1087,7 @@ export class TorusRenderer {
     gl.bindVertexArray(kit.blank);
     gl.depthMask(false);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    countDraw(gl.TRIANGLES, 3);
     if (!high) this.#panes(camera, use, time);
 
     gl.enable(gl.BLEND);
@@ -1081,6 +1115,7 @@ export class TorusRenderer {
       gl.uniform4fv(patch.at.uLook, look);
       gl.uniform1f(patch.at.uSeed, seed);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      countDraw(gl.TRIANGLE_STRIP, 4);
     };
     use(patch);
     gl.bindVertexArray(strip);
@@ -1099,6 +1134,7 @@ export class TorusRenderer {
         gl.uniform1f(ribbon.uBright, bright * (kind === 3 ? 1 : 1 - 0.85 * smooth(...camera.haze, near)));
         gl.uniform1f(ribbon.uStart, start);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        countDraw(gl.TRIANGLE_STRIP, 4);
       }
     }
     use(patch);
@@ -1126,6 +1162,7 @@ export class TorusRenderer {
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        countDraw(gl.TRIANGLE_STRIP, 4);
         gl.bindFramebuffer(gl.FRAMEBUFFER, screen ? screen.scene.frame : null);
         gl.viewport(0, 0, width, height);
         gl.disable(gl.DEPTH_TEST);
@@ -1136,11 +1173,13 @@ export class TorusRenderer {
         gl.uniform1i(comp.at.uCloud, WATER_FIELD);
         gl.bindVertexArray(kit.blank);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+        countDraw(gl.TRIANGLES, 3);
         gl.bindVertexArray(strip);
         gl.enable(gl.DEPTH_TEST);
       } else {
         gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        countDraw(gl.TRIANGLE_STRIP, 4);
       }
     }
 
@@ -1153,9 +1192,11 @@ export class TorusRenderer {
       gl.uniform4f(glint.uLook, look[0], look[1], look[2], look[3] * (1 - 0.7 * smooth(...camera.haze, Math.hypot(at[0] - eye[0], at[2] - eye[2]))));
       gl.uniform1f(glint.uSeed, seed);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      countDraw(gl.TRIANGLE_STRIP, 4);
     });
     gl.depthMask(true);
     gl.disable(gl.BLEND);
+    this.told = { squares: list.length, items: items.length, draws, tris: Math.round(tris) };
     if (screen) kit.develop(screen);
   }
 

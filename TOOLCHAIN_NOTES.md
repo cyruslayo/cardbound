@@ -951,6 +951,29 @@ Side-by-side GPU frame times (Intel UHD 620, `EXT_disjoint_timer_query_webgl2`, 
 
 *Note: `git diff 002f22f -- web/gl_torus.js` contains zero shader, pass, shadow, or water changes — only 6 glint pips, 4 `beams_fx` quads, and `DAWN_SKY`/`DAWN_WATER` mood blending. Same-session A/B deltas (`-0.27` to `+0.93 ms`, Dawn `-0.51 ms`) confirm sightline cost is negligible within Intel UHD 620 thermal/boost variance.*
 
+## Locomotion Feel & Release-Candidate Polish (Grand Phase 8)
+
+- **Grounded locomotion timing & backlog cap (`core/folded_motion.blood`, `core/torus_game.blood`, `core/torus_tests.blood`):** visual interpolation only (zero rule, move-count, Par, Secret Par, or event-flag changes). Raised `WALK_MS` / `STROLL_MS` from `142.0` → **`220.0 ms`** (~13.2 frames at 60 FPS), `HEAVE_MS` from `170.0` → **`225.0 ms`**, `glide_grace` from `28.0` → **`40.0 ms`**, kept `UNDO_MS = 110.0 ms`, and capped continuous multi-tile `.Glide` backlog acceleration at **`1.30×` (`~169.2 ms/tile`)**. Also fixed `Journey.tick()` so backlog scaling advances `j.elapsed` cleanly without distorting `Journey.along()`.
+- **Articulated top-down gait & discrete L/R parity (`web/gl_animator.js`, `web/gl_folded.js`, `assets/baku/cartographer.js`):**
+  - Lowered stride accumulation threshold (`moved > 0.0002`), calibrated speed scaling for `220 ms` (`÷ 4.2`), and snapped `stride` to integer boundaries when resting/teleporting so paused single key taps strictly alternate Left ↔ Right (`+44.0° → -44.6° → +44.6° → -44.6°`).
+  - Eliminated upward pelvis pop (`maxPelvisY = 0.0001` Cartographer / `0.0019` Mason; downward settle `-0.012` / `-0.014`). Widened leg swing (`±43°` Cartographer, `±32°` Mason), opposite arm counter-swing (`±34°/30°` Cartographer, `±26°` Mason), torso/hip counter-yaw (`±10°` / `±8.5°`), and Mason shoulder roll (`±6°`). Damped Wraith hover bob by `(1 - speed)` for zero vertical bob while gliding.
+  - Shortened Cartographer's cobalt cloak to a mid-thigh surveyor coat (`FOOT = 0.135`, wider front split, `+16%` back flare) and widened/brightened her saddle-leather boots (`x = ±0.068`, `#8f4f26` / `#c47e42`) so stepping boots clear the hem unmistakably from the 47° camera.
+- **Studio Wave 3 & Journal Rose fixes (`web/studio.js`, `web/journal_folded.js`, `web/folded.js`):** added `constellation_03` to `studio.js` `PACKS` so all **39 official rooms (`I`–`XXXIX`)** appear in Remix (`XXXIII`: `Verified · Par 12 · 0 Dead Ends · 75 States`; `XXXIX`: `Verified · Par 16 · 0 Dead Ends · 557 States`; Playtest + `#room=` share round-trip verified). Guarded Journal SVG sightline/goal rendering in `journal_folded.js` to finite arrays clamped to `[6, 94]` and set `from: null, to: null` on the Unfolded Dawn list entry in `folded.js` (0 stray top-left diamonds on desktop and mobile).
+- **Torus draw deduplication & shadow-cache fix (`web/gl_torus.js`):** deduplicated shared non-Sanctuary star cells (`drawnStarCells` covering `(0, 0)` where Rooms `XII` and `XXXIX` co-bind), culled zero-alpha veiled beams/glints, guarded `uCells` uploads behind `cellsFresh`, instrumented `told.{draws, tris}`, and **fixed a major live-play shadow-map cache bug**: `stage.mark` previously hashed every articulated hero sub-node's idle breathing/sway matrix, re-rendering the `1024×1024` Torus shadow map (`+85` draws / `+92k` tris) every single idle frame. Keying `stage.mark` off the Cartographer's root state (`col, row, lift, facing, stride`) + non-hero shadow casters keeps idle frames strictly cached.
+- **Proof gate & versions:** **`BLOOD_NO_VERDICT_CACHE=1 blood test` passed `538/538`** (`executed=538`, `cached=0`, `failed=0`, `0` lint findings). `web/cardbound.wasm` is `486,777` bytes; `web/assets/cartographer.glb` is `158,940` bytes (`2,902` tris, `0` slivers, `0` faults). Cache versions bumped to `?v=36` (`index.html`, `studio.html`) and `?v=29` (`classic.html`).
+
+Side-by-side GPU frame times (Intel UHD 620, `EXT_disjoint_timer_query_webgl2`, median ms; `p10` in parentheses):
+
+| Scene | Resolution / Quality | Phase 7 (`187a7e4`) | Phase 8 |
+| --- | --- | --- | --- |
+| Fresh Spire Torus | `1280×800` Crisp (`1280×800`) | 12.64 (`p10 10.72`) · 138 draws (live rAF 223) | **11.36** (`p10 9.55`) · **125 draws** (live rAF 125–127) |
+| Fresh Spire Torus | `1920×1080` Crisp (`1536×864`) | 13.96 (`p10 12.69`) · 145 draws (live rAF 223) | **13.70** (`p10 11.89`) · **127 draws** (live rAF 127) |
+| Unfolded Dawn Torus (26 squares) | `1280×800` Crisp (`1280×800`) | 20.50* (`p10 16.14`) · live rAF 226 | **12.56** (`p10 10.89`) · **173 draws** (`121,040` tris) |
+| Unfolded Dawn Torus (26 squares) | `1920×1080` Crisp (`1536×864`) | 43.13* (`p10 36.12`) · live rAF 226 | **15.43** (`p10 13.73`) · **190 draws** (`122,424` tris) |
+| Open Sanctuary | `1280×800` & `1920×1080` Crisp | ~0 (frozen) | **~0 (`0` redraws / 600 ms)** |
+
+*\*Phase 7 Dawn baseline ran with idle shadow-map invalidation active on live rAF (`226` draws / `174,278` tris) and `1280×800` backed at `896×560` due to a pre-fix reload race in the bench harness.*
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.

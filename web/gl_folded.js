@@ -581,7 +581,7 @@ class Stage {
       });
 
       const over = isWet(island.floorAt(Math.round(col), Math.round(row), folded)), foot = who === WRAITH ? this.ground(col, folded) : this.#footing(col, row, folded);
-      const hover = who === WRAITH ? 0.06 + (over ? 0.02 : 0) + (this.still ? 0 : 0.03 * Math.sin(time * 1.9)) : 0;
+      const hover = who === WRAITH ? 0.06 + (over ? 0.02 : 0) + (this.still ? 0 : 0.015 * Math.sin(time * 1.9) * (1 - clamp(own.speed, 0, 1))) : 0;
       const y = foot + lift + hover;
       const baseModel = multiply(translate(col + leanX - half[0], y, row + leanZ - half[1]), turn(own.facing), scale(who === MASON ? 1.12 : 1.18));
       const nodes = poseHeroNodes(who, own, baseModel, time);

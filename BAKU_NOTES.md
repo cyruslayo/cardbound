@@ -204,6 +204,14 @@ All three companions were converted into plinth-free, joint-pivoted multi-node r
 
 Limits in `assets/baku/build.mjs` tightened to `cartographer: 3000`, `mason: 3000`, `wraith: 3000`. All 5 rebuilt assets passed `verify.mjs` with `0` slivers and `0` faults.
 
+## Phase 8 — Cartographer Hem Clearance & Boot Readability (`folded-atlas-phase-8`)
+
+| File in `web/assets/` | Bytes | Triangles | Nodes | Bounds (y) | Key Changes |
+| --- | --- | --- | --- | --- | --- |
+| `cartographer.glb` | 158,940 | 2,902 | 8 (`torso` 840, `cloak` 472, `head` 590, `arm_l` 148, `arm_r` 148, `lamp` 212, `leg_l` 246, `leg_r` 246) | `0.000..0.717` | Cropped cobalt cloak to mid-thigh (`FOOT = 0.135`, wider front split `mix(0.96, 0.22, ...)`, reduced back flare `+16%`), widened stance (`x = ±0.068`), sturdier/brighter saddle-leather boots (`#8f4f26` / `#c47e42`) so alternating strides clear the hem unmistakably at 47° |
+
+Passed `node assets/baku/verify.mjs` with `0` slivers and `0` faults (bounds `x: -0.190..0.187`, `y: 0.000..0.717`, `z: -0.257..0.203`, `sha256: 61f2b97c4a1c`).
+
 ## Quirks
 
 - `budget.textures: 0` is refused: `budget.textures must be a positive integer`. Leave it out.

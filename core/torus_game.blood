@@ -15,7 +15,7 @@ pub const UNSEAL: u32 = 33554432
 /// An Ancient Obelisk was claimed, out in the world.
 pub const CLAIM: u32 = 67108864
 
-pub const STROLL_MS: f32 = 142.0
+pub const STROLL_MS: f32 = 220.0
 pub const BRIDGE_MS: f32 = 1150.0
 /// How far one sees over the clouds, squared, from where one stands, round a star that has woken, and along a beam.
 priv const SIGHT: i32 = 58
@@ -388,7 +388,7 @@ priv fn Journey.finish_scene(mut j: Journey) {
     if head.kind == .Glide && head.pushed == NONE && head.ms == STROLL_MS {
         j.prev_was_glide = true
         j.prev_glide_dir = head.dir
-        j.glide_grace = 28.0
+        j.glide_grace = 40.0
     } else {
         j.prev_was_glide = false
         j.glide_grace = 0.0
@@ -416,13 +416,19 @@ pub fn Journey.tick(mut j: Journey, dt_ms: f32) {
         return
     }
     while j.scenes.len() > 0 {
-        // With a backlog, everything plays faster.
-        let ms = j.scenes[0].ms / (1.0 + 0.4 * std.num.max(j.scenes.len(), 2).to_f32() - 0.8)
-        if j.elapsed + left < ms {
-            j.elapsed += left
+        // With a backlog, everything plays faster; cap continuous walk acceleration at 1.30x (~169.2 ms/tile).
+        let stage_ms = j.scenes[0].ms
+        let mult = if j.scenes[0].kind == .Glide && j.scenes[0].pushed == NONE && stage_ms == STROLL_MS {
+            std.f32.clamp(1.0 + 0.15 * (j.scenes.len() - 1).to_f32(), 1.0, 1.30)
+        } else {
+            1.0 + 0.4 * (std.num.max(j.scenes.len(), 2) - 2).to_f32()
+        }
+        let step_left = left * mult
+        if j.elapsed + step_left < stage_ms {
+            j.elapsed += step_left
             return
         }
-        left -= std.f32.clamp(ms - j.elapsed, 0.0, ms)
+        left -= std.f32.clamp((stage_ms - j.elapsed) / mult, 0.0, left)
         j.finish_scene()
     }
 }

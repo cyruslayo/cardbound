@@ -1,8 +1,8 @@
 /// What the player sees. The rules run ahead at once; this plays what they did back in order, one stage at a time.
 namespace cardbound.folded
 
-pub const WALK_MS: f32 = 142.0
-pub const HEAVE_MS: f32 = 170.0
+pub const WALK_MS: f32 = 220.0
+pub const HEAVE_MS: f32 = 225.0
 /// A flight takes this long, and a little more for every cell crossed.
 pub const FLIGHT_MS: f32 = 130.0
 pub const FLIGHT_CELL_MS: f32 = 45.0
@@ -96,7 +96,7 @@ pub fn Motion.tick(mut m: Motion, dt_ms: f32) {
     let step = dt / BEAM_MS
     m.beams = std.f32.clamp(m.beams + (if m.is_turning() { -step } else { step }), 0.0, 1.0)
     // With a backlog, everything plays faster, so that the picture never falls far behind the keys.
-    let left = dt * (1.0 + 0.45 * std.num.max(m.count, 1).to_f32() - 0.45)
+    let left = dt
     if m.count == 0 {
         if m.glide_grace > 0.0 {
             m.glide_grace -= dt
@@ -109,17 +109,24 @@ pub fn Motion.tick(mut m: Motion, dt_ms: f32) {
     }
     while m.count > 0 {
         let stage = m.stages[m.first]
-        if m.elapsed + left < stage.ms {
-            m.elapsed += left
+        // Cap continuous multi-tile walk acceleration at 1.30x (~169.2 ms/tile) to avoid blink-hop warps.
+        let mult = if stage.kind == .Glide && stage.who < 3 && stage.ms == WALK_MS {
+            std.f32.clamp(1.0 + 0.15 * (m.count - 1).to_f32(), 1.0, 1.30)
+        } else {
+            1.0 + 0.45 * (std.num.max(m.count, 1) - 1).to_f32()
+        }
+        let step_left = left * mult
+        if m.elapsed + step_left < stage.ms {
+            m.elapsed += step_left
             return
         }
-        left -= stage.ms - m.elapsed
+        left -= (stage.ms - m.elapsed) / mult
         m.elapsed = 0.0
         m.from = stage.state
         if stage.kind == .Glide && stage.who < 3 && stage.ms == WALK_MS {
             m.prev_glide_who = stage.who
             m.prev_glide_dir = stage.dir
-            m.glide_grace = 28.0
+            m.glide_grace = 40.0
         } else {
             m.prev_glide_who = NOBODY
             m.glide_grace = 0.0

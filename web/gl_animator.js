@@ -23,8 +23,8 @@ const PIVOTS = {
     arm_l: [-0.088, 0.41, -0.015],
     arm_r: [0.088, 0.41, -0.015],
     lamp: [0.132, 0.39, -0.22],
-    leg_l: [-0.048, 0.19, 0],
-    leg_r: [0.048, 0.19, 0],
+    leg_l: [-0.068, 0.19, 0],
+    leg_r: [0.068, 0.19, 0],
   },
   [MASON]: {
     pelvis: [0, 0.22, 0],
@@ -83,18 +83,29 @@ export function stepFigure(fig, { col, row, leanX = 0, leanZ = 0, ms = 16, pushi
   const leaning = Math.hypot(leanX, leanZ) > 0.001;
   if (moved > 0.003 && moved < 0.9) {
     fig.wanted = leaning ? Math.atan2(leanX, -leanZ) : Math.atan2(dx, -dz);
-    if (!leaning) fig.stride += moved;
   } else if (!fig.at) {
     fig.facing = fig.wanted;
+  }
+  if (!leaning && moved > 0.0002 && moved < 0.9) {
+    fig.stride += moved;
+  } else if (moved >= 0.9) {
+    // Teleport/reset: snap to nearest integer phase to preserve clean L/R parity.
+    fig.stride = Math.round(fig.stride);
+    fig.lastStep = Math.floor(fig.stride);
   }
   fig.at = [col + leanX, row + leanZ];
 
   const turnErr = Math.atan2(Math.sin(fig.wanted - fig.facing), Math.cos(fig.wanted - fig.facing));
   fig.facing += turnErr * ease(55);
 
-  const rawSpeed = !leaning && moved > 0.002 && moved < 0.9 ? clamp((moved / dt) / 6.5, 0, 1.3) : 0;
+  const rawSpeed = !leaning && moved > 0.0005 && moved < 0.9 ? clamp((moved / dt) / 4.2, 0, 1.2) : 0;
   fig.speed += (rawSpeed - fig.speed) * ease(rawSpeed > fig.speed ? 45 : 95);
-  if (fig.speed < 0.01 && rawSpeed === 0) fig.speed = 0;
+  if (fig.speed < 0.04 && rawSpeed === 0) {
+    fig.speed = 0;
+    // Snap cleanly to integer step boundary when coming to rest so discrete taps alternate L -> R.
+    fig.stride = Math.round(fig.stride);
+    fig.lastStep = Math.floor(fig.stride);
+  }
 
   // Detect each foot plant (half-cycle = 1 tile).
   const stepIdx = Math.floor(fig.stride);
@@ -160,32 +171,32 @@ export function poseHeroNodes(who, fig, baseModel, time) {
   const p = PIVOTS[who];
 
   if (who === CARTOGRAPHER) {
-    // Low stance-tied cadence (~0.016 amplitude) so planted feet stay grounded — NO chess-piece hop.
-    const pelvisBob = -0.016 * spd * (1 - absGait * 0.85) + 0.005 * breath * (1 - spd) - 0.014 * push;
-    const torsoLean = -(spd * 5.5 + push * 18 + bump * 9) * DEG + cel * 5 * DEG + 1.2 * DEG * breath;
-    const torsoTwist = gait * 5 * DEG * spd;
-    const torsoRoll = gait * 2.2 * DEG * spd + balance;
+    // Weighted grounded cadence: zero upward hop (<= 0.003), downward settle (~-0.012) on plant.
+    const pelvisBob = Math.min(0.003, -0.012 * spd * (1 - absGait * 0.85) + 0.002 * breath * (1 - spd) - 0.014 * push);
+    const torsoLean = -(spd * 6.5 + push * 18 + bump * 9) * DEG + cel * 5 * DEG + 1.0 * DEG * breath;
+    const torsoTwist = gait * 10 * DEG * spd;
+    const torsoRoll = gait * 3.0 * DEG * spd + balance;
     const torsoM = multiply(
       baseModel,
       translate(0, pelvisBob, 0),
       around(p.torso, multiply(turn(torsoTwist), roll(torsoRoll), nod(torsoLean))),
     );
 
-    const legSwing = gait * 28 * DEG * spd;
+    const legSwing = gait * 43 * DEG * spd;
     const legL = multiply(baseModel, translate(0, pelvisBob * 0.35, 0), around(p.leg_l, nod(legSwing - bump * 10 * DEG)));
     const legR = multiply(baseModel, translate(0, pelvisBob * 0.35, 0), around(p.leg_r, nod(-legSwing + bump * 8 * DEG)));
 
-    // Velocity-trailing cloak billow behind hips.
-    const cloakFlare = (spd * 15 + push * 11 + cel * 8) * DEG + (still ? 0 : Math.sin(time * 2.8) * 1.6 * DEG * (0.4 + spd));
-    const cloakM = multiply(torsoM, around(p.cloak, multiply(nod(cloakFlare), roll(-gait * 3.5 * DEG * spd))));
+    // Velocity-trailing cloak billow behind hips, clearing swinging boots.
+    const cloakFlare = (spd * 18 + push * 12 + cel * 8) * DEG + (still ? 0 : Math.sin(time * 2.8) * 1.6 * DEG * (0.4 + spd));
+    const cloakM = multiply(torsoM, around(p.cloak, multiply(nod(cloakFlare), roll(-gait * 5.0 * DEG * spd))));
 
-    // Head stabilizes slightly against torso lean, recoils subtly on bump, glances softly at idle.
-    const headPitch = bump * 11 * DEG + push * 8 * DEG - cel * 9 * DEG + 1.5 * DEG * breath;
-    const headM = multiply(torsoM, around(p.head, multiply(turn(fig.glance - torsoTwist * 0.55), nod(headPitch))));
+    // Head stabilizes against torso yaw twist, recoils subtly on bump, glances softly at idle.
+    const headPitch = bump * 11 * DEG + push * 8 * DEG - cel * 9 * DEG + 1.2 * DEG * breath;
+    const headM = multiply(torsoM, around(p.head, multiply(turn(fig.glance - torsoTwist * 0.65), nod(headPitch))));
 
     // Opposite arm counter-swing while walking; both arms brace forward +55 deg while pushing.
-    const armLWalk = -gait * 24 * DEG * spd;
-    const armRWalk = gait * 19 * DEG * spd;
+    const armLWalk = -gait * 34 * DEG * spd;
+    const armRWalk = gait * 30 * DEG * spd;
     const armLPitch = mix(armLWalk, 56 * DEG, push) + cel * 18 * DEG;
     const armRPitch = mix(armRWalk, 54 * DEG, push) + cel * 48 * DEG;
     const armL = multiply(torsoM, around(p.arm_l, multiply(nod(armLPitch), roll(-push * 6 * DEG - Math.abs(balance) * 2.0))));
@@ -194,7 +205,7 @@ export function poseHeroNodes(who, fig, baseModel, time) {
 
     // Wrist-pivoted lantern pendulum counter-rotating against arm pitch so it always hangs vertically.
     const lampSway = -armRPitch * 0.78 - torsoLean * 0.6 + fig.lampSwing + (still ? 0 : Math.sin(time * 2.35) * 3.5 * DEG);
-    const lampM = multiply(armR, around(p.lamp, multiply(nod(lampSway), roll(idleSway * 3.5 * DEG + gait * 4 * DEG * spd))));
+    const lampM = multiply(armR, around(p.lamp, multiply(nod(lampSway), roll(idleSway * 3.5 * DEG + gait * 5 * DEG * spd))));
 
     return [
       { node: "torso", model: torsoM },
@@ -209,24 +220,24 @@ export function poseHeroNodes(who, fig, baseModel, time) {
   }
 
   if (who === MASON) {
-    // Heavier armored stomp: ±20 deg legs, ±4 deg shoulder roll, low grounded cadence.
-    const stompDip = -0.018 * spd * (1 - absGait) + 0.004 * breath * (1 - spd) - 0.016 * push;
-    const pelvisRoll = gait * 3.2 * DEG * spd + balance * 0.8;
+    // Heavier armored stomp: ±32 deg legs, ±6 deg shoulder roll, ±8.5 deg torso yaw, zero upward hop.
+    const stompDip = Math.min(0.003, -0.014 * spd * (1 - absGait * 0.9) + 0.002 * breath * (1 - spd) - 0.016 * push);
+    const pelvisRoll = gait * 4.0 * DEG * spd + balance * 0.8;
     const pelvisM = multiply(baseModel, translate(0, stompDip, 0), around(p.pelvis, roll(pelvisRoll)));
 
-    const legSwing = gait * 20 * DEG * spd;
+    const legSwing = gait * 32 * DEG * spd;
     const legL = multiply(pelvisM, around(p.leg_l, nod(legSwing - bump * 8 * DEG)));
     const legR = multiply(pelvisM, around(p.leg_r, nod(-legSwing + bump * 6 * DEG)));
 
-    const torsoLean = -(spd * 5 + push * 19 + bump * 11) * DEG + 1.0 * DEG * breath;
-    const torsoRoll = gait * 4.0 * DEG * spd + doubleGait * 0.6 * DEG * spd;
-    const torsoTwist = gait * 6 * DEG * spd;
+    const torsoLean = -(spd * 5.5 + push * 19 + bump * 11) * DEG + 0.8 * DEG * breath;
+    const torsoRoll = gait * 6.0 * DEG * spd + doubleGait * 0.8 * DEG * spd;
+    const torsoTwist = gait * 8.5 * DEG * spd;
     const torsoM = multiply(pelvisM, around(p.torso, multiply(turn(torsoTwist), roll(torsoRoll), nod(torsoLean))));
 
-    const headM = multiply(torsoM, around(p.head, multiply(turn(fig.glance * 0.7 - torsoTwist * 0.4), nod(bump * 10 * DEG + push * 10 * DEG - cel * 8 * DEG))));
+    const headM = multiply(torsoM, around(p.head, multiply(turn(fig.glance * 0.7 - torsoTwist * 0.45), nod(bump * 10 * DEG + push * 10 * DEG - cel * 8 * DEG))));
 
-    const armLWalk = -gait * 18 * DEG * spd;
-    const armRWalk = gait * 18 * DEG * spd;
+    const armLWalk = -gait * 26 * DEG * spd;
+    const armRWalk = gait * 26 * DEG * spd;
     const armLPitch = mix(armLWalk, 58 * DEG, push) + cel * 26 * DEG;
     const armRPitch = mix(armRWalk, 58 * DEG, push) + cel * 26 * DEG;
     const armL = multiply(torsoM, around(p.arm_l, multiply(nod(armLPitch), roll(-push * 4 * DEG - (cel * 8 * DEG)))));
@@ -243,14 +254,14 @@ export function poseHeroNodes(who, fig, baseModel, time) {
     ];
   }
 
-  // WRAITH: weightless glide lean, braced arms during push, trailing orbiting crystal ribbons.
-  const lean = -(spd * 12 + push * 16 + bump * 8) * DEG;
+  // WRAITH: smooth weightless forward-leaning glide with zero vertical bob and trailing crystal ribbons.
+  const lean = -(spd * 14 + push * 16 + bump * 8) * DEG;
   const floatSway = still ? 0 : Math.sin(time * 1.7) * 2.6 * DEG;
   const bodyM = multiply(baseModel, around(p.body, multiply(nod(lean), roll(floatSway + balance * 0.5))));
-  const armsM = multiply(bodyM, around(p.arms, multiply(nod(mix(spd * 8 * DEG, 46 * DEG, push) + cel * 24 * DEG), scale(1 + cel * 0.06))));
+  const armsM = multiply(bodyM, around(p.arms, multiply(nod(mix(spd * 10 * DEG, 46 * DEG, push) + cel * 24 * DEG), scale(1 + cel * 0.06))));
   const ribSpin = still ? 0 : Math.sin(time * 1.45) * 9 * DEG + time * 0.22 * (0.2 + spd + cel * 1.6);
-  const ribFlare = 1 + spd * 0.06 + cel * 0.16 + push * 0.08;
-  const ribbonsM = multiply(bodyM, around(p.ribbons, multiply(turn(ribSpin), nod((spd * 14 + push * 10) * DEG), scale(ribFlare, 1, ribFlare))));
+  const ribFlare = 1 + spd * 0.08 + cel * 0.16 + push * 0.08;
+  const ribbonsM = multiply(bodyM, around(p.ribbons, multiply(turn(ribSpin), nod((spd * 18 + push * 10) * DEG), scale(ribFlare, 1, ribFlare))));
   const coreM = multiply(bodyM, around(p.core, scale(1 + 0.08 * breath + cel * 0.22)));
 
   return [

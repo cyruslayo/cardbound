@@ -52,7 +52,9 @@ function web(heard, fresh, sights) {
     return on(i) ? `<g class="node${fresh.has(i) ? " fresh" : ""}"><circle cx="${x}" cy="${y}" r="4.6"/><path transform="translate(${x} ${y}) scale(.21)" d="M-13 5c-3-12 6-20 15-18 9 2 12 12 6 17-5 4-12 1-11-5 1-4 7-4 7 0M-13 5c6 8 18 9 26 1"/></g>` : `<circle class="unheard" cx="${x}" cy="${y}" r="1.5"/>`;
   }).join("");
   // A sightline runs from what taught a law, to where that law was wanted all along.
-  const lines = sights.map(({ from: [x, y], to: [u, v], fresh: is, claimed }, i) => {
+  const pin = (v) => Math.max(6, Math.min(94, v));
+  const lines = sights.filter(({ from, to }) => Array.isArray(from) && Array.isArray(to) && Number.isFinite(from[0]) && Number.isFinite(from[1]) && Number.isFinite(to[0]) && Number.isFinite(to[1])).map(({ from: [fx, fy], to: [tx, ty], fresh: is, claimed }, i) => {
+    const [x, y, u, v] = [pin(fx), pin(fy), pin(tx), pin(ty)];
     const bend = [0.16, -0.16, 0.3, -0.3][i % 4], [p, q] = [(x + u) / 2 + (v - y) * bend, (y + v) / 2 - (u - x) * bend];
     return `<path class="insight${is ? " fresh" : ""}" pathLength="1" d="M${x} ${y}Q${p} ${q} ${u} ${v}"/><circle class="lesson" cx="${x}" cy="${y}" r="1.500"/><path class="${claimed ? "goal claimed" : "goal"}" transform="translate(${u} ${v})" d="M0-3.600L2.100 0 0 3.600-2.100 0Z"/>`;
   }).join("");

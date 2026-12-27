@@ -552,8 +552,8 @@ async function start() {
         fresh: !save.read.includes(8),
         claimed: true,
         finale: true,
-        from: "Antipode Arch · (0, 0)",
-        to: "All Four Realms",
+        from: null,
+        to: null,
         lesson: "XXXIX The Zero Seam",
         goal: "The Unfolded Dawn",
       });
