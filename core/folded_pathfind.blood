@@ -1,0 +1,78 @@
+/// Tap to walk: the shortest way for the companion that has the move. Every step is asked of `Room.stride`, so a way obeys the
+/// very rules that the keys do.
+///
+/// On the way, a step may only move the companion: it pushes nothing, and violet light throws nobody. A way also gives nothing
+/// away. It never leads through mist, a gate or a door that is shut as the walk begins, over the Exit, or through a bathed wall
+/// unless the walk begins or ends inside one. The last step is the player's own choice, so it may do anything, but it only
+/// pushes something that the companion already stands beside, as else nobody could tell which way it was meant to go.
+///
+/// An Echo may move along on the way, as it copies every step, but pushes nothing either. From aboard a raft, water in line with it
+/// means to shove off that way.
+namespace cardbound.folded
+
+pub struct Route {
+    steps: Vec<u8>
+}
+
+pub fn Room.find_route(room: Room, start: State, goal: u8) -> Route {
+    let who = start.active
+    let begin = start.cast[who.to_u64()]
+    if start.won || !room.holds(goal) || begin == NOWHERE || goal == begin { return Route { steps: [] } }
+    let first_light = room.shine(start)
+    let holder = first_light.who[goal.to_u64()]
+    if holder < 3 || holder == TWIN { return Route { steps: [] } }
+    if room.is_raft(start, first_light, begin) && is_wet(room.floor_at(goal, start.folded)) && !room.admits(start, first_light, who, goal) {
+        let away = if row_of(goal) == row_of(begin) { if col_of(goal) > col_of(begin) { EAST } else { WEST } } else if row_of(goal) > row_of(begin) { SOUTH } else { NORTH }
+        let in_line = col_of(goal) == col_of(begin) || row_of(goal) == row_of(begin)
+        let shoves = in_line && (if room.stride(start, first_light, who, away) is .Some(done) { done.stayed } else { false })
+        return if shoves { Route { steps: [away + 1] } } else { Route { steps: [] } }
+    }
+    let through_walls = room.floor_at(begin, start.folded) == WALL || room.floor_at(goal, start.folded) == WALL
+    // How each cell was first come to: from which cell, and by which move. 0 for a cell nobody has come to.
+    let from: [u8; 192] = [0; 192]
+    let by: [u8; 192] = [0; 192]
+    let queue: Vec<State> = [start]
+    let next: u64 = 0
+    while next < queue.len() {
+        let at = queue[next]
+        next += 1
+        let here = at.cast[who.to_u64()]
+        if holder != NOBODY && here != begin { break }
+        let light = room.shine(at)
+        for dir in 0..4u8 {
+            let .Some(cell) = room.beside(here, dir) else { continue }
+            if cell == begin || by[cell.to_u64()] != 0 { continue }
+            if cell != goal {
+                let floor = room.floor_at(cell, at.folded)
+                if floor == EXIT || (floor == WALL && !through_walls) { continue }
+            }
+            if !room.admits(start, first_light, who, cell) { continue }
+            let .Some(done) = room.stride(at, light, who, dir) else { continue }
+            // A sunken boulder far off is there to be stood on, and not to be pushed on by the Mason.
+            if done.stayed && here != begin { continue }
+            if cell == goal { return retrace(from, by, begin, here, dir + 1) }
+            let plain = at
+            plain.cast[who.to_u64()] = cell
+            plain.active = done.state.active
+            plain.moves = done.state.moves
+            plain.echo = done.state.echo
+            if plain != done.state { continue }
+            from[cell.to_u64()] = here
+            by[cell.to_u64()] = dir + 1
+            queue.push(done.state)
+        }
+    }
+    Route { steps: [] }
+}
+
+/// The way to `last` and then one more move, read backwards.
+priv fn retrace(from: [u8; 192], by: [u8; 192], begin: u8, last: u8, move_in: u8) -> Route {
+    let steps: Vec<u8> = [move_in]
+    let at = last
+    while at != begin {
+        steps.push(by[at.to_u64()])
+        at = from[at.to_u64()]
+    }
+    steps.reverse()
+    Route { steps }
+}

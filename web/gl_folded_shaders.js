@@ -1,0 +1,329 @@
+// The shaders of the Folded Atlas: sunlit stone, water and seams, the sky, beams, mist and rings. Colours are linear light,
+// and what a solid writes as its alpha is how much of it blooms, as in gl_shaders.js.
+
+import { DEVELOP, HEAD, NOISE } from "./gl_shaders.js";
+
+/** The same shader for the overworld: it goes on for ever, its charts repeat, and what is far off is lost in the haze. */
+export const onTorus = ({ vertex, fragment }) => Object.fromEntries(Object.entries({ vertex, fragment }).map(([part, text]) => [part, text.replace(HEAD, `${HEAD}#define TORUS\n`)]));
+/** Haze over what is far away, the colour of the sky behind it. */
+export const HAZE = `
+#ifdef TORUS
+uniform vec2 uHaze;   // Where it begins, and where nothing else is left.
+vec3 hazed(vec3 colour, vec3 toEye, float far) {
+  float up = smoothstep(-0.70, -0.16, -toEye.y);
+  return mix(colour, mix(vec3(0.62, 0.78, 1.08), vec3(1.40, 1.04, 0.84), up), smoothstep(uHaze.x, uHaze.y, far));
+}
+#endif
+`;
+
+/** A surface beside MODEL: the glowing stitch between two biomes. */
+export const SEAM = 20;
+
+/** The film of the classic table, without its dark edges. */
+export const DEVELOP_DAY = { vertex: DEVELOP.vertex, fragment: DEVELOP.fragment.replace(HEAD, `${HEAD}#define DAY\n`) };
+
+const TONES = `
+const vec3 GOLD = vec3(1.0, 0.56, 0.06), EMERALD = vec3(0.06, 0.92, 0.36), VIOLET = vec3(0.50, 0.18, 1.0), CRIMSON = vec3(1.0, 0.07, 0.10);
+`;
+/** What lies all round an island, by direction: used for reflections. */
+const AROUND = `
+vec3 around(vec3 d) {
+  vec3 above = mix(vec3(1.05, 0.80, 0.58), vec3(0.20, 0.46, 0.95), smoothstep(-0.05, 0.75, d.y));
+  return mix(vec3(0.42, 0.44, 0.50), above, smoothstep(-0.25, 0.1, d.y));
+}
+`;
+
+export const DAY_SOLID = {
+  vertex: `${HEAD}
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aPlace;
+layout(location = 3) in vec3 aColour;
+layout(location = 4) in vec2 aSurface;
+uniform mat4 uView, uModel, uLight;
+out vec3 vWorld, vNormal, vColour;
+out vec3 vShadow;
+out vec2 vPlace;
+flat out vec2 vSurface;
+void main() {
+  vec4 world = uModel * vec4(aPosition, 1.0);
+  vec3 stretch = vec3(dot(uModel[0], uModel[0]), dot(uModel[1], uModel[1]), dot(uModel[2], uModel[2]));
+  vNormal = mat3(uModel) * (aNormal / max(stretch, 1e-6));
+  vWorld = world.xyz;
+  vColour = aColour;
+  vPlace = aPlace;
+  vSurface = aSurface;
+  vShadow = (uLight * vec4(world.xyz + normalize(vNormal + vec3(0, 1e-5, 0)) * 0.03, 1.0)).xyz * 0.5 + 0.5;
+  gl_Position = uView * world;
+}`,
+  fragment: `${HEAD}
+precision highp sampler2DShadow;
+in vec3 vWorld, vNormal, vColour;
+in vec3 vShadow;
+in vec2 vPlace;
+flat in vec2 vSurface;
+uniform sampler2DShadow uShadowMap;
+uniform sampler2D uCells;   // The light in each cell: gold, emerald, violet and crimson.
+uniform vec3 uEye, uToLight, uTint;
+uniform vec2 uHalf;         // From the middle of the island to the middle of its top left cell.
+uniform vec4 uFade;         // Glow, opacity, which walls (0 all, 1 those of stone, 2 those bathed in emerald) or 3 a ghost of silver or 4 of amethyst, and how much beams tint it.
+uniform float uTime;
+out vec4 outColour;
+${NOISE}${TONES}${AROUND}${HAZE}
+float sunlit() {
+  #ifdef TORUS
+  vec2 aside = abs(vShadow.xy - 0.5);
+  if (max(aside.x, aside.y) > 0.495) return 1.0;
+  #endif
+  #ifdef CRISP
+  return texture(uShadowMap, vec3(vShadow.xy, vShadow.z - 0.0007));
+  #else
+  vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
+  float sum = 0.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) sum += texture(uShadowMap, vec3(vShadow.xy + vec2(x, y) * texel * 1.3, vShadow.z - 0.0007));
+  return sum / 9.0;
+  #endif
+}
+void main() {
+  vec3 n = normalize(vNormal), toEye = normalize(uEye - vWorld);
+  if (uFade.z > 2.5) {
+    // A figure of light: bright where it curves away, with slow bands that climb through it.
+    float rim = pow(1.0 - abs(dot(n, toEye)), 1.6), band = 0.5 + 0.5 * sin(vWorld.y * 26.0 - uTime * 3.2), form = 0.5 + 0.5 * dot(n, uToLight);
+    bool echo = uFade.z > 3.5;
+    // Dark in its hollows, so that it stands out on marble as well as on water.
+    vec3 pale = echo ? vec3(1.10, 0.84, 1.45) : vec3(1.05, 1.18, 1.32), dark = echo ? vec3(0.17, 0.05, 0.46) : vec3(0.05, 0.13, 0.30);
+    vec3 body = mix(dark, pale * (echo ? vec3(0.52, 0.36, 0.72) : vec3(0.46, 0.56, 0.72)), form * form * 0.72 + 0.4 * min(dot(vColour, vec3(0.6)), 1.0));
+    outColour = vec4(mix(body, pale, clamp(rim * 1.1 + band * 0.06 + uFade.x, 0.0, 1.0)), clamp(uFade.y * (0.92 + 0.3 * rim), 0.0, 1.0));
+    return;
+  }
+  int surface = int(vSurface.x + 0.5);
+  vec2 cell = vWorld.xz + uHalf;
+  float bathed = 0.0;
+  if (uFade.z > 0.5) {
+    ivec2 own = ivec2(floor(cell - n.xz * 0.06 + 0.5));
+    bathed = texelFetch(uCells, clamp(own, ivec2(0), ivec2(15, 11)), 0).g;
+    if (uFade.z < 1.5 ? bathed > 0.02 : bathed <= 0.02) discard;
+  }
+  float rough = clamp(vPlace.x, 0.08, 1.0), metal = vPlace.y, glow = vSurface.y + uFade.x;
+  vec3 albedo = vColour * uTint;
+  if (surface == ${SEAM}) {
+    float along = vPlace.x, shift = sin(along * 5.0 - uTime * 1.6);
+    vec3 thread = mix(vec3(1.0, 0.44, 0.03), mix(vec3(1.0, 0.22, 0.42), vec3(0.45, 0.85, 1.0), 0.5 + 0.5 * sin(along * 3.1 + uTime)), 0.22 + 0.16 * shift);
+    outColour = vec4(thread * (1.55 + 0.5 * shift) * (0.7 + 0.3 * n.y), 0.42 + 0.16 * shift);
+    return;
+  }
+  float facing = dot(n, uToLight), sun = facing > 0.0 ? facing * sunlit() : 0.0;
+  vec3 half_ = normalize(uToLight + toEye);
+  float nh = max(dot(n, half_), 0.0), fresnel = pow(1.0 - max(dot(n, toEye), 0.0), 5.0), r2 = rough * rough;
+  r2 *= r2;
+  float lobe = nh * nh * (r2 - 1.0) + 1.0, shine = min(r2 / (3.1416 * lobe * lobe) * 0.25, 6.0);
+  vec3 sunColour = vec3(1.0, 0.88, 0.70) * 1.42;
+  vec3 fill = mix(vec3(0.30, 0.24, 0.24), vec3(0.24, 0.34, 0.64), n.y * 0.5 + 0.5);
+  // Light that a sunlit floor throws back up the walls beside it.
+  fill += vec3(0.16, 0.11, 0.06) * (1.0 - abs(n.y));
+  vec3 base = mix(vec3(0.04), albedo, metal);
+  vec3 colour = albedo * (1.0 - metal) * (sunColour * sun + fill);
+  colour += base * shine * sunColour * sun;
+  vec3 mirrored = around(reflect(-toEye, n));
+  // Polished metal would turn green under a blue sky, so it sees most of that as plain light.
+  mirrored = mix(mirrored, vec3(1.0, 0.92, 0.80) * (0.25 + dot(mirrored, vec3(0.3, 0.55, 0.15))), metal * 0.85);
+  colour += mirrored * (base + (1.0 - base) * fresnel * (1.0 - rough)) * (metal > 0.5 ? 0.85 : 0.35 * (1.0 - rough));
+
+  // Beams tint whatever is near them.
+  if (vWorld.y > -0.5) {
+    vec4 light = texture(uCells, (cell + 0.5) / vec2(textureSize(uCells, 0)));
+    float near = exp(-max(vWorld.y - 0.35, 0.0) * 2.5) * smoothstep(-0.5, -0.05, vWorld.y);
+    colour += (albedo * 0.8 + 0.06) * near * (GOLD * light.r * 0.55 + EMERALD * light.g * 0.6 + VIOLET * light.b * 0.75 + CRIMSON * light.a * 0.62) * uFade.w;
+  }
+  colour += albedo * glow;
+  // Morning haze gathers under the island.
+  colour = mix(colour, vec3(0.50, 0.66, 0.90), smoothstep(-0.5, -4.2, vWorld.y) * 0.8);
+  if (uFade.z > 1.5) {
+    float rim = pow(1.0 - abs(dot(n, toEye)), 2.0), veil = pow(0.5 + 0.5 * sin((vWorld.x + vWorld.z) * 9.0 + sin(vWorld.y * 5.0 - uTime * 2.2) * 1.4), 3.0);
+    colour = mix(colour, albedo * 0.35 + EMERALD * (0.5 + 0.9 * veil + 1.1 * rim), bathed);
+    outColour = vec4(colour, mix(1.0, 0.20 + 0.22 * veil + 0.3 * rim, bathed));
+    return;
+  }
+  #ifdef TORUS
+  colour = hazed(colour, toEye, length(uEye - vWorld));
+  #endif
+  outColour = vec4(colour, uFade.y < 1.0 ? uFade.y + (1.0 - uFade.y) * fresnel : clamp(glow * 0.45, 0.0, 1.0));
+}`,
+};
+
+// Drawn last, where nothing else was: haze, a shimmering sea, and drifting clouds far below.
+export const SKY = {
+  vertex: `${HEAD}
+uniform mat4 uBack;
+uniform vec3 uEye;
+out vec3 vWay;
+void main() {
+  vec2 at = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+  vec4 far = uBack * vec4(at, 1.0, 1.0);
+  vWay = far.xyz / far.w - uEye;
+  gl_Position = vec4(at, 1.0, 1.0);
+}`,
+  fragment: `${HEAD}
+in vec3 vWay;
+uniform vec3 uEye, uToLight;
+uniform float uTime;
+out vec4 outColour;
+${NOISE}
+/** One deck of clouds: how thick it is, and how much of the sun reaches it. */
+vec2 deck(vec3 d, float height, float size, float drift, float cover) {
+  vec2 p = (uEye.xz + d.xz * (height - uEye.y) / d.y) * size + vec2(uTime * drift, uTime * drift * 0.35);
+  float big = noise(p), small = noise(p * 2.7 + 7.3), puff = big * 0.62 + small * 0.28;
+  #ifndef CRISP
+  puff += noise(p * 6.9 + 3.1) * 0.13;
+  #else
+  puff += 0.065;
+  #endif
+  float toward = noise(p + vec2(-0.32, 0.16)) * 0.62 + noise(p * 2.7 + 7.3 + vec2(-0.55, 0.28)) * 0.28 + 0.065;
+  return vec2(smoothstep(cover, cover + 0.13, puff), clamp(0.55 + (puff - toward) * 2.6, 0.0, 1.0));
+}
+void main() {
+  vec3 d = normalize(vWay);
+  // The haze begins well below the true horizon, so that the usual view has a golden far side.
+  #ifdef TORUS
+  float far = smoothstep(-0.90, -0.12, d.y);
+  #else
+  float far = smoothstep(-0.95, -0.40, d.y);
+  #endif
+  vec3 colour = mix(vec3(0.045, 0.27, 0.62), vec3(0.24, 0.56, 0.88), smoothstep(0.0, 0.55, far));
+  vec3 gold = vec3(1.7, 1.0, 0.46);
+  if (d.y < -0.08) {
+    vec2 sea = uEye.xz + d.xz * (-60.0 - uEye.y) / d.y;
+    colour += vec3(1.0, 0.9, 0.7) * pow(noise(sea * vec2(0.9, 1.6) + uTime * 0.3) * noise(sea * 0.31 - uTime * 0.05), 3.0) * 0.7;
+    float veiled = smoothstep(0.30, 1.0, far);
+    #ifndef CRISP
+    vec2 low = deck(d, -44.0, 0.045, 0.012, 0.5);
+    colour = mix(colour, mix(vec3(0.40, 0.58, 0.86), vec3(0.88, 0.90, 0.94), low.y), low.x * 0.6);
+    #endif
+    vec2 high = deck(d, -19.0, 0.105, 0.03, 0.56);
+    vec3 cloud = mix(vec3(0.58, 0.72, 1.04), vec3(2.3, 2.02, 1.66), high.y);
+    colour = mix(colour, cloud, high.x * 0.94);
+    // Far clouds are pink with morning before all is lost in gold.
+    colour = mix(colour, mix(vec3(1.5, 0.86, 0.72), gold, veiled), veiled * (0.62 + 0.3 * veiled));
+  } else {
+    colour = mix(gold, vec3(0.12, 0.38, 0.88), smoothstep(-0.02, 0.6, d.y));
+    colour += vec3(1.3, 1.0, 0.6) * pow(max(dot(d, uToLight), 0.0), 60.0);
+  }
+  outColour = vec4(colour, 0.0);
+}`,
+};
+
+// A beam, turned about its own length to face the camera. Each colour moves in its own way.
+export const RIBBON = {
+  vertex: `${HEAD}
+layout(location = 0) in vec2 aPlace;
+uniform mat4 uView;
+uniform vec3 uFrom, uTo, uEye;
+uniform float uWide;
+out vec2 vPlace;
+out float vLong;
+void main() {
+  vec3 axis = uTo - uFrom, at = mix(uFrom, uTo, aPlace.y), side = normalize(cross(axis, uEye - at));
+  vPlace = vec2(aPlace.x, aPlace.y * length(axis));
+  vLong = length(axis);
+  gl_Position = uView * vec4(at + side * aPlace.x * uWide, 1.0);
+}`,
+  fragment: `${HEAD}
+in vec2 vPlace;
+in float vLong;
+uniform int uKind;       // 0 gold, 1 emerald, 2 violet, 3 crimson, 4 the light that stands over the Exit, 5 a line of sight, 6 the same to an Echo, 7 the light over a star that sleeps.
+uniform float uBright, uTime, uStart;
+out vec4 outColour;
+${NOISE}${TONES}
+void main() {
+  float v = vPlace.x, u = vPlace.y + uStart, away = abs(v), halo = pow(max(1.0 - away, 0.0), 2.0), core, more = 0.0;
+  vec3 tone;
+  if (uKind == 0) {
+    tone = GOLD;
+    core = smoothstep(0.30, 0.10, away);
+    // Gold dust drifts along it.
+    vec2 grid = vec2(u * 7.0 - uTime * 1.1, v * 3.0), dust = fract(grid) - 0.5;
+    float own = textureLod(uNoise, (floor(grid) + 0.5) / 256.0, 0.0).r;
+    more = step(0.62, own) * smoothstep(0.34, 0.05, length(dust * vec2(1.0, 1.0))) * (0.6 + 0.4 * sin(uTime * 5.0 + own * 40.0));
+  } else if (uKind == 1) {
+    tone = EMERALD;
+    core = smoothstep(0.24, 0.06, away);
+    // Upright veils that slide through one another.
+    more = pow(0.5 + 0.5 * sin(u * 15.0 - uTime * 2.4), 4.0) * 0.55 + pow(0.5 + 0.5 * sin(u * 9.0 + uTime * 1.7), 6.0) * 0.45;
+    more *= smoothstep(1.0, 0.35, away);
+  } else if (uKind == 2) {
+    tone = VIOLET;
+    core = smoothstep(0.16, 0.04, away) * 0.6;
+    // Chevrons that fly the way it throws.
+    float arrow = fract(u * 2.4 + away * 0.62 - uTime * 2.6);
+    more = smoothstep(0.0, 0.12, arrow) * smoothstep(0.42, 0.24, arrow) * smoothstep(0.95, 0.7, away) * 1.25;
+  } else if (uKind == 3) {
+    tone = CRIMSON;
+    float one = (noise(vec2(u * 5.0, uTime * 11.0)) - 0.5) * 1.3, two = (noise(vec2(u * 9.0 + 40.0, uTime * 15.0)) - 0.5) * 1.6;
+    core = smoothstep(0.15, 0.02, abs(v - one)) + 0.7 * smoothstep(0.10, 0.01, abs(v - two));
+    more = 0.35 * smoothstep(0.3, 0.1, away);
+  } else if (uKind == 5 || uKind == 6) {
+    // Gossamer: a hair of light, with motes that drift towards the image.
+    vec3 pale = uKind == 5 ? vec3(0.50, 0.80, 1.18) : vec3(0.68, 0.40, 1.20);
+    float hair = smoothstep(0.16, 0.02, away) * 0.55, mote = fract(u * 1.6 - uTime * 0.55) - 0.5;
+    more = smoothstep(0.30, 0.0, length(vec2(mote * 1.5, v * 0.7)));
+    float share = clamp(hair + more * 0.9 + halo * 0.10, 0.0, 1.0) * uBright;
+    outColour = vec4(pale * share, share * 0.55);
+    return;
+  } else {
+    float up = vPlace.y / vLong, soft = pow(1.0 - up, 1.6) * smoothstep(1.0, 0.0, away);
+    outColour = vec4((uKind == 7 ? vec3(1.12, 0.52, 0.46) : vec3(1.0, 0.78, 0.36)) * soft * uBright, soft * uBright * 0.42);
+    return;
+  }
+  vec3 colour = tone * (halo * 0.75 + more * 1.3) + mix(tone, vec3(1.0), uKind == 3 ? 0.06 : 0.36) * core * 1.7;
+  float cover = clamp(halo * 0.6 + core * 0.8 + more * 0.45, 0.0, 0.94);
+  outColour = vec4(colour * uBright, cover * uBright);
+}`,
+};
+
+// Flat things on a floor, and the sheets of mist over it.
+export const PATCH = {
+  vertex: `${HEAD}
+layout(location = 0) in vec2 aPlace;
+uniform mat4 uView;
+uniform vec4 uAt;       // The middle, and half its size.
+out vec2 vPlace, vWorld;
+void main() {
+  vPlace = vec2(aPlace.x, aPlace.y * 2.0 - 1.0);
+  vec3 at = uAt.xyz + vec3(vPlace.x, 0.0, vPlace.y) * uAt.w;
+  vWorld = at.xz;
+  gl_Position = uView * vec4(at, 1.0);
+}`,
+  fragment: `${HEAD}
+in vec2 vPlace, vWorld;
+uniform int uKind;      // 0 a ring round whoever has the move, 1 the cell under the mouse, 2 mist, 3 where a mirror leads, 4 a splash.
+uniform vec4 uLook;     // Colour, and opacity.
+uniform float uTime, uSeed;
+out vec4 outColour;
+${NOISE}
+void main() {
+  float shape, bloom = 0.0;
+  if (uKind == 0) {
+    float r = length(vPlace), angle = atan(vPlace.y, vPlace.x);
+    shape = smoothstep(0.13, 0.08, abs(r - 0.76)) + 0.8 * smoothstep(0.05, 0.01, abs(r - 0.94)) * step(0.0, sin(angle * 12.0 + uTime * 1.2));
+    shape += 0.16 * smoothstep(0.85, 0.2, r);
+    bloom = 0.45;
+  } else if (uKind == 1) {
+    vec2 edge = abs(vPlace);
+    float side = max(edge.x, edge.y);
+    shape = smoothstep(0.80, 0.86, side) * smoothstep(0.96, 0.90, side) * step(0.38, min(edge.x, edge.y)) + 0.16 * step(side, 0.9);
+  } else if (uKind == 3) {
+    float r = length(vPlace), angle = atan(vPlace.y, vPlace.x), beat = 0.5 + 0.5 * sin(uTime * 2.4);
+    shape = 0.9 * smoothstep(0.05, 0.015, abs(r - 0.86)) + 0.5 * smoothstep(0.04, 0.01, abs(r - 0.66 - 0.05 * beat)) + 0.30 * smoothstep(0.9, 0.1, r);
+    shape += smoothstep(0.10, 0.0, abs(r - 0.86)) * pow(0.5 + 0.5 * cos(angle * 4.0 + uTime * 0.6), 14.0) * 0.9;
+    bloom = 0.35;
+  } else if (uKind == 4) {
+    float r = length(vPlace) + 0.10 * (noise(vWorld * 9.0) - 0.5);
+    shape = smoothstep(0.12, 0.03, abs(r - 0.84)) + 0.6 * smoothstep(0.08, 0.02, abs(r - 0.58));
+  } else {
+    float puff = noise(vWorld * 2.3 + vec2(uTime * 0.22 + uSeed * 9.0, uSeed * 5.0 - uTime * 0.1)) * 0.65 + noise(vWorld * 5.1 - vec2(uTime * 0.3, uSeed * 7.0)) * 0.35;
+    shape = smoothstep(0.24, 0.72, puff) * smoothstep(1.0, 0.55, length(vPlace));
+  }
+  float a = clamp(shape * uLook.a, 0.0, 1.0);
+  outColour = vec4(uLook.rgb * a, a);
+}`,
+};

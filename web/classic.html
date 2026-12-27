@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cardbound</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: #24150d;
+      color: #ecdcbc;
+      font: 15px/1.4 "Segoe UI", system-ui, sans-serif;
+    }
+    button {
+      min-height: 44px;
+      padding: 6px 14px;
+      border: 1px solid #7a5530;
+      border-radius: 6px;
+      background: #3b2416;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button:hover:not(:disabled) { background: #4b2f1c; }
+    button:active:not(:disabled) { background: #2f1c10; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    button:focus-visible { outline: 2px solid #e2b65c; outline-offset: 2px; }
+
+    header {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 16px;
+      border-bottom: 1px solid #55371f;
+    }
+    #to-table { justify-self: start; }
+    #to-folded { position: absolute; z-index: 1; left: 14px; bottom: 14px; display: inline-flex; align-items: center; min-height: 44px; padding: 4px 13px; border: 1px solid #8a6a3c; border-radius: 22px; background: rgb(48 29 18 / 0.86); color: #f3d58b; font-size: 14px; text-decoration: none; white-space: nowrap; }
+    #to-folded:hover { background: #4b2f1c; }
+    #to-folded:focus-visible { outline: 2px solid #e2b65c; outline-offset: 2px; }
+    body:not(.charting) #to-folded { display: none; }
+    @media (max-width: 760px) { #to-folded { left: 10px; bottom: 98px; } }
+    #title { grid-column: 2; margin: 0; font: 20px/1.25 Georgia, serif; color: #f3d58b; text-align: center; }
+    #subtitle { display: none; margin: 0; }
+
+    #pills { position: relative; grid-column: 3; justify-self: end; display: flex; gap: 6px; }
+    #pills > button { position: relative; display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 44px; padding: 4px 13px; border-color: #8a6a3c; border-radius: 22px; background: rgb(48 29 18 / 0.86); font-size: 14px; white-space: nowrap; }
+    #pills > button:hover { background: #4b2f1c; }
+    #pills svg { flex: none; width: 20px; height: 20px; fill: none; stroke: #e2b65c; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    #pills .count { min-width: 24px; padding: 1px 6px; border-radius: 10px; background: #6b4a24; color: #ffe6b4; font-size: 12px; font-variant-numeric: tabular-nums; }
+    #sound .cross, #sound[aria-pressed="true"] .waves { display: none; }
+    #sound[aria-pressed="true"] .cross { display: inline; }
+    #sound-label { min-width: 62px; }
+    #pills .label:has(+ #quality) { margin-right: -4px; }
+    #visuals[aria-pressed="true"] svg { fill: #e2b65c; }
+    .dot { position: absolute; top: 3px; right: 6px; width: 11px; height: 11px; border-radius: 50%; background: #ffb52e; box-shadow: 0 0 0 2px #24150d; animation: beckon 2.2s ease-in-out infinite; }
+    @keyframes beckon { 50% { box-shadow: 0 0 0 2px #24150d, 0 0 14px 6px rgb(255 176 40 / 0.65); } }
+    #mix { position: absolute; z-index: 3; top: calc(100% + 8px); right: 0; display: grid; gap: 4px; width: 250px; padding: 12px 16px; border: 1px solid #8a6a3c; border-radius: 10px; background: rgb(36 21 13 / 0.97); }
+    #mix label { display: grid; font-size: 14px; }
+    #mix input { height: 32px; accent-color: #e2b65c; }
+    /* What belongs to the Atlas is not in the way while a card is in play. */
+    body.playing #open-archive, body.playing #open-mix, body.archived #open-journal { display: none; }
+
+    /* The Atlas has the whole window. Its title and its buttons lie on the table itself. */
+    body.charting header { position: absolute; z-index: 2; inset: 0 0 auto; display: flex; flex-wrap: nowrap; align-items: flex-start; justify-content: space-between; padding: 14px 18px; border: 0; background: linear-gradient(rgb(16 9 5 / 0.62), transparent); pointer-events: none; }
+    body.charting header > * { pointer-events: auto; }
+    body.charting #title { font: 600 25px/1.1 Georgia, serif; letter-spacing: 0.17em; text-transform: uppercase; color: #eec778; text-shadow: 0 1px 0 #6b4310, 0 -1px 0 #fff0c4, 0 3px 9px rgb(0 0 0 / 0.85); }
+    body.charting #subtitle { display: block; position: absolute; top: 45px; left: 19px; color: #e6cf9f; font: italic 16px/1.2 Georgia, serif; text-shadow: 0 1px 4px #000; }
+    body.charting canvas.open { cursor: pointer; }
+
+    #plaque { position: absolute; z-index: 1; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 22px; width: max-content; max-width: calc(100% - 20px); padding: 10px 12px 10px 22px; border: 1px solid #a57c3d; border-radius: 12px; background: linear-gradient(rgb(52 32 19 / 0.93), rgb(32 18 11 / 0.95)); box-shadow: 0 0 0 3px rgb(20 11 6 / 0.7), 0 8px 26px rgb(0 0 0 / 0.55); transform: translateX(-50%); transition: opacity 0.18s; }
+    #plaque h2 { margin: 0; color: #f3d58b; font: 20px/1.25 Georgia, serif; }
+    #plaque p { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 1px 0 0; color: #dcc7a0; font-size: 14px; }
+    #shrine { font-style: italic; }
+    #beacon.lit { color: #ffc85c; }
+    #mystery { color: #d3b0ff; }
+    @media (min-width: 1001px) { body:has(#journal[open]) #plaque { left: calc((100% - 580px) / 2); } }
+    #enter { border-color: #e2b65c; background: #e2b65c; color: #2a190e; font-weight: 600; white-space: nowrap; }
+    #enter:hover:not(:disabled) { background: #f0c871; }
+    #enter:active:not(:disabled) { background: #cda14a; }
+
+    /* The journal: a stitched leather notebook that lies over the table, which stays in play beneath it. */
+    #journal { position: absolute; z-index: 2; inset: 0 14px 0 auto; margin: auto 0; width: min(560px, calc(100% - 28px)); height: fit-content; max-height: calc(100% - 28px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #8a6a3c transparent; overscroll-behavior: contain; padding: 14px 20px 14px; border: 1px solid #1c0f08; border-radius: 14px 18px 18px 14px; color: #ecdcbc;
+      background: radial-gradient(130% 90% at 30% 10%, rgb(74 52 33 / 0.95), rgb(38 25 17 / 0.95) 75%); box-shadow: 0 0 0 7px #4a2c18, 0 0 0 8px #1c0f08, 0 18px 50px rgb(0 0 0 / 0.65); outline: 2px dashed rgb(214 170 100 / 0.62); outline-offset: 2px; }
+    body.charting #journal { inset-block: 74px 14px; max-height: calc(100% - 88px); }
+    #journal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    #journal h2 { margin: 0; color: #f0d08a; font: italic 22px/1.2 Georgia, serif; }
+    #journal-head button { padding: 2px 14px; background: rgb(48 29 18 / 0.7); }
+    #web { position: relative; aspect-ratio: 1 / 0.91; margin-top: 4px; }
+    #sightlines { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #sightlines path { vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-width: 2; stroke: #a98553; }
+    #sightlines .fog { stroke: #7d735f; stroke-dasharray: 1 8; opacity: 0.6; }
+    #sightlines .sight { stroke: #c9a2ff; stroke-dasharray: 2 7; stroke-width: 2.6; }
+    #sightlines .gold { stroke: #ffc552; stroke-width: 2.6; }
+    #sightlines .rumour { stroke: #ffc552; stroke-dasharray: 2 7; stroke-width: 2.6; }
+    #sightlines .known { stroke-dasharray: none; stroke-width: 2.2; opacity: 0.8; }
+    .node { position: absolute; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; width: 126px; min-height: 0; padding: 5px 4px; border: 0; border-radius: 12px; background: none; color: #ecdcbc; line-height: 1.2; transform: translate(-50%, -30px); }
+    .node:hover:not(:disabled) { background: rgb(255 214 140 / 0.09); }
+    .node[aria-pressed="true"] { background: rgb(255 214 140 / 0.15); }
+    .node svg { width: 50px; height: 50px; padding: 9px; border: 2px solid #a98553; border-radius: 50%; background: #34221a; fill: none; stroke: #e6c98f; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .node .place { margin-top: 3px; font: italic 14px/1.15 Georgia, serif; text-shadow: 0 1px 3px #1a0f08, 0 0 5px #1a0f08; padding: 0 3px; border-radius: 6px; background: rgb(50 35 23 / 0.86); }
+    .node .badge { margin-top: 2px; white-space: nowrap; padding: 1px 7px; border-radius: 8px; background: #201510; color: #cbb692; font-size: 12px; }
+    .node.uncharted svg { border-style: dashed; border-color: #7d735f; stroke: #94876d; background: #2a201a; }
+    .node.veiled svg { border-style: dotted; border-color: #b08a45; stroke: #a98f5e; background: #33261a; }
+    .node.sealed svg { border-color: #8a6a3c; stroke: #b79a63; }
+    .node.open svg { border-color: #ffc552; stroke: #ffd98a; animation: ember 2.2s ease-in-out infinite; }
+    .node.lit svg, .node.charted svg { border-color: #ffc552; stroke: #ffd98a; }
+    .node.charted svg { background: #6a4412; box-shadow: 0 0 16px rgb(255 190 70 / 0.55); }
+    .node.lit .badge { color: #ffcf70; }
+    .node.charted .badge { background: #e2b65c; color: #2a190e; }
+    .node.more svg { border-color: #ffb52e; stroke: #ffd98a; animation: ember 2.2s ease-in-out infinite; }
+    .node.more .badge { background: #5a3608; color: #ffc85c; }
+    @keyframes ember { 50% { box-shadow: 0 0 20px 6px rgb(255 170 30 / 0.6); } }
+    .node.fresh::after { content: ""; position: absolute; top: 5px; left: calc(50% + 18px); width: 11px; height: 11px; border-radius: 50%; background: #ffb52e; }
+    .rumor { position: absolute; z-index: 1; width: 128px; margin: 0; color: #dcc2ff; font: italic 13px/1.2 Georgia, serif; text-align: center; text-shadow: 0 1px 3px #1a0f08, 0 0 6px #1a0f08; transform: translate(-50%, -50%); pointer-events: none; }
+    .rumor.rumour { color: #ffd27a; }
+    .rumor.of-hearth { left: 15%; top: 65%; }
+    .rumor.of-foundry { left: 85%; top: 65%; }
+    #field-note { min-height: 118px; padding: 10px 14px 12px; border-top: 1px solid rgb(214 170 100 / 0.45); }
+    #field-note h3 { margin: 0 0 4px; color: #f0d08a; font: 17px/1.3 Georgia, serif; }
+    #field-note p { margin: 0 0 5px; font: italic 16px/1.4 Georgia, serif; }
+    #field-note button { min-height: 38px; margin-top: 2px; border-color: #e2b65c; }
+    #field-note .fresh::before { content: "•"; margin-right: 7px; color: #ffb52e; }
+    @media (max-width: 600px) {
+      #journal, body.charting #journal { inset: 0; margin: auto; width: calc(100% - 22px); max-height: calc(100% - 22px); padding: 12px 10px 12px; }
+      body.charting #journal { inset-block: 62px 0; max-height: calc(100% - 76px); }
+      #web { aspect-ratio: 1 / 1.3; }
+      .node { width: 108px; }
+      .node svg { width: 44px; height: 44px; padding: 7px; }
+      .node .place { font-size: 13px; }
+      .node.more .badge { white-space: normal; max-width: 92px; }
+      .rumor { width: 100px; font-size: 12px; }
+      .rumor.of-hearth { left: 15.5%; }
+      .rumor.of-foundry { left: 84.5%; }
+      body:has(#journal[open]) #plaque { visibility: hidden; }
+      #field-note { min-height: 128px; padding-inline: 8px; }
+    }
+    @media (max-width: 900px) {
+      #pills { gap: 4px; }
+      #pills > button { padding: 4px 11px; }
+      #pills .label, #pills .count { display: none; }
+      #quality { font-size: 13px; }
+    }
+    @media (max-width: 600px) {
+      body.charting header { gap: 6px; padding: 9px 8px; }
+      body.charting #title { font-size: 14px; letter-spacing: 0.08em; }
+      body.charting #subtitle { top: 29px; left: 8px; font-size: 13px; }
+      #pills > button { padding: 4px; }
+      #visuals { flex-direction: column; gap: 0 !important; }
+      #visuals svg { width: 15px; height: 15px; }
+      #quality { font-size: 11px; line-height: 1; }
+      #plaque { gap: 12px; width: calc(100% - 20px); justify-content: space-between; padding-left: 14px; }
+      #plaque h2 { font-size: 18px; }
+      #plaque p { font-size: 13px; }
+      body.playing #visuals { display: none; }
+    }
+    @media (max-width: 380px) {
+      body.charting #title { font-size: 12px; letter-spacing: 0.05em; }
+      body.charting #subtitle { font-size: 12px; }
+      #pills { gap: 2px; }
+      #web { aspect-ratio: 1 / 1.44; }
+      .node { width: 102px; }
+      .node .badge { padding-inline: 5px; font-size: 11px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .dot, .node.more svg, .node.open svg { animation: none; } #plaque { transition: none; } }
+
+    /* The Epilogue lies low on the table, so that the dawn can be seen over it. */
+    #epilogue { width: min(560px, calc(100% - 24px)); margin: auto auto max(26px, env(safe-area-inset-bottom)); padding: 22px 30px 24px; border: 3px double #f0cd74; border-radius: 12px; color: #f3e4c4; text-align: center;
+      background: radial-gradient(110% 100% at 50% 0%, rgb(255 178 80 / 0.3), transparent 70%), rgb(36 22 16 / 0.93); box-shadow: 0 18px 60px rgb(0 0 0 / 0.55), 0 0 70px rgb(255 190 90 / 0.3); }
+    #epilogue[open] { animation: rise 0.7s ease-out; }
+    #epilogue::backdrop { background: linear-gradient(transparent 30%, rgb(30 14 6 / 0.5)); }
+    @keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+    #epilogue h2 { margin: 0; color: #ffdf98; font: 27px/1.2 Georgia, serif; text-wrap: balance; }
+    #verse { margin: 9px auto 14px; max-width: 27em; font: italic 17px/1.45 Georgia, serif; text-wrap: pretty; }
+    #tally { display: flex; justify-content: center; gap: 34px; margin: 0 0 18px; }
+    #tally div { display: flex; flex-direction: column-reverse; }
+    #tally dt { color: #dcc7a0; font-size: 14px; }
+    #tally dd { margin: 0; color: #ffd27a; font: 25px/1.2 Georgia, serif; font-variant-numeric: tabular-nums; }
+    #tally div + div dd { color: #d9bbff; }
+    #atlas-seal { margin: 0 auto 8px; }
+    #atlas-seal svg { display: block; width: 92px; margin: 0 auto 2px; filter: drop-shadow(0 0 16px rgb(255 190 70 / 0.65)); }
+    #atlas-seal p { margin: 0; color: #ffd27a; font: italic 16px/1.2 Georgia, serif; }
+    #epilogue form { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    #sail-on { border-color: #e2b65c; background: #e2b65c; color: #2a190e; font-weight: 600; }
+    #sail-on:hover { background: #f0c871; }
+    #sail-on:active { background: #cda14a; }
+    @media (max-width: 480px) { #epilogue { padding: 16px 14px 16px; } #epilogue h2 { font-size: 22px; } #verse { font-size: 16px; } #epilogue form button { flex: 1 1 100%; } }
+    @media (prefers-reduced-motion: reduce) { #epilogue[open] { animation: none; } }
+
+    main { flex: 1; min-height: 0; position: relative; }
+    canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+    canvas.held { cursor: grabbing; }
+    #camera { position: absolute; top: 10px; left: 10px; padding: 4px 11px; border-color: #8a6a3c; background: rgb(48 29 18 / 0.88); font-size: 14px; }
+    #unsupported, #unloaded { max-width: 34em; margin: 15vh auto; padding: 0 24px; text-align: center; }
+    #unsupported h2, #unloaded h2 { color: #f3d58b; font: 24px/1.3 Georgia, serif; }
+
+    /* The spread: the suit tabs, then six whole cards as large as they can be, scrolling only when they would be too small. */
+    #spread { inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; overflow-y: auto; padding: 10px 20px 20px; border: 0; background: #24150d; color: inherit; }
+    #spread[open] { display: grid; grid-template-rows: auto 1fr; }
+    #spread:modal { overscroll-behavior: contain; }
+    #archive-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 4px 12px; margin: 0 -20px 12px; padding: 0 16px 8px; border-bottom: 1px solid #55371f; }
+    #archive-head h2 { margin: 0; color: #f3d58b; font: 20px/1.25 Georgia, serif; }
+    #suit-title { margin: 0; color: #e2c58c; font: italic 17px/1.25 Georgia, serif; text-align: center; }
+    #archive-head form { justify-self: end; }
+    #book { margin: auto; }
+    #tabs { display: flex; justify-content: center; gap: 6px; margin-bottom: 18px; border-bottom: 3px solid #c7b083; }
+    #total { margin: 0 0 8px; text-align: center; color: #e2c58c; font: 16px/1.25 Georgia, serif; font-variant-numeric: tabular-nums; }
+    .tab {
+      min-height: 50px;
+      padding: 5px 16px;
+      border: 1px solid #7a5530;
+      border-bottom: 0;
+      border-radius: 10px 10px 0 0;
+      color: #d8c19a;
+      font: 17px/1.2 Georgia, serif;
+    }
+    .tab .sealed { display: block; font: 13px/1.3 "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+    .tab[aria-selected="true"], .tab[aria-selected="true"]:hover { border-color: #c7b083; background: #f0e3c4; color: #3f2c1f; }
+    .gilded #tabs { border-color: #d9a032; }
+    .gilded .tab[aria-selected="true"] { border-color: #d9a032; background: #f3d88f; }
+    .gilded .card:not(.next) { border-color: #c8912b; }
+    .gilded .face { border: 3px double #b07a1a; }
+    .gilded .numeral { color: #7c4f08; font-size: 27cqi; line-height: 1.4; }
+    .creased #tabs { border-color: #8b96a1; }
+    .creased .tab[aria-selected="true"], .creased .tab[aria-selected="true"]:hover { border-color: #8b96a1; background: #39414a; color: #f0d48c; }
+    .creased .card:not(.next) { border-color: #6d7680; }
+    .creased .numeral { color: #2b3036; font-size: 25cqi; line-height: 1.5; }
+    /* The score line, on the side that folds. */
+    .card[data-crease]::before { content: ""; position: absolute; inset: 0 auto 0 40%; border-left: 2px dashed rgb(150 100 20 / 0.4); }
+    .card[data-crease="2"]::before { left: 60%; }
+    .glazed #tabs { border-color: #d9774a; }
+    .glazed .tab[aria-selected="true"], .glazed .tab[aria-selected="true"]:hover { border-color: #d9774a; background: #f0a878; color: #45170b; }
+    .glazed .card:not(.next) { border-color: #c9683c; }
+    .glazed .numeral { color: #8e2c14; font-size: 25cqi; line-height: 1.5; }
+    .glazed .face { background: linear-gradient(115deg, rgb(255 130 70 / 0.16) 45%, rgb(255 255 255 / 0.55) 45% 57%, rgb(255 130 70 / 0.16) 57%); border-color: #c9683c; }
+    .sovereign #tabs { border-color: #b98fd0; }
+    .sovereign .tab[aria-selected="true"], .sovereign .tab[aria-selected="true"]:hover { border-color: #b98fd0; background: #4b2a5e; color: #ffe2a0; }
+    .sovereign .card:not(.next) { border-color: #7d529a; }
+    .sovereign .numeral { color: #4b2a5e; font-size: 22cqi; line-height: 1.7; }
+    .sovereign .face { border: 3px double #7d529a; background: radial-gradient(circle at 50% 42%, rgb(255 196 70 / 0.34), transparent 62%); }
+    .lanterned #tabs { border-color: #e0a33a; }
+    .lanterned .tab[aria-selected="true"], .lanterned .tab[aria-selected="true"]:hover { border-color: #e0a33a; background: #252a52; color: #ffd67a; }
+    .lanterned .card:not(.next) { border-color: #4c5590; }
+    .lanterned .numeral { color: #2a2f5e; font-size: 22cqi; line-height: 1.7; }
+    .lanterned .face { border-color: #4c5590; background: linear-gradient(100deg, rgb(255 178 50 / 0.5), rgb(255 200 90 / 0.18) 45%, rgb(70 78 150 / 0.24)); }
+    .tidal #tabs { border-color: #7fb4cf; }
+    .tidal .tab[aria-selected="true"], .tidal .tab[aria-selected="true"]:hover { border-color: #7fb4cf; background: #0f4358; color: #dcecff; }
+    .tidal .card:not(.next) { border-color: #2f7d95; }
+    .tidal .numeral { color: #0d4a60; font-size: 20cqi; line-height: 1.87; }
+    .tidal .face { border-color: #2f7d95; background: linear-gradient(280deg, rgb(190 215 255 / 0.55), rgb(60 160 180 / 0.2) 45%, rgb(20 90 120 / 0.26)); }
+    .mirrored #tabs { border-color: #b7a6ea; }
+    .mirrored .tab[aria-selected="true"], .mirrored .tab[aria-selected="true"]:hover { border-color: #b7a6ea; background: #3a2468; color: #eee6ff; }
+    .mirrored .card:not(.next) { border-color: #7b62b8; }
+    .mirrored .numeral { color: #40286f; font-size: 19cqi; line-height: 1.97; }
+    .mirrored .face { border: 2px solid #8c79c4; background: linear-gradient(125deg, rgb(168 140 240 / 0.34), rgb(226 232 250 / 0.6) 48%, rgb(150 220 240 / 0.3)); }
+    .confluent #tabs { border-color: #e7c46a; }
+    .confluent .tab[aria-selected="true"], .confluent .tab[aria-selected="true"]:hover { border-color: #e7c46a; background: linear-gradient(100deg, #6b3f0c, #0f4a5c 52%, #46287c); color: #fff0c2; }
+    .confluent .card:not(.next) { border-color: #b98a2e; }
+    .confluent .numeral { color: #26365c; font-size: 24cqi; line-height: 1.56; }
+    .confluent .face { border: 3px double #b98a2e; background: linear-gradient(115deg, rgb(255 178 50 / 0.46), rgb(60 165 185 / 0.3) 52%, rgb(150 110 235 / 0.38)); }
+    .confluent .mark:not(.check), .mirrored .mark:not(.check), .tidal .mark:not(.check), .lanterned .mark:not(.check), .sovereign .mark:not(.check), .glazed .mark:not(.check), .creased .mark:not(.check), .gilded .mark:not(.check) { top: -8cqi; right: -8cqi; width: 30cqi; }
+    #cards {
+      --columns: 3;
+      --rows: 2;
+      --gap: 22px;
+      margin: auto;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      justify-content: center;
+      gap: var(--gap);
+      grid-template-columns: repeat(var(--columns), max(var(--least, 128px), min(
+        230px,
+        (100vw - 40px - (var(--columns) - 1) * var(--gap)) / var(--columns),
+        (100dvh - var(--above, 196px) - (var(--rows) - 1) * var(--gap)) / var(--rows) * 5 / 7
+      )));
+    }
+    .card {
+      container-type: inline-size;
+      position: relative;
+      display: block;
+      width: 100%;
+      aspect-ratio: 5 / 7;
+      padding: 0;
+      border: 2px solid #c7b083;
+      border-radius: 12px;
+      background: #f0e3c4;
+      color: #3f2c1f;
+      box-shadow: 0 6px 16px rgb(0 0 0 / 0.5);
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .card:hover:not(:disabled) { background: #f7ecd2; transform: translateY(-4px); box-shadow: 0 12px 24px rgb(0 0 0 / 0.5); }
+    .card:active:not(:disabled) { background: #eadbb8; transform: none; }
+    .card.next { border-color: #f0a70a; box-shadow: 0 0 0 3px #f0a70a, 0 0 26px rgb(255 176 20 / 0.55); }
+    .card:focus-visible { outline: 3px solid #fff3d0; outline-offset: 5px; }
+    .face { position: absolute; inset: 5cqi; border: 1px solid rgb(63 44 31 / 0.35); border-radius: 6px; }
+    .numeral { position: absolute; inset: 9cqi 0 auto; font: 34cqi/1.1 Georgia, serif; }
+    .name { position: absolute; inset: 53cqi 10cqi auto; font: italic 11.5cqi/1.15 Georgia, serif; }
+    .score { position: absolute; inset: auto 0 7cqi; font-size: max(13px, 8.5cqi); line-height: 1.35; font-variant-numeric: tabular-nums; }
+    .score span { display: block; }
+    .best { color: #6b4a2b; }
+    .mark { position: absolute; top: -5cqi; right: -5cqi; width: 34cqi; }
+    .mark.check { top: 2cqi; right: 2cqi; width: 18cqi; }
+    .mark svg { display: block; width: 100%; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.45)); }
+    @media (max-width: 1800px) { .tab .word { display: none; } .tab .suit-number::after { content: " · "; } }
+    @media (max-width: 1380px) { #tabs { gap: 4px; } .tab { padding-inline: 8px; font-size: 15px; white-space: nowrap; } }
+    /* Too narrow for nine side by side: each numeral goes over its name. */
+    @media (max-width: 1120px) { .tab { padding-inline: 7px; } .tab .suit-number { display: block; } .tab .suit-number::after { content: none; } #cards { --above: 216px; } }
+    @media (max-aspect-ratio: 7/10) {
+      #spread { padding: 6px 14px 12px; }
+      #archive-head { grid-template-columns: 1fr auto; margin: 0 -14px 6px; padding: 0 10px 5px; }
+      #suit-title { grid-area: 2 / 1; font-size: 14px; text-align: left; }
+      #archive-head form { grid-area: 1 / 2 / 3; }
+      #book { width: 100%; }
+      #total { margin-bottom: 6px; }
+      .tab { font-size: 14px; }
+      .tab .word { display: none; }
+      .tab .suit-number { display: block; }
+      .tab .suit-number::after { content: none; }
+      /* Three rows of three tabs, each with its numeral and its seals over its name. */
+      #tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 12px; padding-bottom: 6px; }
+      #tabs .tab { display: grid; grid-template-columns: auto auto; justify-content: space-between; align-items: baseline; min-height: 46px; padding: 4px 8px; border-bottom: 1px solid; border-bottom-color: inherit; border-radius: 8px; white-space: nowrap; font-size: clamp(13px, 3.7vw, 17px); }
+      #tabs .sealed { grid-area: 1 / 2; font-size: 12px; }
+      #tabs .suit-number, #tabs .suit-name { text-align: left; }
+      #tabs .suit-name { grid-column: 1 / -1; }
+      #cards { --columns: 2; --rows: 3; --gap: 13px; --least: 124px; --above: 296px; }
+    }
+
+    footer {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 16px;
+      padding: 10px 16px;
+      border-top: 1px solid #55371f;
+    }
+    #hud { justify-self: end; text-align: right; font-variant-numeric: tabular-nums; }
+    #hud p { margin: 0; }
+    #hud span, #plates, #shadows, #key { white-space: nowrap; }
+    #face, #plates, #shadows, #key { color: #c9a873; }
+    #key svg { width: 26px; height: 13px; margin-right: 5px; vertical-align: -1px; opacity: 0.45; }
+    #key.found { color: #ffd467; }
+    #key.found svg { opacity: 1; filter: drop-shadow(0 0 4px rgb(255 190 40 / 0.9)); }
+    .for-spread #hud { line-height: 1.25; }
+
+    /* Buttons on the table itself, centred on the spot that main.js gives them. */
+    #hands { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+    #hands button {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      min-width: 44px;
+      padding: 4px 8px;
+      border: 2px solid #ffe6a6;
+      border-radius: 22px;
+      background: #c08a2c;
+      color: #2a1604;
+      font-weight: 700;
+      box-shadow: 0 3px 8px rgb(0 0 0 / 0.55);
+      transform: translate(-50%, -50%);
+      pointer-events: auto;
+    }
+    #hands button:hover { background: #dba93f; }
+    #hands button:active { background: #a87420; }
+    #hands svg { display: block; width: 22px; height: 22px; fill: currentColor; }
+    #table-tools { display: grid; grid-template-columns: auto auto; gap: 8px; }
+    #table-tools button { border-color: #d9ad55; white-space: nowrap; }
+    kbd { margin-left: 4px; padding: 1px 5px; border: 1px solid #8a6a3c; border-radius: 4px; color: #d8c19a; font: 12px/1.2 "Segoe UI", system-ui, sans-serif; }
+    #pad { display: grid; grid-template-columns: repeat(3, 48px); gap: 4px; }
+    #pad [data-action="1"] { grid-column: 2; }
+    #pad [data-action="4"] { grid-column: 1; }
+    #pad button { padding: 0; }
+    #pad svg { display: block; width: 18px; height: 18px; margin: auto; fill: currentColor; }
+    #tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    #fold { min-width: 78px; border-color: #d9ad55; }
+    #glass { min-width: 98px; padding-inline: 8px; border-color: #e0834f; white-space: nowrap; }
+    #glass.laid, #glass.laid:hover:not(:disabled) { background: #b5512a; color: #fff1de; }
+
+    /* Which of two travellers has the next move. */
+    #swap-traveller { min-width: 148px; padding: 3px 10px; border-color: #e2b65c; line-height: 1.2; white-space: nowrap; }
+    #swap-traveller > span { display: block; }
+    #swap-traveller .chosen { font-weight: 600; color: #ffd773; }
+    #swap-traveller .chosen::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border: 2px solid currentColor; border-radius: 50%; }
+    #swap-traveller #who { display: inline; }
+    #swap-traveller #other { font-size: 13px; color: #c9b28a; }
+    #swap-traveller.wraith { border-color: #86dcea; }
+    #swap-traveller.wraith .chosen { color: #a6f1fb; }
+    #swap-traveller.apart #other { color: #cdb9ff; }
+    /* Only the dock of a touch screen has pictures on its buttons, and a button for the view. */
+    #tools button svg, #view, #pad-toggle { display: none; }
+    canvas.open { cursor: pointer; }
+
+    /* Touch screens and narrow windows: the table gets all the room there is. One pill of buttons lies under the thumbs, the
+       score is a line under the title, and the arrows wait behind a small button, as a tap on a room walks there. */
+    @media (pointer: coarse), (max-aspect-ratio: 7/10), (max-width: 600px) {
+      kbd { display: none; }
+      body.playing header { height: 54px; gap: 8px; padding: 4px 8px; }
+      body.playing header > button { padding-inline: 10px; }
+      body.playing #title { min-width: 0; font-size: clamp(14px, 4.3vw, 18px); line-height: 1.15; text-wrap: balance; }
+      body.playing header { grid-template-columns: auto minmax(0, 1fr) auto; }
+      #camera { display: none; }
+      footer { position: relative; display: flex; justify-content: center; padding: 4px 6px max(8px, env(safe-area-inset-bottom)); border: 0; }
+      #tools { flex-wrap: nowrap; gap: 2px; max-width: 100%; padding: 3px 6px; border: 1px solid #8a6a3c; border-radius: 30px; background: #3b2416; box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); }
+      #tools button { display: grid; justify-items: center; align-content: center; gap: 1px; min-width: 50px; min-height: 50px; padding: 2px 4px; border: 0; border-radius: 25px; background: none; font-size: 12px; line-height: 1.2; white-space: nowrap; }
+      #tools button:active:not(:disabled) { background: #5a3a22; }
+      #tools button svg { display: block; width: 21px; height: 21px; }
+      #view[aria-pressed="true"] { color: #ffd773; }
+      #table-tools { display: contents; }
+      /* On a table of three, each card has these on itself. */
+      #table-tools [data-mat="3"] { display: none; }
+      #tools #swap-traveller { min-width: 54px; }
+      #swap-traveller svg { color: #ffd773; }
+      #swap-traveller.wraith svg { color: #a6f1fb; }
+      #swap-traveller .chosen::before, #swap-traveller #other { display: none; }
+      #tools #swap-traveller.apart { outline: 1px dashed #cdb9ff; outline-offset: -3px; }
+
+      #hud { position: fixed; z-index: 1; top: 54px; left: 0; right: 0; justify-self: stretch; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 12px; padding: 3px 8px 8px; background: linear-gradient(rgb(24 14 8 / 0.75), transparent); font-size: 14px; pointer-events: none; }
+      #pad-toggle { position: absolute; right: 8px; bottom: calc(100% + 6px); display: block; min-height: 30px; padding: 2px 11px; border-color: #8a6a3c; border-radius: 15px; background: rgb(48 29 18 / 0.72); color: #d8c19a; font-size: 13px; }
+      /* A finger finds it from a little way off. */
+      #pad-toggle::after { content: ""; position: absolute; inset: -8px; }
+      .pad-open #pad-toggle { background: #c08a2c; color: #2a1604; }
+      #pad { display: none; }
+      .pad-open #pad { position: absolute; right: 8px; bottom: calc(100% + 44px); display: grid; opacity: 0.92; }
+      #hands button { opacity: 0.94; }
+    }
+    /* A phone on its side: the card is as high as the screen, so everything else goes beside it. */
+    @media (pointer: coarse) and (min-aspect-ratio: 1/1) and (max-height: 520px) {
+      body.playing header { height: 46px; padding-block: 1px; }
+      footer { position: absolute; top: 46px; right: 6px; bottom: 0; padding: 0; align-items: center; pointer-events: none; }
+      footer button { pointer-events: auto; }
+      #tools { flex-direction: column; gap: 0; padding: 6px 3px; }
+      #tools button { min-height: 44px; }
+      #tools button svg { width: 18px; height: 18px; }
+      #hud { justify-self: start; top: 46px; left: 8px; right: auto; flex-direction: column; align-items: flex-start; background: none; text-align: left; text-shadow: 0 1px 3px #000; }
+      #pad-toggle { position: fixed; right: auto; left: 8px; bottom: 8px; }
+      .pad-open #pad { position: fixed; right: auto; left: 8px; bottom: 46px; }
+    }
+
+    #banner {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max-content;
+      max-width: calc(100% - 32px);
+      padding: 20px 28px 22px;
+      border: 1px solid #d9ad55;
+      border-radius: 10px;
+      background: rgb(36 21 13 / 0.94);
+      box-shadow: 0 14px 40px rgb(0 0 0 / 0.5);
+      text-align: center;
+      transform: translate(-50%, -44%);
+      opacity: 0;
+      visibility: hidden;
+    }
+    /* Waits for the pawn to reach the seal. */
+    #banner.won {
+      transform: translate(-50%, -50%);
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.3s 0.4s, transform 0.3s 0.4s, visibility 0s 0.4s;
+    }
+    #seal { width: 64px; margin: 0 auto 8px; }
+    #seal svg { display: block; }
+    /* The end of the campaign. */
+    #banner.finale {
+      width: min(560px, calc(100% - 32px));
+      padding: 28px 36px 30px;
+      border: 3px double #f0cd74;
+      background: radial-gradient(90% 70% at 0% 0%, rgb(255 170 50 / 0.34), transparent 70%), radial-gradient(90% 70% at 100% 0%, rgb(90 175 220 / 0.32), transparent 70%),
+        radial-gradient(90% 80% at 50% 110%, rgb(150 95 235 / 0.36), transparent 70%), rgb(30 19 20 / 0.96);
+      box-shadow: 0 18px 60px rgb(0 0 0 / 0.6), 0 0 70px rgb(255 190 70 / 0.35);
+    }
+    .finale #seal { width: 104px; margin-bottom: 10px; }
+    .finale #result { font-size: 32px; }
+    .finale #detail { margin: 6px 0 14px; }
+    #suits { display: none; }
+    .finale #suits { display: flex; justify-content: center; gap: 7px; margin: 0 0 20px; padding: 0; list-style: none; }
+    #suits li { min-width: 38px; padding: 7px 4px; border: 1px solid #f0cd74; border-radius: 6px; background: #f0e3c4; color: #3f2c1f; font: 15px/1 Georgia, serif; }
+    @media (max-width: 480px) { #banner.finale { padding: 22px 14px; } .finale #result { font-size: 25px; } .finale #suits { gap: 4px; } #suits li { min-width: 0; flex: 1; padding-inline: 0; font-size: 13px; } }
+    #result { margin: 0; font: 24px/1.3 Georgia, serif; color: #f3d58b; }
+    #detail { margin: 2px 0 16px; }
+    #choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    #next { border-color: #e2b65c; background: #e2b65c; color: #2a190e; }
+    #next:hover, #to-atlas:hover { background: #f0c871; }
+    #next:active, #to-atlas:active { background: #cda14a; }
+    #to-atlas { border-color: #e2b65c; background: #e2b65c; color: #2a190e; }
+    /* An Ancient Obelisk, claimed. */
+    #banner.secret { border-color: #b98fff; background: radial-gradient(90% 90% at 50% 0%, rgb(150 95 235 / 0.4), transparent 75%), rgb(30 19 34 / 0.95); }
+    .secret #result { color: #e3ccff; }
+    @media (prefers-reduced-motion: reduce) {
+      .card { transition: none; }
+      .card:hover:not(:disabled) { transform: none; }
+      #banner { transform: translate(-50%, -50%); }
+    }
+  </style>
+</head>
+<body>
+  <!-- One gold wax seal, used on the spread and in the banner. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <radialGradient id="wax" cx="0.38" cy="0.32" r="0.8">
+        <stop offset="0" stop-color="#ffe28a"/><stop offset="0.5" stop-color="#e0a526"/><stop offset="1" stop-color="#9a6410"/>
+      </radialGradient>
+      <symbol id="gold-seal" viewBox="0 0 100 100">
+        <path fill="url(#wax)" d="M50 5c9 0 12 7 20 9s16 2 20 10-1 14 1 22 6 14 1 22-12 8-18 14-9 14-19 13-12-6-20-7-17 2-22-6 1-14-3-22-8-13-4-22 12-9 17-16S41 5 50 5z"/>
+        <circle cx="50" cy="50" r="28" fill="#c98d1c" stroke="#8a5b0c" stroke-width="2"/>
+        <path fill="#ffe9a8" d="M33 61l-3-22 11 9 9-15 9 15 11-9-3 22z"/>
+      </symbol>
+      <symbol id="brass-key" viewBox="0 0 44 22">
+        <path fill="currentColor" fill-rule="evenodd" d="M10 1a9 9 0 1 0 8.6 11.5H28V18h4.5v-3h3v5H40v-7.5h2v-4H18.6A9 9 0 0 0 10 1zm0 5a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/>
+      </symbol>
+      <symbol id="turn" viewBox="0 0 24 24">
+        <path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M18.8 13.5A7 7 0 1 1 16 6.3"/>
+        <path fill="currentColor" d="M20.4 8.6 12.6 9.4 15.4 2z"/>
+      </symbol>
+      <symbol id="swap" viewBox="0 0 24 24">
+        <path fill="currentColor" d="M15 2l7 5.5-7 5.5V9.2H4V5.8h11zM9 11l-7 5.5L9 22v-3.8h11v-3.4H9z"/>
+      </symbol>
+      <symbol id="silver-check" viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="44" fill="#c9ccd0" stroke="#7d838a" stroke-width="5"/>
+        <path fill="none" stroke="#3d4349" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" d="M29 52l15 15 28-33"/>
+      </symbol>
+    </defs>
+  </svg>
+  <header>
+    <button type="button" id="to-table" title="Esc" hidden>Atlas</button>
+    <h1 id="title">Cardbound</h1>
+    <p id="subtitle">The Sunken Atlas</p>
+    <div id="pills" role="group" aria-label="Journal, archive and settings">
+      <button type="button" id="open-journal" title="J" aria-expanded="false" aria-controls="journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6zM6 3v18M9.500 8h6M9.500 12h6M3.500 7H6M3.500 12H6M3.500 17H6"/></svg><span class="label">Journal</span><span class="dot" role="img" aria-label="New notes" hidden></span></button>
+      <button type="button" id="open-archive" title="The Prototype Archive: 54 cards"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v11h14V9M10 13h4"/></svg><span class="label">Archive</span><span class="count">54</span></button>
+      <button type="button" id="visuals" aria-pressed="false" title="High has bloom and soft edges. Crisp is leaner and faster."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.200 6.800L21 12l-6.800 2.200L12 21l-2.200-6.800L3 12l6.800-2.200z"/></svg><span class="label">Visuals: </span><span id="quality">High</span></button>
+      <button type="button" id="sound" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h4l5 4v-13l-5 4z"/><path class="waves" d="M16 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/><path class="cross" d="M16.500 9.500l5 5M21.500 9.500l-5 5"/></svg><span class="label" id="sound-label">Sound On</span></button>
+      <button type="button" id="open-mix" aria-expanded="false" aria-controls="mix" aria-label="Sound balance" title="Sound balance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16M12 4v16M18 4v16M3.500 9h5M9.500 15h5M15.500 8h5"/></svg></button>
+      <div id="mix" hidden>
+        <label>Sea &amp; music <input type="range" id="mix-coast" min="0" max="100" step="5"></label>
+        <label>Table sounds <input type="range" id="mix-effects" min="0" max="100" step="5"></label>
+      </div>
+    </div>
+  </header>
+  <main>
+    <canvas id="table"></canvas>
+    <div id="hands" hidden></div>
+    <a id="to-folded" href="./">Folded Atlas</a>
+    <button type="button" id="camera" title="V. Drag to look around; double-click the bare table to look straight on." hidden><span>Overhead</span> <kbd>V</kbd></button>
+    <div id="unsupported" hidden>
+      <h2>This table needs WebGL2</h2>
+      <p>Cardbound draws its cards in 3D, and this browser can not do that right now. Try a current version of Edge, Chrome, Firefox or Safari, and check that graphics acceleration is turned on in its settings. Your scores are safe.</p>
+    </div>
+    <div id="unloaded" hidden>
+      <h2>The table did not load</h2>
+      <p>One of the game's files did not arrive. Check that the local server is running, then reload the page. Your scores are safe.</p>
+    </div>
+    <section id="plaque" aria-labelledby="isle" hidden>
+      <div id="isle-text" role="status">
+        <h2 id="isle"></h2>
+        <p><span id="shrine"></span><span id="beacon"></span><span id="mystery" hidden>✦ Uncharted Mystery</span></p>
+      </div>
+      <button type="button" id="enter" title="Enter or Space">Enter Shrine</button>
+    </section>
+    <dialog id="spread" aria-labelledby="archive-title">
+      <div id="archive-head">
+        <h2 id="archive-title">Prototype Archive</h2>
+        <p id="suit-title"></p>
+        <form method="dialog"><button id="close-archive">Close</button></form>
+      </div>
+      <div id="book">
+        <p id="total"></p>
+        <div id="tabs" role="tablist" aria-label="Suits"></div>
+        <div id="cards-panel" role="tabpanel"><ol id="cards"></ol></div>
+      </div>
+    </dialog>
+    <dialog id="journal" aria-labelledby="journal-title">
+      <div id="journal-head">
+        <h2 id="journal-title">Cartographer’s Journal</h2>
+        <button type="button" id="close-journal" title="J or Esc">Close</button>
+      </div>
+      <div id="web"><svg id="sightlines" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+      <div id="field-note" role="status"></div>
+    </dialog>
+    <dialog id="epilogue" aria-labelledby="epilogue-title">
+      <div id="atlas-seal" hidden><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#gold-seal"/></svg><p>The Atlas Seal</p></div>
+      <h2 id="epilogue-title">The Sunken Atlas Remembers Its Shores</h2>
+      <p id="verse"></p>
+      <dl id="tally"><div><dt>Beacons Lit</dt><dd id="last-beacons"></dd></div><div><dt>Ancient Obelisks</dt><dd id="last-obelisks"></dd></div></dl>
+      <form method="dialog"><button id="sail-on">Sail the Dawn Atlas</button><button type="button" id="epilogue-archive">Explore the Archive</button></form>
+    </dialog>
+    <div id="banner">
+      <div id="seal"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#gold-seal"/></svg></div>
+      <div role="status">
+        <p id="result"></p>
+        <p id="detail"></p>
+      </div>
+      <ol id="suits" aria-label="The nine Suits"></ol>
+      <div id="choices">
+        <button type="button" id="next">Next Card</button>
+        <button type="button" id="to-atlas">Return to the Atlas</button>
+        <button type="button" id="replay" data-action="6">Replay</button>
+        <button type="button" id="back">Back to the Archive</button>
+      </div>
+    </div>
+  </main>
+  <footer id="controls" hidden>
+    <div id="hud">
+      <p id="face"></p>
+      <p id="plates" hidden></p>
+      <p id="shadows" hidden></p>
+      <p id="key" hidden><svg viewBox="0 0 44 22" aria-hidden="true"><use href="#brass-key"/></svg><span></span></p>
+      <p><span id="moves"></span> / <span id="par"></span></p>
+    </div>
+    <div id="pad">
+      <button type="button" data-action="1" aria-label="Move up"><svg viewBox="0 0 10 10"><path d="M5 1 9 8H1z"/></svg></button>
+      <button type="button" data-action="4" aria-label="Move left"><svg viewBox="0 0 10 10"><path d="M1 5 8 1v8z"/></svg></button>
+      <button type="button" data-action="3" aria-label="Move down"><svg viewBox="0 0 10 10"><path d="M5 9 1 2h8z"/></svg></button>
+      <button type="button" data-action="2" aria-label="Move right"><svg viewBox="0 0 10 10"><path d="M9 5 2 9V1z"/></svg></button>
+    </div>
+    <button type="button" id="pad-toggle" aria-expanded="false" aria-controls="pad">Pad</button>
+    <div id="tools">
+      <button type="button" id="undo" data-action="5" title="Z or Backspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11H9"/></svg><span>Undo</span></button>
+      <button type="button" data-action="6" title="R"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 12a7 7 0 1 0 2.2-5.1M4.5 4v4.4h4.4"/></svg><span>Reset</span></button>
+      <button type="button" id="view" aria-pressed="false" aria-label="Overhead view"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg><span>View</span></button>
+      <button type="button" id="fold" data-action="7" title="F or Space" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 5l8 3v12l-8-3zM12 8l8-3v12l-8 3"/></svg><span>Fold</span></button>
+      <button type="button" id="glass" data-action="8" title="G" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 4h16v16H4zM8 14l6-6M12 16l4-4"/></svg><span>Glass</span></button>
+      <button type="button" id="swap-traveller" data-action="9" title="Tab" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" cx="12" cy="6.5" r="3.5"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 20c.6-5 3-7.5 7-7.5s6.400 2.500 7 7.500z"/></svg><span class="chosen"><span id="who"></span> <kbd>Tab</kbd></span><span id="other"></span></button>
+      <div id="table-tools" hidden>
+        <button type="button" data-hand="20" data-mat="2"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#swap"/></svg><span>Swap <kbd>Space</kbd></span></button>
+        <button type="button" data-hand="turn" data-mat="2"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#turn"/></svg><span>Turn <kbd>T</kbd></span></button>
+        <button type="button" data-hand="20" data-mat="3">Slide 1 <kbd>1</kbd></button>
+        <button type="button" data-hand="10" data-mat="3">Turn 1 <kbd>Q</kbd></button>
+        <button type="button" data-hand="21" data-mat="3">Slide 2 <kbd>2</kbd></button>
+        <button type="button" data-hand="11" data-mat="3">Turn 2 <kbd>E</kbd></button>
+      </div>
+    </div>
+  </footer>
+  <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
+  <script type="importmap">{ "imports": {
+    "./audio.js": "./audio.js?v=27",
+    "./gl_atlas.js": "./gl_atlas.js?v=27",
+    "./gl_camera.js": "./gl_camera.js?v=27",
+    "./gl_gltf.js": "./gl_gltf.js?v=27",
+    "./gl_math.js": "./gl_math.js?v=27",
+    "./gl_meshes.js": "./gl_meshes.js?v=27",
+    "./gl_renderer.js": "./gl_renderer.js?v=27",
+    "./gl_scene.js": "./gl_scene.js?v=27",
+    "./gl_shaders.js": "./gl_shaders.js?v=27",
+    "./journal.js": "./journal.js?v=27"
+  } }</script>
+  <script type="module" src="./main.js?v=27" onerror="document.querySelector('#unloaded').hidden = false"></script>
+</body>
+</html>

@@ -84,6 +84,29 @@ export function apply(m, [x, y, z]) {
   ];
 }
 
+/** Turns directions the right way under a matrix that may stretch or mirror, as nine numbers by column: its cofactors. */
+export const cofactors = (m) => [
+  m[5] * m[10] - m[6] * m[9], m[6] * m[8] - m[4] * m[10], m[4] * m[9] - m[5] * m[8],
+  m[9] * m[2] - m[10] * m[1], m[10] * m[0] - m[8] * m[2], m[8] * m[1] - m[9] * m[0],
+  m[1] * m[6] - m[2] * m[5], m[2] * m[4] - m[0] * m[6], m[0] * m[5] - m[1] * m[4],
+];
+
+/** Undoes any matrix, a lens too. Worked out in full precision, as a lens squeezes far things together. */
+export function invert(m) {
+  const rows = [0, 1, 2, 3].map((r) => [m[r], m[4 + r], m[8 + r], m[12 + r], ...[0, 1, 2, 3].map((c) => (c === r ? 1 : 0))]);
+  for (let col = 0; col < 4; col++) {
+    let best = col;
+    for (let r = col + 1; r < 4; r++) if (Math.abs(rows[r][col]) > Math.abs(rows[best][col])) best = r;
+    [rows[col], rows[best]] = [rows[best], rows[col]];
+    const by = rows[col][col] || 1e-12;
+    rows[col] = rows[col].map((n) => n / by);
+    rows.forEach((row, r) => {
+      if (r !== col) rows[r] = row.map((n, i) => n - row[col] * rows[col][i]);
+    });
+  }
+  return Array.from({ length: 16 }, (_, i) => rows[i % 4][4 + (i >> 2)]);
+}
+
 export const clamp = (n, low = 0, high = 1) => Math.min(Math.max(n, low), high);
 export const mix = (a, b, t) => a + (b - a) * t;
 export function smooth(from, to, n) {

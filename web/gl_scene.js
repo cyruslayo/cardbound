@@ -1,8 +1,8 @@
 // Turns the numbers Blood gives into solids in their places. Nothing here decides anything about the game: it
 // only poses cards and pieces, and eases things that Blood switches at once, such as a gate that opens.
 
-import { apply, clamp, identity, mix, multiply, nod, roll, scale, smooth, spin, translate, turn } from "./gl_math.js";
-import { BOARD, CREASE, DEEP, EDGE_BYTES, EXIT, HALF, HOLE, KEY, MIST, PINHOLE, PLATE, PORTAL_A, PORTAL_B, SHADOW_SEAL, SIZE, THICK, WATER, WATERLINE, WINDOW, buildCard, buildCrossViews, buildPane, linear, notches } from "./gl_meshes.js";
+import { apply, clamp, identity, invert, mix, multiply, nod, roll, scale, smooth, spin, translate, turn } from "./gl_math.js";
+import { BOARD, CREASE, DEEP, EDGE_BYTES, EXIT, HALF, HOLE, KEY, MIST, PINHOLE, PLATE, PORTAL_A, PORTAL_B, SECRET_EXIT, SHADOW_SEAL, SIZE, THICK, WATER, WATERLINE, WINDOW, buildCard, buildCrossViews, buildPane, linear, notches } from "./gl_meshes.js";
 
 const TOP = THICK / 2;
 /** Space left between the sheets of a folded card, so that they never touch. */
@@ -26,6 +26,7 @@ const BRASS = [tint("#6d5226"), tint("#8a7446")]; // Lantern Windows turned away
 const NIGHT = tint("#2a2030");
 const SUNLIT = tint("#ffc04a");
 const AMETHYST = tint("#a868ff");
+const CANDLE = tint("#f0962a"), PALE = tint("#b09468");
 const SCORCHED = tint("#8a4a1c");
 const SILVERY = tint("#8df0ff");
 const BRIGHT = tint("#ffb53c");
@@ -68,7 +69,7 @@ const sheetOf = ({ lying, card }) => multiply(lying, card.face === 1 ? roll(Math
 const beadOf = (state) => (state[16] || state[17] || state[14] ? { k: state[15], col: state[16], row: state[17], up: state[14] === 1 } : null);
 
 /** How a traveller stood in the last frame: `yaw` on the table, and `facing` by the paper under its feet. */
-const figure = () => ({ at: null, yaw: Math.PI, facing: Math.PI, stride: 0 });
+const figure = () => ({ at: null, seen: false, yaw: Math.PI, facing: Math.PI, stride: 0 });
 
 export class Scene {
   #parts;
@@ -81,6 +82,11 @@ export class Scene {
   #beads = new Map();
   #lids = [];
   items = [];
+  /** How the cards lay in the last frame, for whatever points at them. */
+  #stage = null;
+  /** The room under the mouse, as { k, col, row, open }, and the one being walked to, as { k, col, row, who }. */
+  hover = null;
+  target = null;
   #views = null; // Through the portals of a spread, from one card to another.
   /** For each card with a Pinhole open: its openings, how far open they are, and everything that lies below. */
   portals = [];
@@ -103,6 +109,8 @@ export class Scene {
   corners = [];
   /** Half the width and depth of the cards. */
   mat = [HALF, HALF];
+  /** What the evening light of the room and its mist are tinted by. White leaves them as they are. */
+  mood = [1, 1, 1];
 
   constructor(parts, upload, release) {
     this.#parts = parts;
@@ -118,7 +126,9 @@ export class Scene {
     this.#beads.clear();
     this.#figures = [figure(), figure()];
     this.#skiff = { at: null, speed: 0 };
+    this.#stage = this.hover = this.target = null;
     this.puzzle = puzzle;
+    this.mood = puzzle?.mood ?? [1, 1, 1];
     this.mat = [HALF, HALF];
     const keep = (builder) => {
       if (builder.floats.length === 0) return null;
@@ -154,6 +164,65 @@ export class Scene {
     if (puzzle?.glass) {
       this.pane = keep(buildPane(-HALF, HALF));
       this.shortPane = puzzle.crease ? [keep(buildPane(-CREASE, HALF)), keep(buildPane(-HALF, CREASE))] : null;
+    }
+  }
+
+  /** Whether anything on the table is still moving, so that a finger might miss what it points at. */
+  get busy() {
+    const quarter = (angle) => Math.abs(Math.sin(2 * angle)) < 0.01, whole = (n) => Math.abs(n - Math.round(n)) < 0.01;
+    return !this.#stage || !whole(this.#stage.fold) || this.#stage.poses.some(({ card, tilt }) => tilt !== 0 || card.lift > 0.01 || !quarter(card.angle) || !whole(card.x) || !whole(card.y));
+  }
+
+  /** The room under a ray, by the side of its card that shows: { k, col, row }, or null off the rooms. `k` is -1 off every card. */
+  pick(ray) {
+    let best = null;
+    this.#stage?.poses.forEach((pose, k) => {
+      if (pose.tilt) return;
+      const { model, card } = pose, back = invert(sheetOf(pose)), side = card.face === 0 ? model.side : -model.side, folded = model.crease && this.#stage.fold > 0.5;
+      const from = apply(back, ray.from), to = apply(back, ray.from.map((n, i) => n + ray.way[i]));
+      const at = (high) => { const t = (high - from[1]) / (to[1] - from[1]); return t > 0 && [from[0] + (to[0] - from[0]) * t, from[2] + (to[2] - from[2]) * t, t]; };
+      const keep = ([x, z, t], paper) => {
+        if (Math.abs(x) > HALF || Math.abs(z) > HALF || !paper || t >= (best?.t ?? Infinity)) return;
+        const col = Math.floor(x + BOARD), row = Math.floor(z + BOARD);
+        best = { k, col, row, t, room: col >= 0 && col < SIZE && row >= 0 && row < SIZE };
+      };
+      // Folded over the front, the flap lies higher than the rest, and there is no paper where it was.
+      const past = (x) => side * x;
+      const high = folded && card.face === 0 && at(STACK), low = at(0);
+      if (high && past(high[0]) < CREASE && past(high[0]) > -1.5) keep(high, true);
+      else if (low) keep(low, !folded || past(low[0]) < CREASE);
+    });
+    return best ?? { k: -1, room: false };
+  }
+
+  /** How near a ray passes to a traveller on the table: how far along it that is, or Infinity if it misses. */
+  strikes(who, ray) {
+    const { at, seen } = this.#figures[who];
+    if (!at || !seen) return Infinity;
+    let nearest = Infinity;
+    for (let high = 0.12; high < 0.8; high += 0.12) {
+      const off = [at[0] - ray.from[0], at[1] + high - ray.from[1], at[2] - ray.from[2]], t = off.reduce((sum, n, i) => sum + n * ray.way[i], 0);
+      if (Math.hypot(...off.map((n, i) => n - ray.way[i] * t)) < 0.2) nearest = Math.min(nearest, t);
+    }
+    return nearest;
+  }
+
+  /** Where on the table the middle of a room is, and the sheet it lies on. */
+  #roomAt({ k, col, row }) {
+    const pose = this.#stage.poses[k];
+    return multiply(sheetOf(pose), translate(col - 2, this.#step(pose.model, pose.card.face, col, this.#stage.fold), row - 2));
+  }
+
+  /** Marks the room under the mouse, and the one that was tapped. */
+  #poseMarks(ms) {
+    const { hover, target } = this;
+    if (hover && !this.busy) this.#add(this.#parts.cursor, multiply(this.#roomAt(hover), translate(0, 0.02, 0)), { tint: hover.open ? CANDLE : PALE, glow: hover.open ? 0.35 : 0, alpha: hover.open ? 0.72 : 0.22 });
+    if (!target) return;
+    target.age = (target.age ?? 0) + ms / 620;
+    if (target.age >= 1) return void (this.target = null);
+    for (const lag of [0, 0.25]) {
+      const spent = clamp((target.age - lag) / (1 - lag)), wide = mix(0.1, 0.44, 1 - (1 - spent) ** 2.4);
+      if (target.age >= lag) this.#add(this.#parts.target, multiply(this.#roomAt(target), translate(0, 0.022, 0), scale(wide, 1, wide)), { tint: target.who === WRAITH ? SILVERY : GOLD, glow: 0.7, alpha: 0.75 * (1 - spent) + 0.001 });
     }
   }
 
@@ -203,6 +272,7 @@ export class Scene {
       }
     }
 
+    this.#poseProps();
     const poses = cards.map((card, k) => {
       const model = this.#cards[k];
       // Blood gives the size of a turning card on screen; its angle follows from that, and from which half it is in.
@@ -236,6 +306,7 @@ export class Scene {
       glassy[ACTIVE] = realms[REALM.ACTIVE];
       glassy[RIPPLE] = realms[REALM.RIPPLE];
     }
+    this.#stage = { poses, fold };
     const now = { state, single, fold, glass, doors, hasKey, needsKey, ms, time, light, tide, glassy, realms, poses };
     if (light?.[0]) this.dusk = 1;
     if (realms ? realms[REALM.TIDE] : tide?.[0]) this.#poseMoon(poses, time);
@@ -245,6 +316,7 @@ export class Scene {
     });
     this.#posePieces(poses, { state, single, fold, hasKey, progress, ms, time, tide, glassy, realms });
     this.#poseGlass(poses[0], fold, glass, state);
+    this.#poseMarks(ms);
     if (realms) {
       const rays = light ? this.#poseSpreadLight(poses, now) : [[], [], []];
       this.#views?.forEach((view, i) => {
@@ -288,14 +360,21 @@ export class Scene {
     return Math.max(edge(way > 0 ? (this.puzzle.spread?.cols ?? 1) - 1 : 0, 0), ...poses.map(({ card }) => edge(card.x, card.angle)));
   }
 
-  /** The silver moon on the table, to the right: it pulls the skiff its way. */
+  /** What the Last Cartographer left lying about: always outside the cards, however they lie or turn, and in the dark. */
+  #poseProps() {
+    const [x, z] = this.mat;
+    this.#add(this.#parts.chart, multiply(translate(-x - 1.95, 0, z - 0.25), turn(-0.42)));
+    this.#add(this.#parts.dividers, multiply(translate(x + 1.95, 0, -z + 0.35), turn(0.5)));
+  }
+
+  /** The silver astrolabe on the table, to the right: its moon pulls the skiff the way that its hand points. */
   #poseMoon(poses, time) {
     const x = this.#reach(poses, 1) + MOON_GAP;
-    const pulse = 1 + 0.06 * Math.sin(time * 1.1), stand = multiply(translate(x, 0.05, 0), nod(0.13));
+    const pulse = 1 + 0.06 * Math.sin(time * 1.1), stand = translate(x, 0, 0);
     this.#add(this.#parts.moonDial, stand);
     this.#add(this.#parts.moonCrescent, stand, { glow: 0.1 * Math.sin(time * 1.1) });
-    this.moon = [x - 0.25, 0.55, 0, 0.62 * pulse];
-    this.sparks.push({ at: [x - 0.04, 0.2, -0.04], size: 0.78, bright: 0.42 * pulse, tone: SILVER });
+    this.moon = [x - 0.25, 0.62, 0.05, 0.62 * pulse];
+    this.sparks.push({ at: [x - 0.13, 0.46, 0.06], size: 0.78, bright: 0.42 * pulse, tone: SILVER });
   }
 
   /** Whether the room at a place on one side is a canal, by the paper that shows there. */
@@ -318,7 +397,8 @@ export class Scene {
   /** What floats or lies in the water of one side, for its ripples. `place` turns a room into a place on the table. */
   #ripples(model, face, { state, fold, tide, realms, poses }, place, k = 0) {
     const out = new Float32Array(12);
-    if (!tide?.[0]) return out;
+    // A single card may have water without a moon to pull at it.
+    if (realms && !tide?.[0]) return out;
     let n = 0;
     if (realms) {
       const float = (at, col, row, kind, speed) => {
@@ -338,7 +418,7 @@ export class Scene {
       const [x, , z] = place(col, row);
       out.set([x, z, kind, speed], 4 * n++);
     };
-    if (tide[1] && tide[2] === face) put(tide[3], tide[4], 2, this.#skiff.speed);
+    if (tide?.[1] && tide[2] === face) put(tide[3], tide[4], 2, this.#skiff.speed);
     for (const [col, row] of this.#sunken(model, state, face, fold)) put(col, row, 1, 0);
     return out;
   }
@@ -583,17 +663,17 @@ export class Scene {
     const parts = this.#parts, bronze = BRONZE[f];
     if (thing.kind === "gate") {
       const open = this.#ease(name, (thing.dir + gateRot) % 4 === 0 ? 1 : 0, ms);
-      const glow = open * (0.34 + 0.08 * Math.sin(time * 2.4)), colour = blend(bronze, GOLD, open);
-      this.#add(parts.posts, at, { tint: colour, glow });
-      if (open < 0.97) this.#add(parts.arch, multiply(at, scale(1, 1 - open, 1)), { tint: colour });
+      const beat = 0.08 * Math.sin(time * 2.4), glow = open * (0.34 + beat);
+      if (open < 0.97) this.#add(parts.arch, multiply(at, scale(1, 1 - open, 1)), { tint: blend(bronze, GOLD, open) });
+      if (open > 0.05) this.#add(parts.gateLight, multiply(at, scale(1, mix(0.8, 1, open), 1)), { glow: beat - 0.6 * (1 - open), shadow: false });
       // Shut, the arrow rides high on the bar, over the side it leads to. Open, it lies in the doorway.
-      this.#add(parts.chevron, multiply(at, translate(0, mix(0.2, 0.03, open), mix(-0.13, -0.02, open)), scale(1.18, 1, 1.12)), { tint: blend(ARROW[f], GOLD, open), glow });
+      this.#add(parts.chevron, multiply(at, translate(0, mix(0.236, 0.02, open), mix(-0.11, -0.02, open)), scale(1.12, 1, 1.08)), { tint: blend(ARROW[f], GOLD, open), glow });
     } else if (thing.kind === "door") {
       const open = this.#ease(name, doors ? 1 : 0, ms), colour = blend(TARNISH, GOLD, open), glow = open * 0.32;
       for (const way of [-1, 1]) {
-        const post = multiply(at, translate(way * 0.44, 0, 0), scale(-way, 1, 1));
-        this.#add(parts.bracket, post, { tint: colour, glow });
-        this.#add(parts.leaf, multiply(post, scale(mix(1, 0.2, open), 1, 1)), { tint: colour, glow });
+        // The leaves glide apart, into the posts.
+        const hinge = multiply(at, translate(way * 0.425, 0, 0), turn(way > 0 ? Math.PI : 0));
+        this.#add(parts.leaf, multiply(hinge, scale(mix(1, 0.2, open), 1, 1)), { tint: colour, glow });
       }
       if (open < 0.95) this.#add(parts.latch, multiply(at, scale(1 - open)), { tint: blend(tint("#a88548"), GOLD, open) });
     } else if (thing.kind === "window") {
@@ -605,10 +685,8 @@ export class Scene {
       const open = this.#ease(name, light?.[1] ? 1 : 0, ms), wide = thing.notch ? 0.72 : 1;
       const frame = multiply(at, scale(wide, 1, 1)), pulse = open * (0.2 + 0.06 * Math.sin(time * 2.1));
       for (const way of [-1, 1]) {
-        const post = multiply(frame, translate(way * 0.42, 0, 0), scale(-way, 1, 1));
-        this.#add(parts.umbraPost, post, { tint: tint("#8f63ff", 0.3 * open), glow: pulse });
-        // The leaves glide apart, into the posts.
-        this.#add(parts.umbraLeaf, multiply(post, scale(mix(1, 0.14, open), 1, 1)), { tint: tint("#8f63ff", 0.18 * open), glow: pulse });
+        const hinge = multiply(frame, translate(way * 0.405, 0, 0), turn(way > 0 ? Math.PI : 0));
+        this.#add(parts.umbraLeaf, multiply(hinge, scale(mix(1, 0.14, open), 1, 1)), { glow: pulse });
       }
       if (open < 0.95) this.#add(parts.umbraBar, multiply(frame, scale(1 - open)));
       if (open > 0.05) this.#add(parts.umbraSill, multiply(frame, scale(open, 1, 1)), { glow: 0.2 + pulse, shadow: false });
@@ -631,7 +709,7 @@ export class Scene {
       // Looked at through its partner, a portal is only a mark on the floor, so that it hides nothing of its room.
       if (deep) return void this.#add(parts.portalMark, at, { glow: 0.2 + 0.1 * Math.sin(time * 1.6) + flash, shadow: false });
       const open = this.#seesThrough(thing.tile - PORTAL_A, now);
-      this.#add(parts.portalFrame, at, { glow: 0.12 + 0.07 * Math.sin(time * 1.6) + flash * 0.9 });
+      this.#add(parts.portalGems, at, { glow: 0.12 + 0.07 * Math.sin(time * 1.6) + flash * 0.9 });
       if (!open) this.#add(parts.portalShut, at, { shadow: false });
       // One looks through only from above, and only while the card lies still.
       else if (below || !flat) this.#add(parts.portalVeil, at, { glow: 0.12 * Math.sin(time * 1.6), shadow: false });
@@ -653,6 +731,8 @@ export class Scene {
       const open = needsKey ? this.#ease(`${name}.seal`, hasKey ? 1 : 0, ms) : 1;
       if (open > 0.5) this.#add(parts.seal, multiply(at, scale(mix(0.7, 1, open * 2 - 1))), { glow: 0.12 + 0.1 * Math.sin(time * 1.9), shadow: false });
       else this.#add(parts.vault, multiply(at, scale(mix(1, 0.7, open * 2))), { shadow: false });
+    } else if (thing.kind === "tile" && thing.tile === SECRET_EXIT) {
+      this.#add(parts.obelisk, at, { glow: 0.12 + 0.12 * Math.sin(time * 1.3) });
     } else if (thing.kind === "tile" && thing.tile === PLATE) {
       const pressed = single ? state[26] === thing.room || state[27] === thing.room : state[18] === thing.room && state[19] === k;
       const lit = this.#ease(name, pressed ? 1 : 0, ms);
@@ -744,6 +824,7 @@ export class Scene {
     const way = mirrored ? -1 : 1, { facing } = this.#figures[who];
     const model = multiply(floor, translate(x + bump[0] * way, who === WRAITH ? this.#hover(time) : 0, z + bump[1]), turn(facing * way));
     this.#add(who === WRAITH ? this.#parts.wraith : this.#parts.pawn, model, { glow: who === WRAITH ? 0.12 : 0.05 });
+    if (who === WRAITH) this.#add(this.#parts.wraithHeart, model);
   }
 
   /**
@@ -857,7 +938,7 @@ export class Scene {
         if (size < 0.02) return;
         up = [stood.sheet[4], stood.sheet[5], stood.sheet[6]];
         at = stood.at;
-        if (tide?.[0]) high = mix(BEAD, SUNK, this.#sink(poses[bead.k].model, face, bead.col, bead.row, fold));
+        if (tide?.[0] || single) high = mix(BEAD, SUNK, this.#sink(poses[bead.k].model, face, bead.col, bead.row, fold));
       }
       const middle = at.map((n, axis) => n + up[axis] * high * size);
       this.#rollBead(i, middle, size);
@@ -904,7 +985,7 @@ export class Scene {
         ({ tilt } = stood.pose);
         const s = stood.sheet;
         recoil = [s[0] * bumpX + s[8] * bumpY, s[2] * bumpX + s[10] * bumpY];
-        if (tide?.[0] && who === WALKER) {
+        if ((tide?.[0] || single) && who === WALKER) {
           // Stepping up onto a sunken bead, or over the skiff's rail. The step comes early enough to clear them.
           const over = [];
           if (realms) this.#footholds(over, poses, { at: [at[0], at[2]], recoil, bead, skiff: afloat && (realms[REALM.SKIFF + 3] === 1 || realms[REALM.SKIFF] < 0) });
@@ -918,7 +999,11 @@ export class Scene {
         }
       }
       const own = this.#figures[who], mesh = who === WRAITH ? parts.wraith : parts.pawn;
-      const look = who === WRAITH ? { glow: 0.16 + 0.05 * Math.sin(time * 1.9), alpha: 0.8, whole: true } : { glow: 0.05 };
+      const look = who === WRAITH ? { glow: 0.12 + 0.05 * Math.sin(time * 1.9), alpha: 0.82, whole: true } : { glow: 0.05 };
+      const stands = (model) => {
+        this.#add(mesh, model, look);
+        if (who === WRAITH) this.#add(parts.wraithHeart, model, { glow: 0.3 * Math.sin(time * 1.9), shadow: false });
+      };
       const hover = who === WRAITH ? this.#hover(time) : 0, bob = this.still || who === WRAITH ? 0 : Math.sin(time * 2.3);
       if (stood && glassy && (!stood.shown || (tilt !== 0 && who !== rides))) {
         // It keeps its place on the paper, and is out of sight once that lies face down.
@@ -926,14 +1011,16 @@ export class Scene {
         const way = [Math.sin(own.facing), -Math.cos(own.facing)];
         own.yaw = Math.atan2(sheet[0] * way[0] + sheet[8] * way[1], -(sheet[2] * way[0] + sheet[10] * way[1]));
         own.at = null;
+        own.seen = false;
         own.stride = 0;
         if (size > 0.02 && who === WRAITH) this.#add(parts.halo, multiply(sheet, translate(col - 2, TOP + 0.01, row - 2), scale(size)), { alpha: 0.3 * size });
-        if (size > 0.02) this.#add(mesh, multiply(sheet, translate(col - 2, TOP + hover * size, row - 2), turn(own.facing), scale(size)), look);
+        if (size > 0.02) stands(multiply(sheet, translate(col - 2, TOP + hover * size, row - 2), turn(own.facing), scale(size)));
         continue;
       }
       const last = own.at ?? at, seconds = Math.max(ms, 1) / 1000;
       const dx = at[0] - last[0], dz = at[2] - last[2], gone = Math.hypot(dx, dz), speed = gone / seconds;
       own.at = at;
+      own.seen = !stood || stood.shown;
       // Nobody walks this far in a frame: it came out of a Looking-Glass Portal, or a move was taken back.
       const leapt = Boolean(glassy) && gone > Math.max(0.6, seconds * (realms ? 36 : 14));
       const walking = speed > 0.25 && !recoil[0] && !recoil[1] && tilt === 0 && !leapt;
@@ -955,7 +1042,7 @@ export class Scene {
       const model = multiply(translate(...at), translate(0, own.stride * 0.05 + hover, 0), roll(sway), turn(own.yaw), nod(-lean),
         scale((1 - 0.5 * dip ** 2) * (1 - 0.17 * perch)), scale(1 + bob * 0.006, 1 + bob * 0.018, 1 + bob * 0.006));
       if (who === WRAITH) this.#add(parts.halo, translate(at[0], at[1] + 0.01, at[2]), { alpha: 0.3 * (1 - dip) });
-      this.#add(mesh, model, look);
+      stands(model);
       if (glassy?.[0] && glassy[ACTIVE] === who && state[12] !== 1) {
         // Lies at the foot of whoever has the next move.
         const beat = this.still ? 0 : Math.sin(time * 3.2), size = (1 - dip) * (1 + 0.025 * beat);

@@ -1,0 +1,348 @@
+/// Tap to walk: the way it finds, what it goes round, and that it obeys the rules everywhere on every puzzle.
+namespace cardbound
+
+fn length_of(level: Level, at: Place, col: i32, row: i32) -> u64 { level.find_route(at, col, row).length }
+
+/// Walk a way through the rules themselves. Asserts that no step is refused, and that only the last does more than move.
+fn follow(level: Level, start: Place, route: Route) -> Place {
+    let at = start
+    for i in 0..route.length {
+        let .Some(done) = level.stride(at, start.active, local_dir(route.steps[i].to_i32() - 1, at.rot)) else {
+            assert false
+            return at
+        }
+        if i + 1 < route.length {
+            assert done.through == NO_PORTAL && !done.place.won
+            assert done.place.face == at.face && done.place.rot == at.rot && done.place.folded == at.folded
+            assert done.place.beads == at.beads && done.place.skiff == at.skiff && done.place.away == at.away
+        }
+        at = done.place
+    }
+    at
+}
+
+fn follow_spread(spread: Spread, start: Table, route: Route) -> Table {
+    let at = start
+    for i in 0..route.length {
+        let .Some(done) = spread.stride(at, start.active, route.steps[i].to_i32() - 1) else {
+            assert false
+            return at
+        }
+        if i + 1 < route.length {
+            assert done.through == NOWHERE && !done.table.won
+            assert done.table.faces == at.faces && done.table.rots == at.rots && done.table.has_key == at.has_key
+            assert done.table.bead == at.bead && done.table.bead_card == at.bead_card
+            assert done.table.skiff == at.skiff && done.table.skiff_card == at.skiff_card
+        }
+        at = done.table
+    }
+    at
+}
+
+/// A room with walls all round but for a gap in one direction, on the front.
+fn wall_in(mut level: Level, col: i32, row: i32, gap: i32) {
+    for dir in 0..4i32 {
+        if dir == gap { continue }
+        level.edges[room_index(0, col, row) * 4 + dir.to_u64()] = WALL
+        let c = col + step_col(dir)
+        let r = row + step_row(dir)
+        if on_card(c, r) { level.edges[room_index(0, c, r) * 4 + ((dir + 2) % 4).to_u64()] = WALL }
+    }
+}
+
+// ---- One card ----
+
+test "a way across an open card is as short as can be, however the card lies" {
+    let level = Level.parse(OPEN_FACE, OPEN_FACE)
+    let checked: u64 = 0
+    for lying in all_orientations() {
+        for goal in 0..25i32 {
+            let at = Place { face: lying.face, rot: lying.rot, col: 1, row: 3 }
+            let col = goal % 5
+            let row = goal / 5
+            let route = level.find_route(at, col, row)
+            let far = (std.f32.abs((col - 1).to_f32()) + std.f32.abs((row - 3).to_f32())).to_u64()
+            assert route.length == far
+            let end = follow(level, at, route)
+            assert end.col == col && end.row == row && end.moves.to_u64() == far
+            checked += 1
+        }
+    }
+    assert checked == 200
+}
+
+test "a way goes round walls, and the steps are directions on the screen" {
+    let level = Level.parse(OPEN_FACE, OPEN_FACE)
+    wall_in(mut level, 2, 2, 2)
+    let at = Place { col: 2, row: 1 }
+    let route = level.find_route(at, 2, 2)
+    assert route.length == 5 && route.steps[4] == 1
+    assert follow(level, at, route).row == 2
+    // Turned a quarter clockwise, the card's south is the left of the screen, so the last step goes right.
+    let turned = level.find_route(Place { rot: 1, ..at }, 2, 2)
+    assert turned.length == 5 && turned.steps[4] == 2
+}
+
+test "a room that is shut off, the room one is in, and a card that is won have no way" {
+    let level = Level.parse(OPEN_FACE, OPEN_FACE)
+    wall_in(mut level, 4, 4, 9)
+    assert length_of(level, Place {}, 4, 4) == 0
+    assert length_of(level, Place {}, 0, 0) == 0
+    assert length_of(level, Place {}, 3, 4) == 7
+    assert length_of(level, Place { won: true }, 3, 4) == 0
+    assert length_of(level, Place {}, 5, 0) == 0 && length_of(level, Place {}, 0, -1) == 0
+    assert length_of(level, Place { away: true }, 3, 4) == 0
+}
+
+test "no way leads through a room that does something, but it may end in one" {
+    for tile in [SPIN_CW, SPIN_CCW, PINHOLE, EXIT, KEY] {
+        let level = Level.parse(OPEN_FACE, OPEN_FACE)
+        lay_tile(mut level, 0, 2, 0, tile)
+        // Straight on is two steps shorter.
+        assert length_of(level, Place {}, 4, 0) == 6
+        let route = level.find_route(Place {}, 2, 0)
+        assert route.length == 2
+        let end = follow(level, Place {}, route)
+        assert (end.rot != 0) == (tile == SPIN_CW || tile == SPIN_CCW)
+        assert (end.face == 1) == (tile == PINHOLE) && end.won == (tile == EXIT)
+        // Without a way round there is none at all.
+        for row in 1..SIZE { level.edges[room_index(0, 1, row) * 4 + 1] = WALL }
+        assert length_of(level, Place {}, 4, 0) == 0 && length_of(level, Place {}, 2, 0) == 2
+    }
+}
+
+test "a portal is entered only when it is the one asked for, and its partner is no nearer for it" {
+    let level = linked(0, 3, 2)
+    let at = Place { col: 0, row: 2 }
+    let near = level.find_route(at, 1, 2)
+    assert near.length == 1 && follow(level, at, near).col == 3
+    // The far one is walked to over the floor, and then leads back.
+    let far = level.find_route(at, 3, 2)
+    assert far.length == 5 && follow(level, at, far).col == 1
+    assert length_of(level, at, 4, 2) == 6
+}
+
+test "a Pinhole that the glass seals is plain floor" {
+    let level = glazed()
+    lay_tile(mut level, 0, 1, 0, PINHOLE)
+    assert length_of(level, Place { glazed: true }, 2, 0) == 2
+    assert length_of(level, Place {}, 2, 0) == 4
+}
+
+test "Sky-Gates let a way through only while they point up, and only one way" {
+    let level = Level.parse(OPEN_FACE, OPEN_FACE)
+    wall_in(mut level, 2, 2, 2)
+    level.edges[room_index(0, 2, 2) * 4] = SKY_GATE
+    let inside = Place { col: 2, row: 2 }
+    assert length_of(level, inside, 2, 1) == 1
+    assert length_of(level, Place { rot: 1, ..inside }, 2, 1) == 5
+    assert length_of(level, Place { col: 2, row: 1 }, 2, 2) == 5
+}
+
+test "Gilded Doors and both inks are open or shut to a way as they are to a step" {
+    let level = glazed()
+    wall_in(mut level, 1, 0, 9)
+    wall_in(mut level, 0, 0, 1)
+    for kind in [GILDED_DOOR, AMBER, MOON] {
+        level.edges[room_index(0, 0, 0) * 4 + 1] = kind
+        level.edges[room_index(0, 1, 0) * 4 + 3] = kind
+        level.tiles[room_index(1, 4, 4)] = PLATE
+        let resting = Place { beads: [room_at(1, 4, 4), NO_BEAD] }
+        assert length_of(level, resting, 1, 0) == (if kind == AMBER { 0u64 } else { 1u64 })
+        assert length_of(level, Place {}, 1, 0) == (if kind == MOON { 1u64 } else { 0u64 })
+        assert length_of(level, Place { glazed: true }, 1, 0) == (if kind == AMBER { 1u64 } else { 0u64 })
+    }
+}
+
+test "Umbral Doors open to a way while every Shadow Seal is dark" {
+    let level = lamplit()
+    lay_tile(mut level, 0, 4, 4, SHADOW_SEAL)
+    wall_in(mut level, 0, 0, 1)
+    level.edges[room_index(0, 0, 0) * 4 + 1] = UMBRA_DOOR
+    level.edges[room_index(0, 1, 0) * 4 + 3] = UMBRA_DOOR
+    assert length_of(level, Place {}, 1, 0) == 1
+    cut_window(mut level, 0, 0, 4, 3)
+    assert length_of(level, Place {}, 1, 0) == 0
+}
+
+test "the walker goes round open water, and over a sunken bead or a skiff that lies still" {
+    let level = moonlit()
+    flood(mut level, 0, [(2i32, 0i32), (2, 1), (2, 2), (2, 3)])
+    let at = Place { col: 1, row: 3 }
+    assert length_of(level, at, 3, 3) == 4 && length_of(level, at, 2, 3) == 0
+    // A bead at the bottom of the canal bears the pawn, and so does a skiff that can not drift on.
+    assert length_of(level, Place { beads: [room_at(0, 2, 3), NO_BEAD], ..at }, 3, 3) == 2
+    assert length_of(level, Place { skiff: room_at(0, 2, 3), ..at }, 3, 3) == 2
+    assert length_of(level, Place { skiff: room_at(0, 2, 3), ..at }, 2, 3) == 1
+}
+
+test "the walker keeps out of dark mist, and the wraith crosses it and open water" {
+    let level = lamplit()
+    level.has_wraith = true
+    for row in 0..SIZE { lay_tile(mut level, 0, 2, row, if row % 2 == 0 { MIST } else { WATER }) }
+    let at = Place { col: 0, row: 0, wraith: room_at(0, 0, 4) }
+    assert length_of(level, at, 4, 0) == 0
+    let ghost = Place { active: WRAITH, ..at }
+    let route = level.find_route(ghost, 4, 4)
+    assert route.length == 4
+    let end = follow(level, ghost, route)
+    assert end.wraith == room_at(0, 4, 4) && end.col == 0 && end.row == 0
+    // It is solid to the other traveller, and cannot go where that stands.
+    assert length_of(level, ghost, 0, 0) == 0
+}
+
+test "a step that would let a bead roll or the skiff drift can only be the last" {
+    // The pawn props up a bead over an open column.
+    let level = Level.parse(OPEN_FACE, OPEN_FACE)
+    let at = Place { col: 2, row: 2, beads: [room_at(0, 2, 1), NO_BEAD] }
+    assert length_of(level, at, 3, 2) == 1
+    assert length_of(level, at, 4, 2) == 0
+    // The pawn pins a sunken bead that would sink on down the canal.
+    let canal = moonlit()
+    flood(mut canal, 0, [(2i32, 2i32), (2, 3), (2, 4)])
+    let pinned = Place { col: 2, row: 2, beads: [room_at(0, 2, 2), NO_BEAD] }
+    assert length_of(canal, pinned, 1, 2) == 1 && length_of(canal, pinned, 0, 2) == 0
+}
+
+test "a way over a folded flap goes by what is seen" {
+    let level = creased(RIGHT_FLAP)
+    let at = Place { folded: true }
+    // The front of a folded card is three columns wide.
+    let route = level.find_route(at, 2, 0)
+    assert route.length == 2 && follow(level, at, route).col == 2
+    assert length_of(level, at, 3, 0) == 0 && length_of(level, at, 4, 0) == 0
+}
+
+// ---- Several cards ----
+
+test "a way leads over bridges that meet, however the next card lies" {
+    let checked: u64 = 0
+    for lying in all_orientations() {
+        let spread = open_pair(2, 1)
+        let at = Table { slots: [0, 1, NO_SLOT], faces: [0, lying.face.to_u8(), 0], rots: [0, lying.rot.to_u8(), 0], row: 2 }
+        // The room seen at the left of the next card, in the same row.
+        let there = from_screen(0, 2, lying.rot)
+        let route = spread.find_route(at, Spot { card: 1, col: there.0, row: there.1 })
+        assert route.length == 5
+        for i in 0..5u64 { assert route.steps[i] == 2 }
+        assert follow_spread(spread, at, route).card == 1
+        checked += 1
+    }
+    assert checked == 8
+}
+
+test "bridges that do not meet, a room that does something, and a third card" {
+    let spread = open_pair(2, 1)
+    let at = spread.start()
+    for tile in [SPIN_CW, SPIN_CCW, PINHOLE, KEY, EXIT] {
+        set_tile(mut spread, 0, 0, 2, 0, tile)
+        assert spread.find_route(at, Spot { card: 0, col: 4, row: 0 }).length == 6
+        assert spread.find_route(at, Spot { card: 0, col: 2, row: 0 }).length == 2
+    }
+    for row in 0..SIZE { set_edge(mut spread, 1, room_index(0, 0, row), 3, WALL) }
+    assert spread.find_route(at, Spot { card: 1, col: 0, row: 0 }).length == 0
+    assert spread.find_route(at, Spot { card: 2, col: 0, row: 0 }).length == 0
+    assert spread.find_route(at, Spot { card: 0, col: 0, row: 0 }).length == 0
+    assert spread.find_route(Table { won: true, ..at }, Spot { card: 0, col: 1, row: 0 }).length == 0
+}
+
+test "on a spread the wraith crosses water that the walker goes round, and portals are only entered on purpose" {
+    let spread = open_pair(2, 1)
+    for row in 0..4i32 { set_tile(mut spread, 1, 0, 0, row, WATER) }
+    let at = spread.start()
+    haunt(mut at, perch(0, 0, 4, 1))
+    let goal = Spot { card: 1, col: 1, row: 0 }
+    assert spread.find_route(at, goal).length == 14
+    assert spread.find_route(Table { active: WRAITH, ..at }, goal).length == 3
+    let linked = linked_pair()
+    let here = Table { row: 2, ..linked.start() }
+    let route = linked.find_route(here, Spot { card: 0, col: 1, row: 2 })
+    assert route.length == 1 && follow_spread(linked, here, route).card == 1
+    assert linked.find_route(here, Spot { card: 0, col: 2, row: 2 }).length == 4
+}
+
+// ---- The real puzzles ----
+
+/// From up to 60 places of a card, spread over all that can be reached: every way to every room, for both travellers.
+fn check_card(i: u64) -> u64 {
+    let ways: u64 = 0
+    let places = reachable(CARDS[i].level)
+    let stride = places.len() / 60 + 1
+    for n in 0..places.len() {
+        if n % stride != 0 { continue }
+        for who in [WALKER, WRAITH] {
+            let at = places[n]
+            if !at.on_top(who) { continue }
+            at.active = who
+            for goal in 0..25i32 {
+                let route = CARDS[i].level.find_route(at, goal % 5, goal / 5)
+                if route.length == 0 { continue }
+                assert route.length < 25
+                assert follow(CARDS[i].level, at, route).moves == at.moves + route.length.to_u32()
+                ways += 1
+            }
+        }
+    }
+    ways
+}
+
+/// Each card has some ways to check, however small it is.
+fn check_cards(begin: u64, end: u64) { for i in begin..end { assert check_card(i) > 25 } }
+
+test "on every card of Suits I to III, every way can be walked and only its last step does more than move" { check_cards(0, 18) }
+
+test "on every card of Suits IV and VI, every way can be walked and only its last step does more than move" { check_cards(18, 30) }
+
+test "on every card of Suit VII, every way can be walked and only its last step does more than move" { check_cards(30, 36) }
+
+test "on every card of Suit VIII, every way can be walked and only its last step does more than move" { check_cards(36, CARDS.len()) }
+
+/// The same for a spread, from the tables along its solution.
+fn check_spread(i: u64, solution: Vec<i32>) -> u64 {
+    let ways: u64 = 0
+    let g = SpreadGame.new(i)
+    for choice in solution {
+        for who in [WALKER, WRAITH] {
+            let at = g.table
+            if !at.on_top(who) { continue }
+            at.active = who
+            for goal in 0..(SPREADS[i].count * 25) {
+                let col = (goal % 5).to_i32()
+                let row = (goal % 25 / 5).to_i32()
+                let route = SPREADS[i].find_route(at, Spot { card: goal / 25, col, row })
+                if route.length == 0 { continue }
+                assert follow_spread(SPREADS[i], at, route).moves == at.moves + route.length.to_u32()
+                ways += 1
+            }
+        }
+        play_either(mut g, choice)
+    }
+    assert g.table.won
+    ways
+}
+
+test "on every spread, every way along its solution can be walked and only its last step does more than move" {
+    for i in 0..SOVEREIGNS.to_u64() {
+        assert check_spread(i, spread_solution(i)) > 20
+        assert check_spread(SOVEREIGNS.to_u64() + i, confluence_solution(i)) > 20
+    }
+}
+
+test "find_walk_path writes input codes, changes nothing, and refuses what it cannot do" {
+    let game = init(0)
+    let steps: [u8; 75] = [0; 75]
+    let checked: u32 = 0
+    for id in [0u32, 24, 53] {
+        assert load_card(game, id) == 1
+        for goal in 0..25u32 {
+            let long = find_walk_path(game, 0, goal % 5, goal / 5, mut steps)
+            for i in 0..long.to_u64() { assert steps[i] >= 1 && steps[i] <= 4 }
+            checked += long
+        }
+        assert take_events(game) == 0
+        assert find_walk_path(game, 9, 0, 0, mut steps) == 0 && find_walk_path(game, 0, 5, 0, mut steps) == 0
+        assert find_walk_path(game, 0, 0, 4000000000, mut steps) == 0
+    }
+    assert checked > 0
+    assert find_walk_path(0, 0, 0, 0, mut steps) == 0
+}

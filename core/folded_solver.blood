@@ -1,0 +1,259 @@
+/// The referee. It never makes a room up: it only tries every move in one, to prove what can and can not happen there.
+namespace cardbound.folded
+
+/// Everything about a state that matters to what can happen next. Whose move it is does not, as handing it over is free.
+@derive(Copy, Eq, Hash)
+pub struct Key {
+    a: u64 = 0
+    b: u64 = 0
+    /// The Echo, or 0.
+    c: u64 = 0
+}
+
+pub struct Report {
+    solvable: bool = false
+    min_moves: u32 = 0
+    states: u64 = 0
+    /// States from which the Exit can no longer be reached.
+    dead_ends: u64 = 0
+    /// States whose light or flights never come to rest.
+    unsteady: u64 = 0
+    /// Whether the search ended before every state was seen.
+    cut_short: bool = false
+    /// A shortest solution, in the notation of `play`.
+    way: str = ""
+    /// A shortest way into a dead end, for whoever has to draw it out of the room.
+    lost: str = ""
+}
+
+/// The most things that can be pushed about in a room that is to be proven.
+pub const MOST_LOOSE: u64 = 12
+
+/// Moves: four ways for each companion, the flap, and what each companion can ask of a mirror.
+priv const CHOICES: u8 = 13
+priv const CHOICES_WITH_MIRRORS: u8 = 16
+priv const TURN: u8 = 12
+priv const CONSULT: u8 = 13
+priv const NO_LINK: u64 = 4294967295
+
+pub fn Room.loose(room: Room) -> u64 {
+    let count: u64 = 0
+    for i in 0..room.count { if !room.props[i].fixed { count += 1 } }
+    count
+}
+
+pub fn Room.key(room: Room, s: State) -> Key {
+    let places: [u8; 16] = [0; 16]
+    let count: u64 = 0
+    for i in 0..room.count {
+        if room.props[i].fixed { continue }
+        places[count] = if s.sleeps(i) { NOWHERE } else { s.props[i] }
+        // Stones are all alike, so those that are awake are put in the order of their places, and so are boulders and rafts.
+        // Everything else keeps its own.
+        if room.is_alike(s, i, room.props[i].kind) {
+            let k: u64 = 0
+            for j in 0..i {
+                if room.props[j].fixed { continue }
+                if room.is_alike(s, j, room.props[i].kind) && places[k] > places[count] {
+                    let held = places[k]
+                    places[k] = places[count]
+                    places[count] = held
+                }
+                k += 1
+            }
+        }
+        count += 1
+    }
+    let key = Key { a: if s.folded { 1 } else { 0 } }
+    for at in s.cast { key.a = key.a * 256 + at.to_u64() }
+    for i in 0..4u64 { key.a = key.a * 256 + places[i].to_u64() }
+    for i in 4..12u64 { key.b = key.b * 256 + places[i].to_u64() }
+    if s.echo != NOWHERE { key.c = 1 + s.echo.to_u64() * 8 + s.echo_of.to_u64() * 2 + (if s.echo_sideways { 1 } else { 0 }) }
+    key
+}
+
+priv fn Room.is_alike(room: Room, s: State, i: u64, kind: u8) -> bool {
+    room.props[i].kind == kind && (kind == PUSH_BLOCK || kind == BOULDER || kind == RAFT) && !room.props[i].fixed && !s.sleeps(i)
+}
+
+priv fn Room.attempt(room: Room, s: State, light: Light, choice: u8) -> Option<Stride> {
+    if choice == TURN { return room.turn_flap(s) }
+    if choice >= CONSULT { return room.consult(s, light, choice - CONSULT) }
+    room.stride(s, light, choice / 4, choice % 4)
+}
+
+/// Visits every state that can be reached, up to `most` of them. Without `fully` it stops at the first win.
+pub fn Room.explore(room: Room, fully: bool, most: u64) -> Report {
+    let report = Report {}
+    assert room.loose() <= MOST_LOOSE
+    let begin = room.start()
+    let known = Map.new<Key, u64>()
+    let queue: Vec<State> = [begin]
+    let came: Vec<(u64, u8)> = [(0, 0)]
+    known.insert(room.key(begin), 0)
+    // Every link, listed under the state it leads to: `last_into[state]` is the newest, and `before` leads on.
+    let last_into: Vec<u64> = [NO_LINK]
+    let before: Vec<u64> = []
+    let source: Vec<u64> = []
+    let choices = if room.has_mirrors() { CHOICES_WITH_MIRRORS } else { CHOICES }
+    let here: u64 = 0
+    while here < queue.len() {
+        let at = queue[here]
+        if at.won {
+            if !report.solvable {
+                report.solvable = true
+                report.min_moves = at.moves
+                report.way = trace_back(came, here)
+                if !fully { return report }
+            }
+            here += 1
+            continue
+        }
+        let light = room.shine(at)
+        if light.flickers { report.unsteady += 1 }
+        for choice in 0..choices {
+            let .Some(done) = room.attempt(at, light, choice) else { continue }
+            if done.restless { report.unsteady += 1 }
+            let key = room.key(done.state)
+            let there = known.lookup(key) ?? queue.len()
+            if there == queue.len() {
+                if queue.len() >= most {
+                    report.cut_short = true
+                    continue
+                }
+                known.insert(key, there)
+                queue.push(done.state)
+                came.push((here, choice))
+                last_into.push(NO_LINK)
+                // Letting an Echo go is free, so the state without it is as near as this one, and has to be looked at as soon.
+                if done.state.echo != NOWHERE && queue.len() < most {
+                    let alone = room.let_go(done.state).state
+                    let other = room.key(alone)
+                    if known.lookup(other) is .None {
+                        known.insert(other, queue.len())
+                        queue.push(alone)
+                        came.push((there, CONSULT + done.state.echo_of))
+                        last_into.push(NO_LINK)
+                    }
+                }
+            }
+            before.push(last_into[there])
+            last_into[there] = source.len()
+            source.push(here)
+        }
+        here += 1
+    }
+    report.states = queue.len()
+    // Walk backwards from every win. Whatever that never reaches is a dead end.
+    let hopeful: Vec<bool> = []
+    let trail: Vec<u64> = []
+    for i in 0..queue.len() {
+        hopeful.push(queue[i].won)
+        if queue[i].won { trail.push(i) }
+    }
+    let next: u64 = 0
+    while next < trail.len() {
+        let link = last_into[trail[next]]
+        while link != NO_LINK {
+            let from = source[link]
+            if !hopeful[from] {
+                hopeful[from] = true
+                trail.push(from)
+            }
+            link = before[link]
+        }
+        next += 1
+    }
+    report.dead_ends = queue.len() - trail.len()
+    for i in 0..queue.len() {
+        if hopeful[i] { continue }
+        report.lost = trace_back(came, i)
+        break
+    }
+    report
+}
+
+pub fn Room.can_win(room: Room) -> bool { room.explore(false, 4000000).solvable }
+
+/// A way through the states, written as `play` reads it.
+priv fn trace_back(came: Vec<(u64, u8)>, last: u64) -> str {
+    let choices: Vec<u8> = []
+    let at = last
+    while at != 0 {
+        choices.push(came[at].1)
+        at = came[at].0
+    }
+    choices.reverse()
+    let out = ""
+    let who: u8 = NOBODY
+    for choice in choices {
+        if choice == TURN {
+            out.push("F")
+            continue
+        }
+        let whose = if choice >= CONSULT { choice - CONSULT } else { choice / 4 }
+        if whose != who {
+            who = whose
+            out.push(match who {
+                CARTOGRAPHER => "C"
+                MASON => "M"
+                _ => "W"
+            })
+        }
+        if choice >= CONSULT {
+            out.push("E")
+            continue
+        }
+        out.push(match choice % 4 {
+            NORTH => "^"
+            EAST => ">"
+            SOUTH => "v"
+            _ => "<"
+        })
+    }
+    out
+}
+
+@derive(Copy)
+pub struct Played {
+    state: State
+    /// How many of the moves were refused.
+    refused: u32 = 0
+    unsteady: u32 = 0
+}
+
+/// Plays written moves: C, M and W give the move to a companion, `^ > v <` walk, F turns the flap, E asks the mirror, and spaces
+/// are free.
+pub fn Room.play(room: Room, moves: str) -> Played {
+    let s = room.start()
+    let played = Played { state: s }
+    for i in 0..moves.len() {
+        let letter = moves.byte(i)
+        let dir: u8 = match letter {
+            94 => NORTH
+            62 => EAST
+            118 => SOUTH
+            60 => WEST
+            _ => 4
+        }
+        match letter {
+            67 => { s.active = CARTOGRAPHER }
+            77 => { s.active = MASON }
+            87 => { s.active = WRAITH }
+            _ => {}
+        }
+        if dir == 4 && letter != 70 && letter != 69 { continue }
+        let light = room.shine(s)
+        if light.flickers { played.unsteady += 1 }
+        let done = if letter == 70 { room.turn_flap(s) } else if letter == 69 { room.consult(s, light, s.active) } else { room.stride(s, light, s.active, dir) }
+        match done {
+            .Some(stride) => {
+                if stride.restless { played.unsteady += 1 }
+                s = stride.state
+            }
+            .None => { played.refused += 1 }
+        }
+    }
+    played.state = s
+    played
+}

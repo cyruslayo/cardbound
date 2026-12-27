@@ -1,0 +1,173 @@
+// The shell of the overworld: sends codes and frame times to Blood, reads flat numbers back, and hands them to the renderer. Every rule,
+// route and easing is in core/torus_*.blood. What stands round the picture belongs to folded.js.
+
+import { DEEDS } from "./audio.js";
+import { apply } from "./gl_math.js";
+import { TorusRenderer, WorldCamera, readWorld } from "./gl_torus.js";
+
+const UNDO = 5, RESET = 6, BRIDGE = 7, REFLECT = 8;
+export const WAYS = { w: 1, arrowup: 1, d: 2, arrowright: 2, s: 3, arrowdown: 3, a: 4, arrowleft: 4 };
+const STATE = 24, BYTES = 1 << 16, FLOATS = 4096;
+const STEPS = [null, [0, -1], [1, 0], [0, 1], [-1, 0]];
+export const LANDS = ["Paper Citadel", "Prism Canyons", "Mirror Archipelago", "Tiderunner Shoals"];
+/** The sanctuary behind the standing mirror lies higher than the sea round it: where it begins, how high it is, for how many steps, and how fast it slopes away. */
+const SUMMITS = [{ col: 23, row: 19, high: 0.45, flat: 5, slope: 0.15 }];
+const NEAR = 30;
+
+const wrap = (n, size) => ((n % size) + size) % size;
+const pack = (bytes) => btoa(String.fromCharCode(...bytes));
+const unpack = (text) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
+
+export class Overworld {
+  camera = new WorldCamera();
+  route = [];
+  /** The way that a key is held down for, the last one pressed first. */
+  held = [];
+  #balked = false;
+  #slow = false;
+
+  /** `solved` are the rooms whose stars are awake, `heard` the voices already in the journal, and `left` where the last play stopped. */
+  constructor({ blood, alloc, foley, parts, solved, heard, left }) {
+    Object.assign(this, { blood, foley, parts });
+    this.handle = blood.torus_init(0n);
+    this.bytes = alloc(BYTES);
+    this.floats = alloc(FLOATS * 4);
+    this.world = readWorld(this.#read("torus_read_world"));
+    for (const room of solved) blood.torus_awaken(this.handle, room);
+    if (left) {
+      try {
+        const file = unpack(left);
+        new Uint8Array(blood.memory.buffer, this.bytes, file.length).set(file);
+        blood.torus_restore(this.handle, this.bytes, file.length);
+      } catch {
+        // Not a place that this world knows: start at the Spire.
+      }
+    }
+    for (const voice of heard) { const conch = this.world.conches.findIndex((one) => one.voice === voice); if (conch >= 0) blood.torus_hear(this.handle, conch); }
+    blood.torus_take_events(this.handle);
+    this.camera.size = [this.world.width, this.world.height];
+    this.look();
+  }
+
+  /** Makes everything that lives on the graphics card. Also called when it was lost. */
+  furnish(kit) { this.renderer = new TorusRenderer(kit, this.parts, this.world, SUMMITS); this.#slow = false; }
+
+  #read(name) { return new Uint8Array(this.blood.memory.buffer, this.bytes, this.blood[name](this.handle, this.bytes, BYTES)).slice(); }
+  #numbers(name) { const long = this.blood[name](this.handle, this.floats, FLOATS); return new Float32Array(this.blood.memory.buffer, this.floats, long).slice(); }
+  look() {
+    return (this.view = { state: this.#numbers("torus_read_state"), things: this.#numbers("torus_read_things"), shafts: this.#numbers("torus_read_shafts"), cells: this.#read("torus_read_cells"), marks: this.#read("torus_read_marks") });
+  }
+  file() { return pack(this.#read("torus_save")); }
+
+  get state() { return this.view.state; }
+  /** The star that the Cartographer stands on, or -1. */
+  get star() { return this.state[9] === 1 ? this.state[10] : -1; }
+  get here() { return this.world.biome[this.state[8]]; }
+  isKnown(star) { return (this.view.marks[star] & 3) !== 0; }
+  isAwake(star) { return (this.view.marks[star] & 1) !== 0; }
+  isHeard(conch) { return (this.view.marks[this.world.stars.length + conch] & 1) !== 0; }
+  resettable() { return this.blood.torus_can_reset(this.handle); }
+
+  halt() { this.route = []; this.renderer.stage.target = null; }
+  send(action) {
+    this.halt();
+    this.foley.unlock();
+    this.blood.torus_input(this.handle, action);
+  }
+  undo() { this.send(UNDO); }
+  reset() { this.send(RESET); }
+  turnBridge() { this.send(BRIDGE); }
+  reflect() { this.send(REFLECT); }
+  press(way) { this.held = [way, ...this.held.filter((one) => one !== way)]; this.#balked = false; this.send(way); }
+  release(way) { this.held = this.held.filter((one) => one !== way); }
+  /** Goes straight to a star, or to the Spire for -1. */
+  travel(star) { this.halt(); this.held = []; return this.blood.torus_travel(this.handle, star < 0 ? 0xffffffff : star) === 1; }
+  awaken(room) { return this.blood.torus_awaken(this.handle, room) === 1; }
+
+  /** What lies under a point of the page: a cell of the endless map. */
+  pick([x, y], width, height) {
+    const { from, way } = this.camera.screenToWorldRay(x, y, width, height), { stage } = this.renderer;
+    let col = 0, row = 0, high = 0;
+    // The ground is not quite flat.
+    for (let i = 0; i < 3; i++) {
+      const t = (high - from[1]) / way[1];
+      if (t < 0) return null;
+      [col, row] = [from[0] + way[0] * t, from[2] + way[2] * t];
+      high = stage.ground(col, row);
+    }
+    [col, row] = [Math.round(col), Math.round(row)];
+    const near = (spot, tall) => {
+      const [sx, sy] = apply(this.camera.view, [spot.col, tall, spot.row]), [ex] = apply(this.camera.view, [spot.col + 0.5, tall, spot.row]);
+      return Math.hypot((sx + 1) / 2 * width - x, (1 - sy) / 2 * height - y) < Math.min(Math.max((ex - sx) / 2 * width * 0.8, 10), NEAR);
+    };
+    const { state } = this, [own, line] = [Math.round(state[0]), Math.round(state[1])], { ghost } = stage, is = (spot) => spot.col === col && spot.row === row;
+    const image = (spot) => ({ col: own + wrap(spot.col - own + this.world.width / 2, this.world.width) - this.world.width / 2, row: line + wrap(spot.row - line + this.world.height / 2, this.world.height) - this.world.height / 2 });
+    const glass = ghost && image(ghost.mirror), beside = glass && Math.abs(glass.col - own) + Math.abs(glass.row - line) < 1.5;
+    const across = Boolean(ghost) && (is(ghost) || near(ghost, 0.45 + stage.ground(ghost.col, ghost.row)) || (!beside && (is(glass) || near(glass, 0.42))));
+    return { col, row, self: col === own && row === line || near({ col: own, row: line }, 0.4 + state[2]), across };
+  }
+
+  /** Answers a tap: "star" and "hinge" if the Cartographer stands on one and it was meant, and nothing else otherwise. */
+  tap(point, width, height) {
+    this.foley.unlock();
+    const at = this.pick(point, width, height);
+    if (!at) return null;
+    if (at.across) { this.reflect(); return null; }
+    if (at.self) return this.state[9] === 1 ? "star" : this.state[9] === 2 ? "hinge" : null;
+    const { width: w, height: h } = this.world, steps = this.blood.torus_find_way(this.handle, wrap(at.col, w), wrap(at.row, h), this.bytes, BYTES);
+    if (steps) {
+      this.halt();
+      this.route = [...new Uint8Array(this.blood.memory.buffer, this.bytes, steps)];
+      this.renderer.stage.target = { col: at.col, row: at.row };
+      return null;
+    }
+    // Right beside whatever is in the way, lean on it.
+    const dx = at.col - Math.round(this.state[0]), dy = at.row - Math.round(this.state[1]);
+    if (Math.abs(dx) + Math.abs(dy) === 1) this.send(dx === 1 ? 2 : dx === -1 ? 4 : dy === 1 ? 3 : 1);
+    else this.foley.play(DEEDS.BUMP);
+    return null;
+  }
+
+  /** Lets time pass, and returns what happened. `idle` keeps the Cartographer from walking on. */
+  tick(ms, idle = false) {
+    const { blood, handle } = this;
+    blood.torus_tick(handle, ms);
+    let events = blood.torus_take_events(handle), state = this.#numbers("torus_read_state");
+    if (events & (DEEDS.BUMP | DEEDS.LAUNCH | DEEDS.REFLECT | DEEDS.PUSH)) this.halt();
+    if (events & DEEDS.BUMP) this.#balked = true;
+    // The next step follows on the last without a gap, however long a frame is.
+    const ready = !state[5] || (state[6] < Math.min(ms * 0.6, 14) && !(events & DEEDS.PUSH));
+    const next = idle || !ready ? 0 : this.route.length ? this.route.shift() : this.held.length && !this.#balked ? this.held[0] : 0;
+    if (next) {
+      blood.torus_input(handle, next);
+      events |= blood.torus_take_events(handle);
+    } else if (!this.route.length && !state[5]) {
+      this.renderer.stage.target = null;
+    }
+    if (events) this.foley.play(events);
+    this.look();
+    return events;
+  }
+
+  /** Poses and draws. */
+  draw(ms, clock, aspect, still) {
+    const { camera, renderer, view } = this, { stage } = renderer, { state } = view;
+    stage.still = camera.still = still;
+    stage.pose(view, ms, clock, this.#slow);
+    this.#slow = true;
+    camera.tick(ms, [state[0] + state[3] * 0.5, state[1] + state[4] * 0.5]);
+    camera.frame(aspect);
+    renderer.draw(camera, clock);
+  }
+
+  /** Where a cell of the map is on the page, at its image nearest to the middle of the picture, or null if it is out of sight. */
+  whereIs({ col, row }, width, height, tall = 0.3) {
+    const [x, z] = this.camera.middle, { width: w, height: h } = this.world;
+    const spot = [x + wrap(col - x + w / 2, w) - w / 2, tall, z + wrap(row - z + h / 2, h) - h / 2], [sx, sy] = apply(this.camera.view, spot);
+    return { x: (sx + 1) / 2 * width, y: (1 - sy) / 2 * height };
+  }
+
+  /** The place that the camera dives to: the star underfoot, at the image where the Cartographer is. */
+  heart() { const { state } = this, col = Math.round(state[0]), row = Math.round(state[1]); return [col, this.renderer.globe.highAt(col, row) + 0.35, row]; }
+  static STEPS = STEPS;
+}

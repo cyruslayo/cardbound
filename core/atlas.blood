@@ -1,0 +1,244 @@
+/// The Sunken Atlas: shrines with one idea each, drawn by hand. They are apart from `CARDS`, whose ids are for ever.
+///
+/// A shrine may hide a second way to win. Its Beacon is an `EXIT`, and its Ancient Obelisk a `SECRET_EXIT`.
+namespace cardbound
+
+/// How a card was won.
+pub const NO_WIN: u32 = 0
+pub const BEACON_WIN: u32 = 1
+pub const SECRET_WIN_KIND: u32 = 2
+
+pub struct Shrine {
+    card: Card
+    /// The fewest moves to its Ancient Obelisk, or 0 if it has none. The tests check it against the solver.
+    secret_par: u32 = 0
+}
+
+/// How a place is won. It follows from where the walker stands, so a place needs not remember it, nor undo restore it.
+pub fn Level.win_kind(level: Level, at: Place) -> u32 {
+    if !at.won { return NO_WIN }
+    if level.tiles[at.pawn_room().to_u64()] == SECRET_EXIT { SECRET_WIN_KIND } else { BEACON_WIN }
+}
+
+priv const BLANK: [str; 11] = [
+    "+-+-+-+-+-+",
+    "|. . . . .|",
+    "+ + + + + +",
+    "|. . . . .|",
+    "+ + + + + +",
+    "|. . . . .|",
+    "+ + + + + +",
+    "|. . . . .|",
+    "+ + + + + +",
+    "|. . . . .|",
+    "+-+-+-+-+-+",
+]
+
+// Drawn as the cards are, with Z for an Ancient Obelisk.
+pub const ATLAS: [Shrine; 10] = [
+    // Hearth Sanctuary. The lantern shines in from the left of the screen, so once the card is turned its beam is gone and
+    // the Umbral Door stands open. The mist before the door is what then keeps the walker from it: it parts for light only.
+    // So the door is passed in the light or not at all, and in the light only a shadow opens it.
+    Shrine {
+        card: Card.lit("The First Turning", 6, Extras {}, [
+            "+-+-+-+-+-+",
+            "|Z|. . . .|",
+            "+u+ + + + +",
+            "*M . . . C|",
+            "+-+-+-+-+ +",
+            "|. . S . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+-+ + + + +",
+            "|X<. . R .|",
+            "+-+-+-+-+-+",
+        ], BLANK)
+        secret_par: 8
+    },
+    // The Skyward Spire. The only spin is on the back, and the card comes back up turned the other way.
+    Shrine {
+        card: Card.draw("The Paper Seam", 9, [
+            "+-+-+-+-+-+",
+            "|. . . . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+ + +-+ + +",
+            "|. S>X|. .|",
+            "+ + +-+ + +",
+            "|O . . . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+-+-+-+-+-+",
+        ], [
+            "+-+-+-+-+-+",
+            "|. . . . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+ + +-+-+ +",
+            "|. . R . O|",
+            "+ + +-+-+ +",
+            "|. . . . .|",
+            "+-+-+-+-+-+",
+        ])
+    },
+    // The Amber Belfry. Nothing can stand in the light but the walker.
+    Shrine {
+        card: Card.lit("Standing in the Beam", 7, Extras {}, [
+            "+-+-+-+-+-+",
+            "|. . . . .|",
+            "+ + +-+ + +",
+            "|. .|X|. .|",
+            "+ + +u+ + +",
+            "*. . . . C|",
+            "+ +-+-+-+ +",
+            "|. . . . .|",
+            "+ + + + + +",
+            "|. . S . .|",
+            "+-+-+-+-+-+",
+        ], BLANK)
+    },
+    // The Drowned Lock. The skiff lies where the bank is walled. Only the moon can bring it to the open quay.
+    Shrine {
+        card: Card.tidal("The Eastward Pull", 8, Extras {}, [
+            "+-+-+-+-+-+",
+            "|. . W . .|",
+            "+ + + + + +",
+            "|R . W . X|",
+            "+ + + + + +",
+            "|. . W . .|",
+            "+ + + + + +",
+            "|S . W . .|",
+            "+ + + + + +",
+            "|. .|V . .|",
+            "+-+-+-+-+-+",
+        ], BLANK)
+    },
+    // The Gilded Foundry. Nothing in the shaft holds a bead on the plate but the walker, who has to turn the card while standing under
+    // it. A bead that nobody stops runs on into the water, and lies there as the step to the obelisk.
+    Shrine {
+        card: Card.draw("The Human Stopper", 9, [
+            "+-+-+-+-+-+",
+            "|. . . W Z|",
+            "+ + + + +-+",
+            "|. . . R=.|",
+            "+ + + + + +",
+            "|R . .|P|.|",
+            "+ + + + + +",
+            "|. . S|.|.|",
+            "+ + + + + +",
+            "|B . . .|X|",
+            "+-+-+-+-+-+",
+        ], BLANK)
+        secret_par: 9
+    },
+    // The Northeast Confluence. The first column is all water, so the flap can only be folded from aboard the skiff. The notch in the back's
+    // border meets the canal at one end alone.
+    Shrine {
+        card: Card.tidal("The Folded Lock", 11, Extras { crease: RIGHT_FLAP }, [
+            "+-+-+-+-+-+",
+            "|W . . . .|",
+            "+ + + + + +",
+            "|W . L . .|",
+            "+ + + + + +",
+            "|W . . R .|",
+            "+ + + + + +",
+            "|W . . . .|",
+            "+ + + + + +",
+            "|V . . S .|",
+            "+-+-+-+-+-+",
+        ], [
+            "+-+-+-+-+-+",
+            " W W . . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+ + + + + +",
+            "|X . . . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+-+-+-+-+-+",
+        ])
+    },
+    // The Northwest Confluence. The mirror is on the back. The mist can not be walked into along the beam, as the walker's shadow lies on it,
+    // and the door beside the beam opens for that shadow only.
+    Shrine {
+        card: Card.lit("The Creased Shadow", 10, Extras { crease: RIGHT_FLAP }, [
+            "+-+-+-+-+-+",
+            "|. . . . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+ + + + + +",
+            "*. . . . .|",
+            "+ + + + + +",
+            "|. . . S .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+-+-+-+-+-+",
+        ], [
+            "+-+-+-+-+-+",
+            "|X C . . .|",
+            "+-+ + + + +",
+            "|. M . . .|",
+            "+u+ + + + +",
+            " . / . . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+-+-+-+-+-+",
+        ])
+    },
+    // The Southeast Confluence. The skiff passes the one open quay both ways, unless a bead lies at the end of the canal.
+    Shrine {
+        card: Card.tidal("The Sunken Reef", 12, Extras {}, [
+            "+-+-+-+-+-+",
+            "|. . . V|.|",
+            "+ + + + + +",
+            "|. R . W|X|",
+            "+ + + + + +",
+            "|B S . W|.|",
+            "+-+ + + + +",
+            "|. . . W .|",
+            "+ + + + + +",
+            "|. L .|W|.|",
+            "+-+-+-+-+-+",
+        ], BLANK)
+    },
+    // The Southwest Confluence. The mist can only be crossed in the light, and beyond it the walker stands beside the beam and shades
+    // nothing. The bead has to.
+    Shrine {
+        card: Card.lit("The Molten Eclipse", 10, Extras {}, [
+            "+-+-+-+-+-+",
+            "|X . .u. .|",
+            "+-+-+-+ +-+",
+            "|. C . M .*",
+            "+ + + + + +",
+            "|. . . . .|",
+            "+ + + + +-+",
+            "|. L . R .|",
+            "+ + + + + +",
+            "|B . S|. .|",
+            "+-+-+-+-+-+",
+        ], BLANK)
+    },
+    // The Sunken Lighthouse. Only the wraith can come to the spin, over the water. Then the light goes through the glass to the mist, and the
+    // walker who steps into it shades the seal beyond.
+    Shrine {
+        card: Card.mirrored("The Heart of the Lens", 16, Extras { lantern: true }, [
+            "+-+-+-+-+-+",
+            "|S W G . .|",
+            "+ + + + + +",
+            "|. W . . C|",
+            "+ + + +-+ +",
+            "|1 W .|XuM|",
+            "+ + + +-+ +",
+            "|W W . . 2|",
+            "+ + + + + +",
+            "|R W . . .|",
+            "+*+-+-+-+-+",
+        ], BLANK)
+    },
+]

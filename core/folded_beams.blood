@@ -1,0 +1,237 @@
+/// Where every beam goes. Light is a pure function of a room and where everything in it stands, so undo needs nothing extra.
+///
+///             wall            pillar  shut gate  stone   mirror  emitter  Cartographer, Mason  Wraith
+///   gold      stops           stops   stops      stops   turns   stops    stops                passes
+///   emerald   passes          stops   stops      passes  turns   stops    passes               passes
+///   violet    only if bathed  stops   stops      passes  turns   stops    passes               passes
+///             in emerald
+///   crimson   stops           stops   stops *    stops   turns   stops    passes               passes
+///
+///   * but a Crimson Gate that it touches is open. Void, water, mist and signs in the floor stop nothing.
+///
+/// A boulder is a stone, but one that has sunk lies too low to stop anything, and so does a raft. A Standing Mirror sends light
+/// that strikes its pane straight back, and stops light that meets it edge on. An Echo lets by what its companion would.
+///
+/// A gate with somebody in it does not shut on them, so it counts as open.
+namespace cardbound.folded
+
+pub const MAX_RAYS: u64 = 64
+/// Nobody and nothing, in `Light.who`.
+pub const NOBODY: u8 = 255
+/// A Mirror-Echo, in `Light.who`.
+pub const TWIN: u8 = 100
+
+/// A straight stretch of beam, from the middle of one cell. It ends in the middle of `to`, or at the edge towards the way it
+/// was going if it `strikes` something in the cell after that.
+@derive(Copy, Eq)
+pub struct Ray {
+    colour: u8 = 0
+    from: u8 = 0
+    to: u8 = 0
+    dir: u8 = 0
+    /// 0 it leaves the room, 1 it is stopped, 2 it goes on from a mirror in `to`.
+    ending: u8 = 0
+}
+
+pub struct Light {
+    /// Which colours fall on each cell: a bit for each.
+    lit: [u8; 192] = [0; 192]
+    /// Which ways violet light goes through each cell: a bit for each direction.
+    pull: [u8; 192] = [0; 192]
+    /// Who stands in each cell: 0 to 2 a companion, 3 and up a prop, `TWIN` an Echo, or `NOBODY`.
+    who: [u8; 192] = [NOBODY; 192]
+    /// What floats or has sunk in each cell, with room for somebody on it: a raft or a boulder, 3 and up as in `who`, or `NOBODY`.
+    deck: [u8; 192] = [NOBODY; 192]
+    rays: [Ray; 64] = [Ray {}; 64]
+    count: u64 = 0
+    gilded: bool = false
+    umbra: bool = false
+    /// Whether the Umbral Doors have no steady state: opening them would light a seal, and shutting them would darken it. They
+    /// stay shut then. The proofs show that no room ever comes to this.
+    flickers: bool = false
+}
+
+pub fn bit(n: u8) -> u8 {
+    match n {
+        0 => 1
+        1 => 2
+        2 => 4
+        _ => 8
+    }
+}
+
+pub fn Light.shows(light: Light, cell: u8, colour: u8) -> bool { light.lit[cell.to_u64()] / bit(colour) % 2 == 1 }
+
+/// The way that a mirror sends a beam.
+pub fn reflect(mirror: u8, dir: u8) -> u8 {
+    if mirror == MIRROR_SLASH {
+        match dir {
+            NORTH => EAST
+            EAST => NORTH
+            SOUTH => WEST
+            _ => SOUTH
+        }
+    } else {
+        match dir {
+            NORTH => WEST
+            EAST => SOUTH
+            SOUTH => EAST
+            _ => NORTH
+        }
+    }
+}
+
+/// Whether a prop is on view. What is fixed to the back shows while the flap is folded. What can be pushed there sleeps until
+/// the flap is first folded, and is then a thing like any other.
+pub fn Room.is_awake(room: Room, s: State, i: u64) -> bool {
+    let prop = room.props[i]
+    if prop.fixed { return prop.back == s.folded || !prop.back }
+    !prop.back || !s.sleeps(i)
+}
+
+/// Notes who and what is in each cell on view.
+pub fn Room.census(room: Room, s: State, mut light: Light) {
+    light.who = [NOBODY; 192]
+    light.deck = [NOBODY; 192]
+    for i in 0..room.count {
+        if !room.is_awake(s, i) { continue }
+        let at = s.props[i]
+        let low = match room.props[i].kind {
+            RAFT => true
+            BOULDER => is_wet(room.floor_at(at, s.folded))
+            _ => false
+        }
+        if low { light.deck[at.to_u64()] = i.to_u8() + 3 } else { light.who[at.to_u64()] = i.to_u8() + 3 }
+    }
+    if s.echo != NOWHERE { light.who[s.echo.to_u64()] = TWIN }
+    for i in 0..3u64 { if s.cast[i] != NOWHERE { light.who[s.cast[i].to_u64()] = i.to_u8() } }
+}
+
+/// What stands behind a number in `Light.who` or `Light.deck`: a companion, a kind of prop, or `NOBODY`. An Echo has the body of
+/// the companion that called it up.
+pub fn Room.kind_of(room: Room, s: State, there: u8) -> u8 {
+    if there == TWIN { return s.echo_of }
+    if there < 3 || there == NOBODY { return there }
+    room.props[there.to_u64() - 3].kind
+}
+
+pub fn is_standing_mirror(kind: u8) -> bool { kind >= MIRROR_VERT && kind <= ECHO_HORIZ }
+
+/// Whether somebody who looks one way looks into the pane of a mirror.
+pub fn faces(kind: u8, dir: u8) -> bool {
+    match kind {
+        MIRROR_VERT | ECHO_VERT => dir == EAST || dir == WEST
+        MIRROR_HORIZ | ECHO_HORIZ => dir == NORTH || dir == SOUTH
+        _ => false
+    }
+}
+
+/// Whether there is a plate on view, and a weight on each of them.
+priv fn Room.weighed(room: Room, s: State, who: [u8; 192]) -> bool {
+    let plates: u64 = 0
+    for cell in room.signs {
+        if room.floor_at(cell, s.folded) != PLATE { continue }
+        plates += 1
+        let there = who[cell.to_u64()]
+        if there == NOBODY || there == CARTOGRAPHER || there == WRAITH { return false }
+        if there == MASON && !room.laws.mason_weighs { return false }
+    }
+    plates > 0
+}
+
+/// Follows one beam to its end.
+priv fn Room.follow(room: Room, s: State, mut light: Light, emitter: u64) {
+    let colour = room.props[emitter].colour
+    let dir = room.props[emitter].dir
+    let mark = bit(colour)
+    let from = s.props[emitter]
+    let at = from
+    // A beam never comes back to its emitter, so it can not go round for ever, but nothing here relies on that.
+    for i in 0..CELLS * 4 {
+        let .Some(next) = room.beside(at, dir) else {
+            light.add(Ray { colour, from, to: at, dir, ending: 0 })
+            return
+        }
+        let cell = next.to_u64()
+        let there = light.who[cell]
+        let passes = match room.floor_at(next, s.folded) {
+            PILLAR => false
+            WALL => colour == EMERALD || (colour == VIOLET && room.laws.overlap && light.shows(next, EMERALD))
+            GILDED_GATE => light.gilded || there != NOBODY
+            CRIMSON_GATE => colour == CRIMSON || light.shows(next, CRIMSON) || there != NOBODY
+            UMBRAL_DOOR => light.umbra || there != NOBODY
+            _ => true
+        }
+        let kind = room.kind_of(s, there)
+        let stopped = !passes || match kind {
+            EMITTER => true
+            PUSH_BLOCK | BOULDER => colour == GOLD || colour == CRIMSON
+            MIRROR_VERT | MIRROR_HORIZ | ECHO_VERT | ECHO_HORIZ => !faces(kind, dir)
+            CARTOGRAPHER => colour == GOLD && room.laws.cartographer_shades
+            MASON => colour == GOLD && room.laws.mason_shades
+            _ => false
+        }
+        if stopped {
+            light.add(Ray { colour, from, to: at, dir, ending: 1 })
+            return
+        }
+        if light.lit[cell] / mark % 2 == 0 { light.lit[cell] += mark }
+        if colour == VIOLET && light.pull[cell] / bit(dir) % 2 == 0 { light.pull[cell] += bit(dir) }
+        at = next
+        if kind == MIRROR_SLASH || kind == MIRROR_BACK {
+            light.add(Ray { colour, from, to: at, dir, ending: 2 })
+            dir = reflect(kind, dir)
+            from = at
+        } else if is_standing_mirror(kind) {
+            light.add(Ray { colour, from, to: at, dir, ending: 2 })
+            dir = (dir + 2) % 4
+            from = at
+        }
+    }
+}
+
+priv fn Light.add(mut light: Light, ray: Ray) {
+    if light.count == MAX_RAYS { return }
+    light.rays[light.count] = ray
+    light.count += 1
+}
+
+priv fn Room.cast_beams(room: Room, s: State, mut light: Light) {
+    // Crimson first, as it opens gates; emerald before the violet that it lets through walls; and gold last.
+    for colour in [CRIMSON, EMERALD, VIOLET, GOLD] {
+        if room.laws.colours / bit(colour) % 2 == 0 { continue }
+        for i in 0..room.count {
+            if room.props[i].kind == EMITTER && room.props[i].colour == colour && room.is_awake(s, i) { room.follow(s, mut light, i) }
+        }
+    }
+}
+
+/// How many Shadow Seals are on view, and whether gold light falls on any.
+priv fn Room.seals(room: Room, s: State, light: Light) -> (u64, bool) {
+    let count: u64 = 0
+    let struck = false
+    for cell in room.signs {
+        if room.floor_at(cell, s.folded) != SEAL { continue }
+        count += 1
+        if light.shows(cell, GOLD) { struck = true }
+    }
+    (count, struck)
+}
+
+/// All the light in a room. At most two passes: an open Umbral Door can only let more light by, so the seals are first asked
+/// whether they are dark with the doors open. If they are not, the doors are shut.
+pub fn Room.shine(room: Room, s: State) -> Light {
+    let light = Light {}
+    room.census(s, mut light)
+    light.gilded = room.weighed(s, light.who)
+    if room.seals(s, light).0 == 0 {
+        room.cast_beams(s, mut light)
+        return light
+    }
+    let open = Light { who: light.who, deck: light.deck, gilded: light.gilded, umbra: true }
+    room.cast_beams(s, mut open)
+    if !room.seals(s, open).1 { return open }
+    room.cast_beams(s, mut light)
+    if !room.seals(s, light).1 { light.flickers = true }
+    light
+}

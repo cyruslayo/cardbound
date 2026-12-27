@@ -1,0 +1,204 @@
+/// What the player sees. The rules run ahead at once; this plays what they did back in order, one stage at a time.
+namespace cardbound.folded
+
+pub const WALK_MS: f32 = 120.0
+pub const HEAVE_MS: f32 = 170.0
+/// A flight takes this long, and a little more for every cell crossed.
+pub const FLIGHT_MS: f32 = 130.0
+pub const FLIGHT_CELL_MS: f32 = 45.0
+/// A boulder that skips across water, for each cell too.
+pub const SKIP_MS: f32 = 240.0
+pub const SKIP_CELL_MS: f32 = 95.0
+pub const SAIL_MS: f32 = 170.0
+pub const SAIL_CELL_MS: f32 = 95.0
+pub const CROSS_MS: f32 = 340.0
+/// How high a boulder bounces off the water at first.
+pub const SKIP_HIGH: f32 = 0.42
+pub const TURN_MS: f32 = 620.0
+pub const BUMP_MS: f32 = 130.0
+pub const UNDO_MS: f32 = 110.0
+pub const RESET_MS: f32 = 260.0
+pub const MAX_TICK_MS: f32 = 50.0
+pub const BUMP_REACH: f32 = 0.2
+/// How far a flap that is held down lifts before it falls back.
+pub const STRAIN_REACH: f32 = 0.07
+/// How long beams take to fade in or out as the flap turns.
+pub const BEAM_MS: f32 = 160.0
+pub const STAGES: u64 = 48
+
+@derive(Copy, Eq)
+pub enum StageKind { Glide, Flight, Bump, Turn, Strain, Skip, Sail, Cross }
+
+/// One thing that happens, and the state that it leads to.
+@derive(Copy)
+pub struct Stage {
+    kind: StageKind = .Glide
+    state: State = State {}
+    ms: f32 = 0.0
+    who: u8 = NOBODY
+    dir: u8 = NORTH
+    /// The boulders that skip, as in `Stride.splashes`.
+    stones: [u8; 2] = [NOBODY; 2]
+    /// Whether a raft comes to rest at the end of a stretch.
+    last: bool = false
+}
+
+pub struct Motion {
+    /// Where the first stage begins, or the resting state if there is none.
+    from: State
+    stages: [Stage; 48] = [Stage {}; 48]
+    first: u64 = 0
+    count: u64 = 0
+    elapsed: f32 = 0.0
+    /// How bright the beams are. They go out while the flap turns.
+    beams: f32 = 1.0
+}
+
+pub fn Motion.at(s: State) -> Motion { Motion { from: s } }
+
+pub fn Motion.push(mut m: Motion, stage: Stage) {
+    if m.count == STAGES {
+        // Hopelessly behind: jump to the present.
+        m.from = m.stages[(m.first + m.count - 1) % STAGES].state
+        m.count = 0
+        m.elapsed = 0.0
+    }
+    m.stages[(m.first + m.count) % STAGES] = stage
+    m.count += 1
+}
+
+/// Forgets everything still to be played, and goes from where things are now headed.
+pub fn Motion.hurry(mut m: Motion) {
+    if m.count > 0 { m.from = m.stages[(m.first + m.count - 1) % STAGES].state }
+    m.count = 0
+    m.elapsed = 0.0
+}
+
+/// The state that everything on screen is nearest to, which is the one that the light belongs to.
+pub fn Motion.apparent(m: Motion) -> State {
+    if m.count == 0 { return m.from }
+    let stage = m.stages[m.first]
+    if stage.ms > 0.0 && m.elapsed / stage.ms >= 0.5 { stage.state } else { m.from }
+}
+
+pub fn Motion.is_turning(m: Motion) -> bool {
+    m.count > 0 && (m.stages[m.first].state.folded != m.from.folded || m.stages[m.first].kind == .Strain)
+}
+
+pub fn Motion.tick(mut m: Motion, dt_ms: f32) {
+    let dt = if std.f32.is_finite(dt_ms) { std.f32.clamp(dt_ms, 0.0, MAX_TICK_MS) } else { 0.0f32 }
+    let step = dt / BEAM_MS
+    m.beams = std.f32.clamp(m.beams + (if m.is_turning() { -step } else { step }), 0.0, 1.0)
+    // With a backlog, everything plays faster, so that the picture never falls far behind the keys.
+    let left = dt * (1.0 + 0.45 * std.num.max(m.count, 1).to_f32() - 0.45)
+    while m.count > 0 {
+        let stage = m.stages[m.first]
+        if m.elapsed + left < stage.ms {
+            m.elapsed += left
+            return
+        }
+        left -= stage.ms - m.elapsed
+        m.elapsed = 0.0
+        m.from = stage.state
+        m.first = (m.first + 1) % STAGES
+        m.count -= 1
+    }
+}
+
+/// Somebody or something as it is drawn, in cells from the middle of the first.
+@derive(Copy)
+pub struct Seen {
+    col: f32 = 0.0
+    row: f32 = 0.0
+    lift: f32 = 0.0
+}
+
+/// How far along the stage that is playing is, from 0 to 1.
+priv fn Motion.along(m: Motion) -> f32 {
+    if m.count == 0 || m.stages[m.first].ms <= 0.0 { return 0.0 }
+    std.f32.clamp(m.elapsed / m.stages[m.first].ms, 0.0, 1.0)
+}
+
+priv fn ease(t: f32) -> f32 { t * t * (3.0 - 2.0 * t) }
+
+priv fn Motion.between(m: Motion, from: u8, to: u8, stone: bool) -> Seen {
+    let col = col_of(from).to_f32()
+    let row = row_of(from).to_f32()
+    if from == to || m.count == 0 { return Seen { col, row } }
+    if m.stages[m.first].kind == .Cross && m.along() >= 0.5 { return Seen { col: col_of(to).to_f32(), row: row_of(to).to_f32() } }
+    if m.stages[m.first].kind == .Cross { return Seen { col, row } }
+    let stage = m.stages[m.first]
+    let t = m.along()
+    let far_col = col_of(to).to_f32() - col
+    let far_row = row_of(to).to_f32() - row
+    let far = std.f32.abs(far_col) + std.f32.abs(far_row)
+    // A flight starts with a jolt and lands softly.
+    let share = match stage.kind {
+        .Flight => 1.0 - (1.0 - t) * (1.0 - t)
+        // A boulder slows down as it skips. Whoever pushed it takes one step at the usual pace.
+        .Skip => if stone { t * (1.55 - 0.55 * t) } else { ease(std.f32.clamp(t * stage.ms / HEAVE_MS, 0.0, 1.0)) }
+        // A raft gathers way, and only slows down where it stops.
+        .Sail => if stage.last { ease(t) } else { t * (0.4 + 0.6 * t) }
+        _ => ease(t)
+    }
+    let lift = match stage.kind {
+        .Flight => std.f32.sin(share * std.f32.PI) * std.f32.clamp(0.13 * far, 0.12, 0.6)
+        // One bounce for each cell, each lower than the one before.
+        .Skip => if stone { std.f32.abs(std.f32.sin(share * far * std.f32.PI)) * SKIP_HIGH * (1.0 - 0.72 * share) } else { 0.0f32 }
+        _ => 0.0f32
+    }
+    Seen { col: col + far_col * share, row: row + far_row * share, lift }
+}
+
+pub fn Motion.companion(m: Motion, who: u64) -> Seen {
+    let to = if m.count > 0 { m.stages[m.first].state.cast[who] } else { m.from.cast[who] }
+    m.between(m.from.cast[who], to, false)
+}
+
+pub fn Motion.prop(m: Motion, i: u64) -> Seen {
+    let to = if m.count > 0 { m.stages[m.first].state.props[i] } else { m.from.props[i] }
+    m.between(m.from.props[i], to, m.count > 0 && (m.stages[m.first].stones[0] == i.to_u8() + 3 || m.stages[m.first].stones[1] == i.to_u8() + 3))
+}
+
+/// A Mirror-Echo, and how much of it is to be seen, from 0 to 1.
+pub fn Motion.echo(m: Motion) -> (Seen, f32) {
+    let from = m.from.echo
+    let to = if m.count > 0 { m.stages[m.first].state.echo } else { from }
+    if from == NOWHERE && to == NOWHERE { return (Seen {}, 0.0) }
+    if from == NOWHERE { return (Seen { col: col_of(to).to_f32(), row: row_of(to).to_f32() }, ease(m.along())) }
+    if to == NOWHERE { return (Seen { col: col_of(from).to_f32(), row: row_of(from).to_f32() }, 1.0 - ease(m.along())) }
+    (m.between(from, to, false), 1.0)
+}
+
+/// How bright a mirror flashes as somebody goes across, from 0 to 1, and who that is, or `NOBODY`.
+pub fn Motion.flash(m: Motion) -> (f32, u8) {
+    if m.count == 0 || m.stages[m.first].kind != .Cross { return (0.0, NOBODY) }
+    (std.f32.sin(m.along() * std.f32.PI), m.stages[m.first].who)
+}
+
+/// How far a companion leans into something that will not give.
+pub fn Motion.lean(m: Motion, who: u8) -> (f32, f32) {
+    if m.count == 0 { return (0.0, 0.0) }
+    let stage = m.stages[m.first]
+    if stage.kind != .Bump || stage.who != who { return (0.0, 0.0) }
+    let reach = std.f32.sin(m.along() * std.f32.PI) * BUMP_REACH
+    match stage.dir {
+        NORTH => (0.0, -reach)
+        EAST => (reach, 0.0)
+        SOUTH => (0.0, reach)
+        _ => (-reach, 0.0)
+    }
+}
+
+/// How far over the flap is, from 0 open to 1 folded.
+pub fn Motion.fold(m: Motion) -> f32 {
+    let from = if m.from.folded { 1.0f32 } else { 0.0f32 }
+    if m.count == 0 { return from }
+    let stage = m.stages[m.first]
+    if stage.kind == .Strain {
+        let give = std.f32.sin(m.along() * std.f32.PI) * STRAIN_REACH
+        return if m.from.folded { 1.0 - give } else { give }
+    }
+    let to = if stage.state.folded { 1.0f32 } else { 0.0f32 }
+    from + (to - from) * ease(m.along())
+}

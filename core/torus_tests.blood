@@ -1,0 +1,603 @@
+/// The proofs of the overworld. **This file gives the puzzles away.**
+namespace cardbound.folded
+
+fn overworld() -> World {
+    let .Some(w) = decode_world(world_file()) else {
+        assert false
+        return World {}
+    }
+    w
+}
+
+/// A drawing, read through its own file.
+fn globe(land: [str]) -> World {
+    let .Some(w) = decode_world(chart(land, []).encode()) else {
+        assert false
+        return World {}
+    }
+    w
+}
+
+fn globe_with_lamp(land: [str], col: u64, row: u64, dir: u8) -> World {
+    let w = chart(land, [])
+    w.things.push(Thing { kind: EMITTER, at: w.cell(col, row), colour: CRIMSON, dir })
+    let .Some(read) = decode_world(w.encode()) else {
+        assert false
+        return World {}
+    }
+    read
+}
+
+/// Plays moves with the real inputs, each of which has to do something: `^ > v <`, `F` the bridge, `E` the mirror.
+fn Journey.go(mut j: Journey, moves: str) {
+    for i in 0..moves.len() {
+        let before = j.place.clone()
+        match moves.byte(i) {
+            94 => j.walk(NORTH)
+            62 => j.walk(EAST)
+            118 => j.walk(SOUTH)
+            60 => j.walk(WEST)
+            70 => j.turn_bridge()
+            69 => j.consult()
+            _ => continue
+        }
+        assert j.place != before
+    }
+    j.hurry()
+}
+
+/// Taps a cell, and walks the way there with the same inputs as the keys give.
+fn Journey.tap(mut j: Journey, col: u64, row: u64) -> u64 {
+    let way = j.world.way(j.place, j.world.glow(j.place), j.world.cell(col, row))
+    for dir in way { j.walk(dir) }
+    j.hurry()
+    way.len()
+}
+
+fn Journey.is_at(j: Journey, col: u64, row: u64) -> bool { j.place.at == j.world.cell(col, row) }
+
+// ---- The ring ----
+
+test "every way round comes back" {
+    let w = overworld()
+    assert w.width == 32 && w.height == 24
+    assert w.next(w.cell(0, 5), WEST) == w.cell(31, 5) && w.next(w.cell(31, 5), EAST) == w.cell(0, 5)
+    assert w.next(w.cell(7, 0), NORTH) == w.cell(7, 23) && w.next(w.cell(7, 23), SOUTH) == w.cell(7, 0)
+    for cell in 0..w.area() {
+        for dir in 0..4u8 {
+            assert w.next(w.next(cell, dir), (dir + 2) % 4) == cell
+            let at = cell
+            for i in 0..w.round(dir) { at = w.next(at, dir) }
+            assert at == cell
+        }
+    }
+}
+
+test "the Antipode is as far from the Spire as anything can be, and all four corners touch it" {
+    let w = overworld()
+    let end = w.antipode()
+    assert end == w.cell(0, 0) && w.home == w.cell(16, 12)
+    for cell in 0..w.area() { assert w.apart(w.home, cell) <= w.apart(w.home, end) }
+    for corner in [w.cell(31, 23), w.cell(1, 23), w.cell(31, 1), w.cell(1, 1)] { assert w.touches(corner, end) }
+    // Its four arms belong to the four lands, each on the far side of the map from its own.
+    assert w.biome[w.cell(0, 1)] == CITADEL && w.biome[w.cell(1, 0)] == CANYON && w.biome[w.cell(31, 0)] == ARCHIPELAGO && w.biome[w.cell(0, 23)] == SHOALS
+}
+
+// ---- The file ----
+
+test "a world goes through its file whole" {
+    let file = world_file()
+    let w = overworld()
+    assert w.encode() == file
+    assert w.stars.len() == 12 && w.conches.len() == 7 && w.things.len() == 7 && w.bridges.len() == 1
+}
+
+test "a file with one byte changed is refused" {
+    let file = world_file()
+    let refused: u64 = 0
+    for i in 0..file.len() {
+        let bad = file.clone()
+        bad[i] = if bad[i] == 77 { 78 } else { 77 }
+        if decode_world(bad) is .None { refused += 1 }
+    }
+    assert refused == file.len()
+    assert decode_world([]) is .None
+}
+
+test "worlds that make no sense are refused though their checksum is right" {
+    let count: u64 = 0
+    let odd = chart(["C........", ".........", ".........", ".........", ".........", ".........", ".........", "........."], [])
+    if decode_world(odd.encode()) is .None { count += 1 }
+    let homeless = overworld()
+    homeless.home = homeless.cell(20, 0)
+    if decode_world(homeless.encode()) is .None { count += 1 }
+    let starless = overworld()
+    starless.stars[0].at = starless.cell(16, 13)
+    if decode_world(starless.encode()) is .None { count += 1 }
+    let violet = overworld()
+    violet.things[6].colour = VIOLET
+    if decode_world(violet.encode()) is .None { count += 1 }
+    let doubled = overworld()
+    doubled.things[1].at = doubled.things[0].at
+    if decode_world(doubled.encode()) is .None { count += 1 }
+    let endless = overworld()
+    endless.bridges[0].long = 16
+    if decode_world(endless.encode()) is .None { count += 1 }
+    assert count == 6
+}
+
+test "a world of another size, full of stars, works the same" {
+    let w = World { width: 64, height: 48, home: 0 }
+    for i in 0..w.area() {
+        let star = w.col(i) % 8 == 4 && w.row(i) % 4 == 2
+        w.ground.push(if star { EXIT } else { FLOOR })
+        w.biome.push((i % 4).to_u8())
+        if star { w.stars.push(Star { at: i, room: w.stars.len().to_u32() }) }
+    }
+    let .Some(read) = decode_world(w.encode()) else {
+        assert false
+        return
+    }
+    assert read.stars.len() == 96
+    let j = Journey.begin(move read)
+    assert j.tap(60, 46) == 6
+    assert j.is_at(60, 46) && j.lifted == Hop { x: -4, y: -2 }
+}
+
+// ---- Rules, on small rings ----
+
+test "a walk goes over each edge, and the picture never jumps" {
+    let j = Journey.begin(globe(["C.......", "........", "........", "........", "........", "........", "........", "........"]))
+    j.go("<")
+    assert j.is_at(7, 0) && j.lifted == Hop { x: -1 }
+    j.go("^")
+    assert j.is_at(7, 7) && j.lifted == Hop { x: -1, y: -1 }
+    j.go(">v")
+    assert j.is_at(0, 0) && j.lifted == Hop {}
+    // Halfway through a step over the edge it stands halfway between the two cells.
+    j.walk(WEST)
+    j.tick(STROLL_MS * 0.25)
+    j.tick(STROLL_MS * 0.25)
+    assert std.f32.abs(j.walker().0.col + 0.5) < 0.01
+}
+
+test "a tap takes the short way round" {
+    let j = Journey.begin(globe(["C.........", "..........", "..........", "..........", "..........", "..........", "..........", ".........."]))
+    assert j.tap(8, 6) == 4
+    assert j.is_at(8, 6) && j.lifted == Hop { x: -2, y: -2 }
+}
+
+test "each kind of thing crosses both edges" {
+    let count: u64 = 0
+    for kind in [PUSH_BLOCK, MIRROR_VERT, MIRROR_HORIZ, BOULDER, EMITTER] {
+        for dir in 0..4u8 {
+            let w = chart(["C.......", "........", "........", "........", "........", "........", "........", "........"], [])
+            let first = w.next(w.home, dir)
+            w.things.push(Thing { kind, at: first, colour: if kind == EMITTER { CRIMSON } else { 0 }, dir: if kind == EMITTER { (dir + 1) % 4 } else { 0 } })
+            let j = Journey.begin(move w)
+            // All the way round, and back to where it stood.
+            for i in 0..8u64 { j.walk(dir) }
+            j.hurry()
+            assert j.place.at == j.world.home && j.place.things[0] == first
+            assert j.lifted == away(dir, 8)
+            count += 1
+        }
+    }
+    assert count == 20
+}
+
+test "a boulder skips over the edge, to the last open water" {
+    let j = Journey.begin(globe(["~~.CO~~~", "........", "........", "........", "........", "........", "........", "........"]))
+    j.walk(EAST)
+    // Three cells to the edge and two more past it.
+    assert j.place.things[0] == j.world.cell(1, 0)
+    assert j.scenes[0].by == Hop { x: 5 }
+    j.tick(50.0)
+    assert j.thing(0).col > 4.0 && j.thing(0).col < 9.0
+    let north = Journey.begin(globe(["........", "O.......", "C.......", "........", "........", "........", "~.......", "~......."]))
+    north.world.ground[0] = WATER
+    north.go("^")
+    assert north.place.things[0] == north.world.cell(0, 6)
+}
+
+test "a boulder on water that goes all the way round comes to rest" {
+    let j = Journey.begin(globe(["C.......", "O.......", "........", "........", "........", "........", "........", "........"]))
+    for row in 2..8u64 { j.world.ground[row * 8] = WATER }
+    j.walk(SOUTH)
+    assert j.place.things[0] == j.world.cell(0, 7)
+}
+
+test "a beam goes over the edge, and opens a gate on the other side" {
+    let w = globe_with_lamp(["........", "..C.....", "........", ".......!", "........", "........", "........", "........"], 3, 1, SOUTH)
+    let light = w.glow(w.start())
+    // It goes all the way round, and stops at its own lamp.
+    assert light.shafts.len() == 1 && light.shafts[0].long == 7 && light.shafts[0].ending == 1
+    let west = globe_with_lamp(["........", "........", "........", ".#...!#.", "C.......", "........", "........", "........"], 0, 3, WEST)
+    let shown = west.glow(west.start())
+    assert shown.lit[west.cell(7, 3)] && !shown.lit[west.cell(6, 3)] && shown.shafts[0].long == 1
+    let open = globe_with_lamp(["........", "........", "........", ".#...!..", "C.......", "........", "........", "........"], 0, 3, WEST)
+    let gate = open.cell(5, 3)
+    let lit = open.glow(open.start())
+    assert lit.lit[gate] && open.allows(open.start(), lit, CARTOGRAPHER, gate)
+    assert lit.shafts[0].long == 6 && lit.shafts[0].dir == WEST
+}
+
+test "a beam between two mirrors ends" {
+    let w = globe_with_lamp(["C.......", "........", "........", "........", "........", "........", "........", "........"], 3, 3, EAST)
+    w.things.push(Thing { kind: MIRROR_BACK, at: w.cell(6, 3) })
+    w.things.push(Thing { kind: MIRROR_VERT, at: w.cell(2, 3) })
+    let light = w.glow(w.start())
+    // Down from the leaning mirror, right round, and into it again from above.
+    assert light.shafts.len() >= 2 && light.lit[w.cell(6, 7)] && light.lit[w.cell(6, 0)]
+}
+
+test "a mirror carries over either edge, but never half the world" {
+    let j = Journey.begin(globe([".C........", "..........", "..........", "..........", "..........", "..........", "..........", ".........."]))
+    j.world.things.push(Thing { kind: MIRROR_VERT, at: j.world.cell(9, 0) })
+    j.place.things.push(j.world.cell(9, 0))
+    j.shown.things.push(j.world.cell(9, 0))
+    j.go("E")
+    assert j.is_at(7, 0) && j.lifted == Hop { x: -3 }
+    j.go("E")
+    assert j.is_at(1, 0) && j.lifted == Hop { x: 1 }
+    // Five cells off, the image would stand where one stands.
+    j.go("vvvvv>>>^^^^^")
+    assert j.is_at(4, 0) && j.world.vista(j.place, j.world.glow(j.place)) is .None
+    let north = Journey.begin(globe(["........", "C.......", "........", "........", "........", "........", "........", "........"]))
+    north.world.things.push(Thing { kind: MIRROR_HORIZ, at: 0 })
+    north.place.things.push(0)
+    north.shown.things.push(0)
+    north.go("E")
+    assert north.is_at(0, 7) && north.lifted == Hop { y: -1 }
+}
+
+/// Where a cell of a sketch lies in the overworld that it is set into.
+fn there(cell: u8) -> u64 { (row_of(cell).to_u64() + 2) * 16 + col_of(cell).to_u64() + 3 }
+
+/// The same ground as a room, and as a patch of the overworld with nothing round it, played with the same moves.
+fn same_as_a_room(land: [str], lamp: [u8; 3], seed: u64) -> u64 {
+    let room = draw("Sketch", 0, land)
+    let pad = "_______________@"
+    let rows: Vec<str> = [pad.clone(), pad.clone()]
+    for row in land { rows.push("___${row}___@") }
+    // Rock along one row and one column, so that no light comes back round the world, as it can not in a room.
+    while rows.len() < 11 { rows.push(pad.clone()) }
+    rows.push("@@@@@@@@@@@@@@@@")
+    let w = chart(rows, [])
+    room.light_up(Lamp { col: lamp[0], row: lamp[1], colour: CRIMSON, dir: lamp[2], loose: true })
+    w.things.push(Thing { kind: EMITTER, at: w.cell(lamp[0].to_u64() + 3, lamp[1].to_u64() + 2), colour: CRIMSON, dir: lamp[2] })
+    for row in 0..room.height { for col in 0..room.width { if room.floor[cell_of(col, row).to_u64()] == PLATE { room.signs.push(cell_of(col, row)) } } }
+    let s = room.start()
+    let p = w.start()
+    let dice = seed * 7919 + 17
+    let taken: u64 = 0
+    for i in 0..600 {
+        dice = (dice * 48271) % 2147483647
+        let choice = (dice / 64 % 6).to_u8()
+        let light = room.shine(s)
+        let glow = w.glow(p)
+        for cell in 0..192u8 { if room.holds(cell) { assert light.shows(cell, CRIMSON) == glow.lit[there(cell)] } }
+        let one = if choice < 4 { room.stride(s, light, CARTOGRAPHER, choice) } else { room.consult(s, light, CARTOGRAPHER) }
+        let two = if choice < 4 { w.step(p, glow, choice) } else { w.cross(p, glow) }
+        match one {
+            .None => { assert two is .None }
+            .Some(done) => {
+                let .Some(deed) = two else {
+                    assert false
+                    return 0
+                }
+                s = done.state
+                p = deed.place
+                assert there(s.cast[0]) == p.at
+                for k in 0..room.count { assert there(s.props[k]) == p.things[k] }
+                taken += 1
+            }
+        }
+    }
+    taken
+}
+
+test "the overworld obeys the very rules of the rooms" (seed: u64) {
+    let sketch: [str; 7] = [
+        "..B..p...",
+        ".O.~~~o..",
+        "....#..-.",
+        ".C|.....=",
+        "..~~.B...",
+        ".O~~~..!.",
+        "....._...",
+    ]
+    assert same_as_a_room(sketch, [2, 6, NORTH], seed) > 200
+    let shore: [str; 7] = [
+        "...|...~~",
+        ".O.....~~",
+        "..C.~~~..",
+        ".O..~#~..",
+        "....~~~.!",
+        ".B..-..@.",
+        "p..=.....",
+    ]
+    assert same_as_a_room(shore, [2, 4, EAST], seed + 40) > 200
+}
+
+// ---- The world itself ----
+
+fn without_law(laws: Laws) -> Survey {
+    let w = overworld()
+    w.laws = laws
+    w.survey(w.start(), 4000)
+}
+
+test "all twelve stars and all seven conches can be come to from the Spire, and nobody can ever get stuck" {
+    let w = overworld()
+    let shut = w.survey(w.start(), 4000)
+    assert !shut.cut_short && shut.dead_ends == 0
+    // At first all but the one under the seal, whose four lands can be woken meanwhile.
+    let lands: [bool; 4] = [false; 4]
+    for i in 0..12u64 {
+        assert shut.stars[i] == !w.stars[i].sealed
+        if shut.stars[i] && w.stars[i].land != NO_LAND { lands[w.stars[i].land.to_u64()] = true }
+    }
+    for is in lands { assert is }
+    for is in shut.conches { assert is }
+    let open = w.start()
+    open.unsealed = true
+    let after = w.survey(open, 4000)
+    assert !after.cut_short && after.dead_ends == 0
+    for is in after.stars { assert is }
+    // Every bit of ground is there to be walked on, but for the place where the lamp comes to rest.
+    for cell in 0..w.area() {
+        if cell == w.cell(5, 9) { continue }
+        let ground = w.ground[cell]
+        if ground == FLOOR || ground == EXIT || ground == GLYPH || ground == CRIMSON_GATE || ground == GILDED_GATE || w.span[cell] != NONE { assert after.cells[cell] }
+    }
+}
+
+test "what each of the four riddles opens can not be come to without it" {
+    // The beam round the world: the two inner stars of the Archipelago.
+    let dark = without_law(Laws { colours: 15 - bit(CRIMSON) })
+    assert !dark.stars[6] && !dark.stars[7] && dark.stars[9] && dark.stars[10] && dark.stars[5]
+    // The boulders: the island of the Shoals.
+    let still = without_law(Laws { skipping: false })
+    assert !still.stars[9] && still.stars[6] && still.stars[10] && still.stars[5]
+    let lone = without_law(Laws { stepping: false })
+    assert !lone.stars[9]
+    // The mirror: the seam in the southeast, and the conch hidden there.
+    let dull = without_law(Laws { reflecting: false })
+    assert !dull.stars[10] && !dull.conches[3] && dull.stars[6] && dull.stars[9] && dull.stars[5]
+    // The bridge: the seam in the northwest, and the conches past it, that of the Shoals among them.
+    let flat = without_law(Laws { folding: false })
+    assert !flat.stars[5] && !flat.conches[4] && !flat.conches[5] && !flat.conches[6] && flat.stars[6] && flat.stars[9] && flat.stars[10]
+}
+
+test "the lamp, both boulders, the mirror and the stone all have to be moved" {
+    let count: u64 = 0
+    let whole = overworld()
+    for i in 0..whole.things.len() {
+        if whole.things[i].fixed { continue }
+        let star: u64 = match whole.things[i].kind {
+            EMITTER => 6
+            BOULDER => 9
+            PUSH_BLOCK => 5
+            _ => 10
+        }
+        let w = overworld()
+        w.things[i].fixed = true
+        assert !w.survey(w.start(), 4000).stars[star]
+        count += 1
+    }
+    assert count == 5
+}
+
+/// Nobody has to be told that the stars near the Spire can be walked to at once.
+test "six stars and three conches are open from the start" {
+    let w = overworld()
+    let cells = w.flood(w.start(), w.glow(w.start()))
+    let stars: u64 = 0
+    for star in w.stars { if cells.contains(star.at) { stars += 1 } }
+    let heard: u64 = 0
+    for conch in w.conches { for cell in cells { if w.touches(cell, conch.at) {
+        heard += 1
+        break
+    } } }
+    assert stars == 6 && heard == 3
+}
+
+fn play() -> Journey { Journey.begin(overworld()) }
+
+fn Journey.beam(mut j: Journey) {
+    assert j.tap(5, 11) > 0
+    j.go("^")
+}
+
+test "the beam goes west out of the Canyons and opens the Archipelago from the east" {
+    let j = play()
+    let gate = j.world.cell(28, 9)
+    assert j.world.ground[gate] == CRIMSON_GATE && !j.world.glow(j.place).lit[gate]
+    // One can walk out over the same edge, and finds the gate shut.
+    assert j.tap(29, 9) > 0 && j.is_at(29, 9) && j.lifted.x == 29 - 32
+    let shut = j.place.clone()
+    j.walk(WEST)
+    assert j.place == shut
+    j.beam()
+    let light = j.world.glow(j.place)
+    assert light.lit[gate] && light.shafts.len() == 1
+    let shaft = light.shafts[0]
+    assert shaft.from == j.world.cell(5, 9) && shaft.dir == WEST && shaft.long == 12
+    for col in [4u64, 1, 0, 31, 30, 29, 28, 27] { assert light.lit[j.world.cell(col, 9)] }
+    assert j.events & CRIMSON_TURN != 0
+    assert j.tap(26, 8) > 0 && j.is_at(26, 8)
+    assert j.lifted.x == 26 - 32
+}
+
+test "two boulders make a dry way over the strait" {
+    let j = play()
+    j.tap(14, 18)
+    j.go("<")
+    assert j.place.things.contains(j.world.cell(11, 18))
+    // One is not enough.
+    j.walk(WEST)
+    assert !j.is_at(12, 18)
+    j.tap(13, 21)
+    j.go("^^")
+    j.tap(14, 18)
+    j.go("<")
+    assert j.place.things.contains(j.world.cell(12, 18))
+    assert j.unveiled
+    j.go("<<<")
+    assert j.is_at(10, 18) && j.tap(9, 17) > 0 && j.is_at(9, 17)
+}
+
+test "the mirror carries over the channel, and back" {
+    let j = play()
+    j.tap(23, 13)
+    j.go("vv")
+    j.tap(23, 13)
+    j.go("E")
+    assert j.is_at(23, 19) && j.lifted == Hop { x: 23, y: 19 }
+    assert j.unveiled
+    assert j.tap(27, 20) > 0
+    j.tap(23, 19)
+    j.go("E")
+    assert j.is_at(23, 13)
+}
+
+test "the bridge comes down, and leads over the top of the world to the Shoals" {
+    let j = play()
+    j.tap(17, 5)
+    j.go(">>")
+    assert j.events & GILDED != 0
+    assert j.tap(13, 3) > 0
+    // It is held down by whoever stands on it, but the glyph is beside it.
+    j.go("F")
+    assert j.place.turned[0] && j.world.ground_at(j.place, j.world.cell(10, 4)) == FLOOR
+    assert j.tap(6, 5) > 0
+    assert j.tap(10, 22) > 0 && j.is_at(10, 22) && j.lifted.y == 22 - 24
+    assert j.heard[4]
+}
+
+test "a walk over both edges at the Antipode, once four lands are awake" {
+    let j = play()
+    j.tap(17, 5)
+    j.go(">>")
+    j.tap(13, 3)
+    j.go("F")
+    let end = j.world.antipode()
+    // A tap on the shut star leads up to it.
+    assert j.tap(0, 0) > 0 && j.world.touches(j.place.at, end) && j.place.at != end
+    for room in [0u32, 2, 6] { assert j.awaken(room) }
+    assert !j.place.unsealed
+    assert j.awaken(8) && j.place.unsealed && j.events & UNSEAL != 0
+    assert !j.awaken(8)
+    j.tap(0, 0)
+    assert j.place.at == end
+    let from = j.lifted
+    j.go("^^vv<<>>")
+    assert j.place.at == end && j.lifted == from
+    j.go("<")
+    assert j.is_at(31, 0)
+}
+
+test "undo takes back pushes, however many steps lie between, and forgets nothing that was found" {
+    let j = play()
+    let begin = j.place.things.clone()
+    for i in 0..700 {
+        j.walk(if i % 2 == 0 { SOUTH } else { NORTH })
+        j.hurry()
+    }
+    j.beam()
+    j.tap(23, 13)
+    j.go("vv")
+    assert j.past.len() == 3
+    j.awaken(2)
+    let seen = j.seen.clone()
+    j.undo()
+    j.undo()
+    assert j.is_at(23, 13) && j.place.things != begin
+    j.undo()
+    j.hurry()
+    assert j.is_at(5, 11) && j.place.things == begin && j.past.len() == 0
+    assert j.awake[2] && j.seen == seen
+    j.undo()
+    assert j.is_at(5, 11)
+}
+
+test "a reset puts back one land, keeps what was found, and brings nobody to harm" {
+    let j = play()
+    assert j.unsettled() == NO_LAND
+    j.beam()
+    j.tap(23, 13)
+    j.go("vv")
+    j.tap(23, 13)
+    j.go("E")
+    j.awaken(2)
+    let heard = j.heard.clone()
+    // From the island past the channel there is no way back without the mirror, so it leads to the Spire. The beam still shines.
+    assert j.unsettled() == ARCHIPELAGO
+    j.reset()
+    j.hurry()
+    assert j.place.at == j.world.home && j.awake[2] && j.heard == heard
+    assert j.world.glow(j.place).lit[j.world.cell(28, 9)]
+    // Beside the lamp it is safe to stay.
+    j.tap(5, 11)
+    assert j.unsettled() == CANYON
+    j.reset()
+    j.hurry()
+    assert j.is_at(5, 11) && j.place.things == j.world.start().things
+    j.undo()
+    assert j.world.glow(j.place).lit[j.world.cell(28, 9)]
+}
+
+test "one travels only to the Spire and to stars that were visited or woken" {
+    let j = play()
+    assert !j.travel(3) && !j.travel(99)
+    j.tap(4, 15)
+    assert j.travel(NONE) && j.place.at == j.world.home
+    assert j.travel(3) && j.is_at(4, 15)
+    j.awaken(9)
+    assert j.travel(9) && j.is_at(9, 17)
+    // Nothing was moved, but there is no way home on foot. A reset leads home.
+    assert j.unsettled() == NO_LAND && !j.world.is_safe(j.place)
+    j.reset()
+    assert j.place.at == j.world.home
+}
+
+test "clouds part where one goes, and those over the Antipode only once there is a way to it" {
+    let j = play()
+    let end = j.world.antipode()
+    assert j.seen[j.world.home] && !j.seen[j.world.cell(4, 12)] && !j.seen[end]
+    j.tap(0, 11)
+    assert j.seen[j.world.cell(30, 11)] && j.seen[j.world.cell(4, 12)]
+    j.beam()
+    // The beam burns its own way through them.
+    assert j.seen[j.world.cell(27, 9)] && !j.seen[end] && !j.unveiled
+    j.tap(17, 5)
+    j.go(">>")
+    j.tap(13, 3)
+    j.go("F")
+    assert j.unveiled && j.seen[end] && j.events & UNVEIL != 0
+}
+
+test "a play is saved and taken up again" {
+    let j = play()
+    j.beam()
+    j.tap(23, 13)
+    j.go("vv")
+    j.tap(0, 11)
+    let file = j.write()
+    let k = play()
+    assert k.read(file)
+    assert k.place == j.place && k.seen == j.seen && k.heard == j.heard && k.visited == j.visited && k.past.len() == 0
+    assert k.write() == file
+    // Nothing that was tampered with is taken.
+    let refused: u64 = 0
+    for i in 0..file.len() {
+        let bad = file.clone()
+        bad[i] = if bad[i] == 9 { 7 } else { 9 }
+        let fresh = play()
+        let before = fresh.place.clone()
+        if !fresh.read(bad) && fresh.place == before { refused += 1 }
+    }
+    assert refused == file.len()
+    assert !k.read([])
+}

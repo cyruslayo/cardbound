@@ -1,0 +1,402 @@
+/// One play of the overworld: what has been found, what can be undone, and the motion that shows it.
+///
+/// What is found is never lost: awakened stars, conches that were heard, and clouds that have parted stay so through undo and reset.
+namespace cardbound.folded
+
+// What just happened, beside the bits of `folded_game.blood`, which mean the same here.
+/// A conch spoke for the first time.
+pub const VOICE: u32 = 4194304
+/// The clouds over the Antipode have parted.
+pub const UNVEIL: u32 = 8388608
+/// The Cartographer came onto a star, or onto the glyph of a hinge.
+pub const ARRIVE: u32 = 16777216
+/// The seals came off.
+pub const UNSEAL: u32 = 33554432
+
+pub const STROLL_MS: f32 = 128.0
+pub const BRIDGE_MS: f32 = 1150.0
+/// How far one sees over the clouds, squared, from where one stands, round a star that has woken, and along a beam.
+priv const SIGHT: i32 = 58
+priv const STAR_SIGHT: i32 = 85
+priv const BEAM_SIGHT: i32 = 8
+/// How much of the Antipode stays hidden until there is a way to it, squared.
+priv const VEIL: i32 = 21
+
+/// One thing that happens on screen. It begins where the last one ended.
+pub struct Scene {
+    kind: StageKind = .Glide
+    ms: f32 = 0.0
+    place: Place
+    gone: Hop = Hop {}
+    pushed: u64 = NONE
+    by: Hop = Hop {}
+    dir: u8 = NORTH
+}
+
+pub struct Before {
+    place: Place
+    pushed: u64 = NONE
+    by: Hop = Hop {}
+}
+
+pub struct Journey {
+    world: World
+    place: Place
+    /// Every state before something was pushed, reflected, turned or reset. Steps alone are not kept, so it is short, and nothing in it is forgotten.
+    past: Vec<Before> = []
+    events: u32 = 0
+    /// By the places of stars, conches and cells in the world.
+    awake: Vec<bool> = []
+    visited: Vec<bool> = []
+    heard: Vec<bool> = []
+    seen: Vec<bool> = []
+    unveiled: bool = false
+    /// Which conch spoke last, or `NONE`.
+    speaking: u64 = NONE
+    // What is shown.
+    shown: Place
+    /// Where the Cartographer is on a map that goes on for ever, so that whoever follows never has to jump.
+    lifted: Hop = Hop {}
+    scenes: Vec<Scene> = []
+    elapsed: f32 = 0.0
+}
+
+priv fn some_false(count: u64) -> Vec<bool> {
+    let list: Vec<bool> = Vec.with_capacity<bool>(count)
+    for i in 0..count { list.push(false) }
+    list
+}
+
+pub fn Journey.begin(move world: World) -> Journey {
+    let place = world.start()
+    let lifted = Hop { x: world.col(world.home).to_i32(), y: world.row(world.home).to_i32() }
+    let awake = some_false(world.stars.len())
+    let visited = some_false(world.stars.len())
+    let heard = some_false(world.conches.len())
+    let seen = some_false(world.area())
+    let shown = place.clone()
+    let j = Journey { world, place, awake, visited, heard, seen, shown, lifted }
+    j.look_round()
+    j.events = 0
+    j
+}
+
+/// Parts the clouds round a cell. Those over the Antipode have to wait.
+priv fn Journey.part(mut j: Journey, about: u64, far: i32) {
+    let end = j.world.antipode()
+    for i in 0..j.world.area() {
+        if j.seen[i] || j.world.apart(i, about) > far { continue }
+        if !j.unveiled && j.world.apart(i, end) <= VEIL { continue }
+        j.seen[i] = true
+    }
+}
+
+/// Everything that comes of standing where the Cartographer stands.
+pub fn Journey.look_round(mut j: Journey) {
+    let at = j.place.at
+    j.part(at, SIGHT)
+    for i in 0..j.world.stars.len() {
+        if j.world.stars[i].at != at { continue }
+        j.visited[i] = true
+        j.events |= ARRIVE
+    }
+    if j.world.ground[at] == GLYPH { j.events |= ARRIVE }
+    let near = NONE
+    for i in 0..j.world.conches.len() { if j.world.touches(at, j.world.conches[i].at) { near = i } }
+    if near != NONE && !j.heard[near] {
+        j.heard[near] = true
+        j.events |= VOICE
+    }
+    j.speaking = near
+}
+
+/// Whether there is now a way to the Antipode, or the star of each land has opened it. Asked only when more than a step has happened.
+priv fn Journey.look_far(mut j: Journey) {
+    let light = j.world.glow(j.place)
+    for i in 0..j.world.area() { if light.lit[i] { j.part(i, BEAM_SIGHT) } }
+    if j.unveiled { return }
+    let end = j.world.antipode()
+    let way = j.place.unsealed
+    for cell in j.world.flood(j.place, light) { if j.world.touches(cell, end) { way = true } }
+    if way { j.unveil() }
+}
+
+priv fn Journey.unveil(mut j: Journey) {
+    let end = j.world.antipode()
+    j.unveiled = true
+    j.part(end, STAR_SIGHT)
+    j.events |= UNVEIL
+}
+
+priv fn Journey.accept(mut j: Journey, move deed: Deed, kind: StageKind, ms: f32, dir: u8) {
+    if deed.pushed != NONE || deed.crossed || deed.place.turned != j.place.turned {
+        j.past.push(Before { place: j.place.clone(), pushed: deed.pushed, by: deed.by })
+        let before = j.world.glow(j.place)
+        let after = j.world.glow(deed.place)
+        if before.gilded != after.gilded { j.events |= GILDED }
+        for i in 0..j.world.area() { if j.world.ground[i] == CRIMSON_GATE && before.lit[i] != after.lit[i] { j.events |= CRIMSON_TURN } }
+        j.place = deed.place.clone()
+        j.look_far()
+    } else {
+        j.place = deed.place.clone()
+    }
+    j.scenes.push(Scene { kind, ms, place: deed.place, gone: deed.gone, pushed: deed.pushed, by: deed.by, dir })
+    j.look_round()
+}
+
+pub fn Journey.walk(mut j: Journey, dir: u8) {
+    let light = j.world.glow(j.place)
+    let .Some(deed) = j.world.step(j.place, light, dir) else {
+        j.events |= BUMP
+        j.scenes.push(Scene { kind: .Bump, ms: BUMP_MS, place: j.place.clone(), dir })
+        return
+    }
+    j.events |= STEP
+    if deed.pushed != NONE { j.events |= PUSH }
+    if deed.splash { j.events |= SPLASH }
+    let far = std.num.max(deed.by.x, -deed.by.x) + std.num.max(deed.by.y, -deed.by.y)
+    let ms = if deed.splash { SKIP_MS + SKIP_CELL_MS * far.to_f32() } else if deed.pushed != NONE { HEAVE_MS } else { STROLL_MS }
+    j.accept(move deed, if far > 1 { .Skip } else { .Glide }, ms, dir)
+}
+
+/// Asks the mirror.
+pub fn Journey.consult(mut j: Journey) {
+    let light = j.world.glow(j.place)
+    let .Some(deed) = j.world.cross(j.place, light) else {
+        j.events |= DULL
+        return
+    }
+    j.events |= REFLECT
+    j.accept(move deed, .Cross, CROSS_MS * 1.5, NORTH)
+}
+
+pub fn Journey.turn_bridge(mut j: Journey) {
+    let light = j.world.glow(j.place)
+    let .Some(deed) = j.world.turn_bridge(j.place, light) else {
+        j.events |= if j.world.hinge_at(j.place.at) == NONE { DULL } else { PINNED }
+        return
+    }
+    j.events |= FOLD
+    j.accept(move deed, .Turn, BRIDGE_MS, NORTH)
+}
+
+priv fn Journey.hop_to(j: Journey, cell: u64) -> Hop {
+    Hop { x: shortest(j.world.col(j.place.at), j.world.col(cell), j.world.width), y: shortest(j.world.row(j.place.at), j.world.row(cell), j.world.height) }
+}
+
+/// Plays everything that is still to be shown at once.
+pub fn Journey.hurry(mut j: Journey) { while j.scenes.len() > 0 { j.finish_scene() } }
+
+pub fn Journey.undo(mut j: Journey) {
+    if j.past.len() == 0 { return }
+    j.hurry()
+    let last = j.past.len() - 1
+    let to = j.past[last].place.clone()
+    // Seals that have come off stay off.
+    to.unsealed = j.place.unsealed
+    let pushed = j.past[last].pushed
+    let by = Hop { x: -j.past[last].by.x, y: -j.past[last].by.y }
+    let turns = to.turned != j.place.turned
+    j.past.truncate(last)
+    let gone = j.hop_to(to.at)
+    j.events |= UNDO
+    j.scenes.push(Scene { kind: .Glide, ms: if turns { BRIDGE_MS * 0.5 } else { UNDO_MS * 2.0 }, place: to.clone(), gone, pushed, by })
+    j.place = to
+    j.look_round()
+}
+
+/// The land whose things a reset would put back: that of the nearest one that is not where it began. `NO_LAND` if all of them are.
+pub fn Journey.unsettled(j: Journey) -> u8 {
+    let land = NO_LAND
+    let least = std.i32.MAX
+    for i in 0..j.world.things.len() {
+        let home = j.world.things[i].at
+        let far = j.world.apart(home, j.place.at)
+        if j.place.things[i] != home && far < least {
+            least = far
+            land = j.world.biome[home]
+        }
+    }
+    for i in 0..j.world.bridges.len() {
+        let home = j.world.bridges[i].glyph
+        let far = j.world.apart(home, j.place.at)
+        if j.place.turned[i] && far < least {
+            least = far
+            land = j.world.biome[home]
+        }
+    }
+    land
+}
+
+/// Puts back everything in one land, and nothing that was found is lost. The Cartographer stays if there is still a way to the Spire from
+/// there, and else is brought to it, so nobody is ever left on an island.
+pub fn Journey.reset(mut j: Journey) {
+    let land = j.unsettled()
+    // Whoever has come to an island by the map can always go home from it.
+    if land == NO_LAND && j.world.is_safe(j.place) { return }
+    j.hurry()
+    j.past.push(Before { place: j.place.clone() })
+    let to = j.place.clone()
+    for i in 0..j.world.things.len() { if j.world.biome[j.world.things[i].at] == land { to.things[i] = j.world.things[i].at } }
+    for i in 0..j.world.bridges.len() { if j.world.biome[j.world.bridges[i].glyph] == land { to.turned[i] = false } }
+    if !j.world.is_safe(to) { to.at = j.world.home }
+    let gone = j.hop_to(to.at)
+    j.events |= RESET
+    j.scenes.push(Scene { kind: .Cross, ms: RESET_MS, place: to.clone(), gone })
+    j.place = to
+    j.look_round()
+}
+
+/// Whether the Cartographer stands on something there, and can walk home from it.
+pub fn World.is_safe(w: World, s: Place) -> bool {
+    let light = w.glow(s)
+    if light.who[s.at] != NONE { return false }
+    let empty = s.clone()
+    empty.at = w.home
+    if light.who[w.home] != NONE { return false }
+    w.flood(empty, w.glow(empty)).contains(s.at)
+}
+
+/// Goes straight to a star that was visited before, or to the Spire for `NONE`.
+pub fn Journey.travel(mut j: Journey, star: u64) -> bool {
+    if star != NONE && (star >= j.world.stars.len() || !(j.visited[star] || j.awake[star])) { return false }
+    let to = j.place.clone()
+    to.at = if star == NONE { j.world.home } else { j.world.stars[star].at }
+    let light = j.world.glow(j.place)
+    if light.who[to.at] != NONE || !j.world.allows(j.place, light, CARTOGRAPHER, to.at) { return false }
+    j.hurry()
+    let gone = j.hop_to(to.at)
+    j.scenes.push(Scene { kind: .Cross, ms: RESET_MS, place: to.clone(), gone })
+    j.place = to
+    j.look_round()
+    true
+}
+
+/// Wakes the star of a room. Returns whether it slept.
+pub fn Journey.awaken(mut j: Journey, room: u32) -> bool {
+    let woke = false
+    for i in 0..j.world.stars.len() {
+        if j.world.stars[i].room != room || j.awake[i] { continue }
+        j.awake[i] = true
+        woke = true
+        let at = j.world.stars[i].at
+        j.part(at, STAR_SIGHT)
+    }
+    if woke && !j.place.unsealed && j.lands_awake() == 15 {
+        j.place.unsealed = true
+        j.shown.unsealed = true
+        for scene in mut j.scenes { scene.place.unsealed = true }
+        j.events |= UNSEAL
+        if !j.unveiled { j.unveil() }
+    }
+    woke
+}
+
+/// Which of the four lands have a star awake, a bit for each.
+pub fn Journey.lands_awake(j: Journey) -> u8 {
+    let lands: u8 = 0
+    for i in 0..j.world.stars.len() {
+        let land = j.world.stars[i].land
+        if j.awake[i] && land != NO_LAND && lands / bit(land) % 2 == 0 { lands += bit(land) }
+    }
+    lands
+}
+
+// ---- What the player sees ----
+
+priv fn Journey.finish_scene(mut j: Journey) {
+    let scene = j.scenes[0].place.clone()
+    let gone = j.scenes[0].gone
+    j.shown = scene
+    j.lifted = Hop { x: j.lifted.x + gone.x, y: j.lifted.y + gone.y }
+    let rest: Vec<Scene> = []
+    let first = true
+    for scene in move std.mem.take(mut j.scenes) {
+        if !first { rest.push(move scene) }
+        first = false
+    }
+    j.scenes = rest
+    j.elapsed = 0.0
+}
+
+pub fn Journey.tick(mut j: Journey, dt_ms: f32) {
+    let left = if std.f32.is_finite(dt_ms) { std.f32.clamp(dt_ms, 0.0, MAX_TICK_MS) } else { 0.0f32 }
+    while j.scenes.len() > 0 {
+        // With a backlog, everything plays faster.
+        let ms = j.scenes[0].ms / (1.0 + 0.4 * std.num.max(j.scenes.len(), 2).to_f32() - 0.8)
+        if j.elapsed + left < ms {
+            j.elapsed += left
+            return
+        }
+        left -= std.f32.clamp(ms - j.elapsed, 0.0, ms)
+        j.finish_scene()
+    }
+}
+
+pub fn Journey.along(j: Journey) -> f32 {
+    if j.scenes.len() == 0 || j.scenes[0].ms <= 0.0 { return 0.0 }
+    std.f32.clamp(j.elapsed / j.scenes[0].ms, 0.0, 1.0)
+}
+
+/// The place that everything on screen is nearest to, which is the one that the light belongs to.
+pub fn Journey.apparent(j: Journey) -> Place {
+    if j.scenes.len() > 0 && j.along() >= 0.5 { j.scenes[0].place.clone() } else { j.shown.clone() }
+}
+
+priv fn swing(kind: StageKind, t: f32) -> f32 {
+    match kind {
+        // Steps run into one another at an even pace. The camera smooths out where they begin and end.
+        .Glide => t
+        .Skip => t * (1.55 - 0.55 * t)
+        _ => ease(t)
+    }
+}
+
+/// The Cartographer, on the map that goes on for ever, and how far it leans.
+pub fn Journey.walker(j: Journey) -> (Seen, f32, f32) {
+    let seen = Seen { col: j.lifted.x.to_f32(), row: j.lifted.y.to_f32() }
+    if j.scenes.len() == 0 { return (seen, 0.0, 0.0) }
+    let t = j.along()
+    let kind = j.scenes[0].kind
+    let gone = j.scenes[0].gone
+    if kind == .Bump {
+        let reach = std.f32.sin(t * std.f32.PI) * BUMP_REACH
+        let lean = away(j.scenes[0].dir, 1)
+        return (seen, lean.x.to_f32() * reach, lean.y.to_f32() * reach)
+    }
+    let share = match kind {
+        .Cross => if t >= 0.5 { 1.0f32 } else { 0.0f32 }
+        // Whoever pushed a boulder takes one step at the usual pace.
+        .Skip => std.f32.clamp(t * j.scenes[0].ms / HEAVE_MS, 0.0, 1.0)
+        _ => t
+    }
+    seen.col += gone.x.to_f32() * share
+    seen.row += gone.y.to_f32() * share
+    (seen, 0.0, 0.0)
+}
+
+/// A thing, from the cell that it was last at rest in. It may lie past the edge of the map, on its way over it.
+pub fn Journey.thing(j: Journey, i: u64) -> Seen {
+    let at = j.shown.things[i]
+    let rest = Seen { col: j.world.col(at).to_f32(), row: j.world.row(at).to_f32() }
+    if j.scenes.len() == 0 { return rest }
+    let t = j.along()
+    if j.scenes[0].pushed != i {
+        let to = j.scenes[0].place.things[i]
+        return if t >= 0.5 { Seen { col: j.world.col(to).to_f32(), row: j.world.row(to).to_f32() } } else { rest }
+    }
+    let kind = j.scenes[0].kind
+    let by = j.scenes[0].by
+    let share = swing(kind, t)
+    let far = std.f32.abs(by.x.to_f32()) + std.f32.abs(by.y.to_f32())
+    let lift = if kind == .Skip { std.f32.abs(std.f32.sin(share * far * std.f32.PI)) * SKIP_HIGH * (1.0 - 0.72 * share) } else { 0.0f32 }
+    Seen { col: rest.col + by.x.to_f32() * share, row: rest.row + by.y.to_f32() * share, lift }
+}
+
+/// How far over a bridge is, from 0 folded back to 1 across.
+pub fn Journey.bridge(j: Journey, i: u64) -> f32 {
+    let from = if j.shown.turned[i] { 1.0f32 } else { 0.0f32 }
+    if j.scenes.len() == 0 { return from }
+    let to = if j.scenes[0].place.turned[i] { 1.0f32 } else { 0.0f32 }
+    from + (to - from) * ease(j.along())
+}

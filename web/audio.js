@@ -1,10 +1,11 @@
-// Tabletop sounds, synthesised on the spot. Blood decides what happened; this only gives it a voice.
+// Tabletop sounds, and the coast outside with its music, all synthesised on the spot. Blood decides what happened on a card; this
+// only gives it a voice.
 
 // Event bits, matching core/game.blood.
 export const STEP = 1, BUMP = 2, SPIN = 4, FLIP = 8, GATE_UNLOCK = 16, UNDO = 32, WIN = 64,
   BEAD_ROLL = 128, GILDED_LATCH = 256, FOLD = 512, GLASS = 1024, KEY_PICKUP = 2048, TABLE_SLIDE = 4096,
   MIST_PART = 8192, UMBRA_LATCH = 16384, SPLASH = 32768, SKIFF_DRIFT = 65536,
-  PORTAL_WARP = 131072, CHAR_SWAP = 262144;
+  PORTAL_WARP = 131072, CHAR_SWAP = 262144, SECRET_WIN = 524288;
 
 // Seconds after the key press at which the card starts to turn, and at which a gate opens or the pawn
 // reaches the seal. These follow the timings in core/motion.blood.
@@ -174,7 +175,16 @@ export function playEvents(ctx, out, events, now = ctx.currentTime) {
   if (events & UNDO) {
     tone(ctx, out, now, { from: 520 * vary, to: 300, type: "triangle", gain: 0.08, length: 0.08 });
   }
-  if (events & WIN) {
+  if (events & SECRET_WIN) {
+    // The Ancient Obelisk: a deep bell struck far below, an open chord that swells up out of it, and a slow glitter over that.
+    const at = now + ARRIVED;
+    [[73.42, 0.2, 5.2], [110, 0.12, 4.6], [174.61, 0.05, 3.4], [277.18, 0.022, 2.4]].forEach(([hz, gain, length]) => tone(ctx, out, at, { from: hz, gain, attack: 0.012, length }));
+    [146.83, 220, 329.63, 349.23, 493.88].forEach((hz, i) => {
+      for (const drift of [0.997, 1.003]) tone(ctx, out, at + 0.12 + i * 0.16, { from: hz * drift, type: "triangle", gain: 0.042, attack: 0.5, length: 4.4 - i * 0.3 });
+    });
+    [1174.66, 1479.98, 1760, 2349.32, 2959.96].forEach((hz, i) => tone(ctx, out, at + 0.9 + i * 0.23, { from: hz, gain: 0.02, attack: 0.02, length: 1.9 }));
+    rustle(ctx, out, at, { sweep: [300, 1600, 500], q: 0.6, gain: 0.07, attack: 0.9, length: 3 });
+  } else if (events & WIN) {
     [293.66, 369.99, 440, 587.33].forEach((hz, i) => {
       const at = now + ARRIVED + i * 0.07;
       tone(ctx, out, at, { from: hz, type: "triangle", gain: 0.085, attack: 0.008, length: 1.7 });
@@ -183,21 +193,217 @@ export function playEvents(ctx, out, events, now = ctx.currentTime) {
   }
 }
 
+// ---- The coast, and its music ----
+
+const midi = (note) => 440 * 2 ** ((note - 69) / 12);
+/** D Dorian without its half steps, from the D below middle C, and what the pad plays under it, a chord every twelve seconds. */
+const HARP = [50, 53, 55, 57, 60, 62, 65, 67, 69, 72, 74], CHORDS = [[38, 45, 53, 57], [41, 48, 53, 60], [36, 43, 52, 60], [43, 50, 55, 59]];
+/** By dawn the coast has gone over to D major: wide chords of the major ninth, and a harp that keeps to the open notes of them. */
+const DAWN_HARP = [50, 54, 57, 59, 62, 64, 66, 69, 71, 74, 76], DAWN_CHORDS = [[38, 45, 54, 61, 64], [43, 50, 59, 66, 69], [38, 45, 57, 61, 64], [45, 52, 61, 68, 71]];
+const CHORD = 12, THEME = [[0, 62], [1.5, 65], [2.25, 67], [3, 69], [4.5, 72], [6, 69], [7.5, 67], [8.25, 65], [9, 64], [10.5, 62]];
+
+/** Six seconds of pink noise, by Paul Kellet's filter, whose end runs into its beginning. */
+function pinkNoise(ctx) {
+  const rate = ctx.sampleRate, count = rate * 6, fade = rate, buffer = ctx.createBuffer(1, count, rate), data = buffer.getChannelData(0), raw = new Float32Array(count + fade);
+  let a = 0, b = 0, c = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const white = Math.random() * 2 - 1;
+    a = 0.99765 * a + white * 0.099046;
+    b = 0.963 * b + white * 0.2965164;
+    c = 0.57 * c + white * 1.0526913;
+    raw[i] = (a + b + c + white * 0.1848) * 0.12;
+  }
+  for (let i = 0; i < count; i++) {
+    const t = i / fade;
+    data[i] = t < 1 ? raw[i] * Math.sqrt(t) + raw[count + i] * Math.sqrt(1 - t) : raw[i];
+  }
+  return buffer;
+}
+
+/**
+ * Surf, the hum of the observatory's hearth, and a harp that never plays the same thing twice. `spirit` is how far the Atlas has
+ * come alive: 0 a harp alone, 1 a warm pad under it, 2 or 3 glass bells above, 4 the theme of the awakened Lighthouse,
+ * and 5 the Golden Dawn: long major ninths and sea bells over a calm morning surf.
+ * All of it is planned a little ahead of time by `plan`, so that it can also be rendered without a loudspeaker.
+ */
+export class Soundscape {
+  #ctx;
+  #out;
+  #echo;
+  #surf;
+  #hiss;
+  #at = { swell: 0, note: 0, chord: 0, bell: 0 };
+  #chord = 0;
+  #last = 5;
+  spirit = 0;
+
+  constructor(ctx, out, begin = ctx.currentTime) {
+    this.#ctx = ctx;
+    this.#out = out;
+    const filter = (type, frequency) => {
+      const made = ctx.createBiquadFilter();
+      made.type = type;
+      made.frequency.value = frequency;
+      made.Q.value = 0.5;
+      return made;
+    };
+    const level = (value) => { const g = ctx.createGain(); g.gain.value = value; return g; };
+    // A dark echo gives the harp a room to ring in.
+    const delay = ctx.createDelay(1), again = level(0.36), dull = filter("lowpass", 1500);
+    this.#echo = level(0.42);
+    delay.delayTime.value = 0.43;
+    this.#echo.connect(delay).connect(dull).connect(out);
+    dull.connect(again).connect(delay);
+
+    const noise = pinkNoise(ctx), sea = (type, frequency, gain, from) => {
+      const source = ctx.createBufferSource(), loud = level(gain);
+      source.buffer = noise;
+      source.loop = true;
+      source.connect(filter(type, frequency)).connect(loud).connect(out);
+      source.start(begin, from);
+      return loud;
+    };
+    this.#surf = sea("lowpass", 420, 0.05, 0);
+    this.#hiss = sea("bandpass", 2300, 0.003, 3);
+    // The hearth: a low fifth that breathes, just above what one can hear.
+    const hum = level(0.018), warm = filter("lowpass", 210), breath = ctx.createOscillator(), depth = level(0.006);
+    for (const hz of [73.42, 73.7, 110.1]) {
+      const osc = ctx.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.value = hz;
+      osc.connect(warm);
+      osc.start(begin);
+    }
+    breath.frequency.value = 0.09;
+    breath.connect(depth).connect(hum.gain);
+    breath.start(begin);
+    warm.connect(hum).connect(out);
+    this.#at = { swell: begin + 0.5, note: begin + 2, chord: begin + 1, bell: begin + 6 };
+  }
+
+  /** Plans everything that begins before `until`. */
+  plan(until) {
+    const at = this.#at;
+    // After a pause, go on from now and not from all that was missed.
+    for (const key in at) if (at[key] < until - 4) at[key] = until - 0.5;
+    while (at.swell < until) {
+      const calm = this.spirit >= 5, long = (calm ? 11 : 8) + Math.random() * 4, high = (0.10 + Math.random() * 0.05) * (calm ? 0.62 : 1);
+      this.#surf.gain.setTargetAtTime(high, at.swell, long * 0.16);
+      this.#surf.gain.setTargetAtTime(0.035, at.swell + long * 0.42, long * 0.2);
+      // The wave breaks as it is highest, and hisses back down the shingle.
+      this.#hiss.gain.setTargetAtTime(high * 0.16, at.swell + long * 0.3, long * 0.07);
+      this.#hiss.gain.setTargetAtTime(0.002, at.swell + long * 0.5, long * 0.15);
+      at.swell += long;
+    }
+    while (at.chord < until) {
+      const chords = this.spirit >= 5 ? DAWN_CHORDS : CHORDS;
+      if (this.spirit >= 1) this.#pad(at.chord, chords[this.#chord % chords.length]);
+      if (this.spirit === 4 && this.#chord % 2 === 0) for (const [beat, note] of THEME) this.#pluck(at.chord + beat, note + 12, 0.055);
+      this.#chord++;
+      at.chord += CHORD;
+    }
+    while (at.note < until) {
+      // It wanders by small steps, and now and then lets a second string ring with the first.
+      this.#last = Math.min(Math.max(this.#last + Math.floor(Math.random() * 5) - 2, 0), HARP.length - 1);
+      const harp = this.spirit >= 5 ? DAWN_HARP : HARP;
+      this.#pluck(at.note, harp[this.#last], 0.075);
+      if (Math.random() < 0.3) this.#pluck(at.note + 0.19, harp[Math.min(this.#last + 2, HARP.length - 1)], 0.05);
+      at.note += (this.spirit >= 4 ? 2.4 : 2.8) + Math.random() * 2.6;
+    }
+    while (at.bell < until) {
+      if (this.spirit >= 5) this.#seaBell(at.bell, DAWN_HARP[4 + Math.floor(Math.random() * 6)] + 12);
+      else if (this.spirit >= 2) this.#bell(at.bell, HARP[5 + Math.floor(Math.random() * 6)] + 24);
+      at.bell += (this.spirit >= 3 ? 3.5 : 5.5) + Math.random() * 4;
+    }
+  }
+
+  #pluck(at, note, gain) {
+    const hz = midi(note);
+    for (const out of [this.#out, this.#echo]) {
+      tone(this.#ctx, out, at, { from: hz, type: "triangle", gain, attack: 0.004, length: 2.6 });
+      tone(this.#ctx, out, at, { from: hz * 2.003, gain: gain * 0.3, attack: 0.003, length: 1.1 });
+    }
+    rustle(this.#ctx, this.#out, at, { sweep: [hz * 5], q: 3, gain: gain * 0.35, attack: 0.001, length: 0.03 });
+  }
+
+  #bell(at, note) {
+    for (const [ratio, gain, length] of [[1, 0.011, 3.4], [2.76, 0.004, 1.7], [5.4, 0.0015, 0.8]]) tone(this.#ctx, this.#echo, at, { from: midi(note) * ratio, gain, attack: 0.006, length });
+  }
+
+  /** A bell on a buoy, far out: a soft strike with the uneven overtones of cast bronze, rocked once more by the swell. */
+  #seaBell(at, note) {
+    for (const [delay, loud] of [[0, 1], [0.9 + Math.random() * 0.5, 0.4]]) {
+      for (const [ratio, gain, length] of [[0.5, 0.008, 4.2], [1, 0.013, 3.8], [1.19, 0.006, 2.9], [2, 0.005, 2.2], [2.74, 0.003, 1.5]]) {
+        tone(this.#ctx, this.#echo, at + delay, { from: midi(note) * ratio, gain: gain * loud, attack: 0.012, length });
+      }
+    }
+  }
+
+  #pad(at, chord) {
+    const ctx = this.#ctx, soft = ctx.createBiquadFilter(), swell = ctx.createGain(), dawn = this.spirit >= 5, loud = dawn ? 0.017 : this.spirit >= 4 ? 0.02 : 0.012;
+    soft.type = "lowpass";
+    soft.frequency.value = dawn ? 1150 : this.spirit >= 4 ? 900 : 560;
+    swell.gain.setValueAtTime(0, at);
+    swell.gain.linearRampToValueAtTime(loud, at + 3.5);
+    swell.gain.setValueAtTime(loud, at + CHORD - 1.5);
+    swell.gain.linearRampToValueAtTime(0, at + CHORD + 2.5);
+    soft.connect(swell).connect(this.#out);
+    for (const note of chord) {
+      for (const cents of [-5, 5]) {
+        const osc = ctx.createOscillator();
+        osc.type = "sawtooth";
+        osc.frequency.value = midi(note + 12);
+        osc.detune.value = cents;
+        osc.connect(soft);
+        osc.start(at);
+        osc.stop(at + CHORD + 2.6);
+      }
+    }
+  }
+}
+
 /** Sound for the page. Browsers allow audio only after a gesture, so nothing exists until `unlock`. */
 export class Foley {
   #ctx = null;
   #out = null;
+  #effects = null;
+  #coast = null;
+  #scape = null;
+  #spirit = 0;
   muted = false;
+  #voice;
+  #Scape;
+  /** `voice` plays events, and `Scape` is what sounds all the time: those of the classic table, unless told otherwise. */
+  constructor(voice = playEvents, Scape = Soundscape) {
+    this.#voice = voice;
+    this.#Scape = Scape;
+  }
+
+  /** How loud the tabletop, and the sea and its music are, from 0 to 1. */
+  balance = { effects: 1, coast: 0.6 };
 
   unlock() {
     if (!this.#ctx) {
-      this.#ctx = new AudioContext();
-      this.#out = this.#ctx.createGain();
-      this.#out.gain.value = this.muted ? 0 : 1;
-      this.#out.connect(this.#ctx.destination);
+      const ctx = (this.#ctx = new AudioContext()), gain = (value, to) => {
+        const node = ctx.createGain();
+        node.gain.value = value;
+        node.connect(to);
+        return node;
+      };
+      this.#out = gain(this.muted ? 0 : 1, ctx.destination);
+      this.#effects = gain(this.balance.effects, this.#out);
+      this.#coast = gain(0, this.#out);
+      this.#scape = new this.#Scape(ctx, this.#coast);
+      this.#scape.spirit = this.#spirit;
+      // It comes in slowly, as if a window had been opened.
+      this.#coast.gain.setTargetAtTime(this.balance.coast, ctx.currentTime + 0.3, 2.2);
+      const plan = () => ctx.state === "running" && !this.muted && this.#scape.plan(ctx.currentTime + 1.6);
+      plan();
+      setInterval(plan, 500);
+      document.addEventListener("visibilitychange", () => (document.hidden ? ctx.suspend() : ctx.resume()).catch(() => {}));
     }
     // Also wakes audio that the browser paused in the background.
-    if (this.#ctx.state !== "running") this.#ctx.resume().catch(() => {});
+    if (this.#ctx.state !== "running" && !document.hidden) this.#ctx.resume().catch(() => {});
   }
 
   setMuted(muted) {
@@ -205,7 +411,221 @@ export class Foley {
     this.#out?.gain.setTargetAtTime(muted ? 0 : 1, this.#ctx.currentTime, 0.015);
   }
 
+  setBalance(balance) {
+    this.balance = { ...this.balance, ...balance };
+    this.#effects?.gain.setTargetAtTime(this.balance.effects, this.#ctx.currentTime, 0.05);
+    if (!this.#coast) return;
+    this.#coast.gain.cancelScheduledValues(this.#ctx.currentTime);
+    this.#coast.gain.setTargetAtTime(this.balance.coast, this.#ctx.currentTime, 0.1);
+  }
+
+  /** How far the Atlas has come alive, from 0 to 5. */
+  setSpirit(spirit) {
+    this.#spirit = spirit;
+    if (this.#scape) this.#scape.spirit = spirit;
+  }
+
   play(events) {
-    if (events && this.#ctx && !this.muted) playEvents(this.#ctx, this.#out, events);
+    if (events && this.#ctx && !this.muted) this.#voice(this.#ctx, this.#effects, events);
+  }
+}
+
+// ---- The Folded Atlas ----
+
+// Event bits, matching core/folded_game.blood and core/torus_game.blood.
+export const DEEDS = { STEP: 1, BUMP: 2, PUSH: 4, HEAVE: 8, PHASE: 16, LAUNCH: 32, FOLD: 64, PINNED: 128, SWAP: 256, UNDO: 512, RESET: 1024, WIN: 2048, GILDED: 4096, CRIMSON: 8192, UMBRAL: 16384, MIST: 32768, SPLASH: 65536, SAIL: 131072, REFLECT: 262144, ECHO: 524288, ECHO_GONE: 1048576, DULL: 2097152, VOICE: 4194304, UNVEIL: 8388608, ARRIVE: 16777216, UNSEAL: 33554432,
+  // These two are the shell's own: down into a star, and up over the map.
+  DIVE: 67108864, RISE: 134217728 };
+
+/** The sounds of the sunlit islands, for one input's events. */
+export function playFolded(ctx, out, events, now = ctx.currentTime) {
+  const vary = 0.95 + Math.random() * 0.1, E = DEEDS;
+  const ring = (at, notes, attack = 0.004) => { for (const [from, gain, length] of notes) tone(ctx, out, at, { from, gain, attack, length }); };
+  if (events & E.STEP && !(events & (E.PUSH | E.HEAVE))) {
+    rustle(ctx, out, now, { sweep: [1500 * vary], q: 1.2, gain: 0.15, length: 0.04 });
+    tone(ctx, out, now, { from: 260 * vary, to: 170, gain: 0.11, length: 0.06 });
+  }
+  if (events & E.PUSH) {
+    rustle(ctx, out, now, { sweep: [320, 560, 300], q: 0.8, gain: 0.34, attack: 0.02, length: 0.16 });
+    tone(ctx, out, now + 0.11, { from: 120 * vary, to: 74, gain: 0.2, attack: 0.004, length: 0.09 });
+  }
+  if (events & E.HEAVE) {
+    // The Mason: stone grinding on stone, a groan of iron, and each block of the chain settling against the next.
+    rustle(ctx, out, now, { sweep: [130, 260, 150], q: 0.7, gain: 0.75, attack: 0.04, length: 0.27 });
+    rustle(ctx, out, now + 0.02, { sweep: [700, 1100, 620], q: 1.4, gain: 0.12, attack: 0.04, length: 0.22 });
+    tone(ctx, out, now, { from: 62 * vary, to: 48, type: "triangle", gain: 0.3, attack: 0.02, length: 0.26 });
+    for (const [delay, gain] of [[0.15, 0.24], [0.19, 0.15], [0.225, 0.09]]) tone(ctx, out, now + delay, { from: 150 * vary, to: 70, gain, attack: 0.002, length: 0.08 });
+  }
+  if (events & E.BUMP) {
+    tone(ctx, out, now, { from: 104 * vary, to: 62, gain: 0.26, attack: 0.006, length: 0.13 });
+    rustle(ctx, out, now, { sweep: [300], filter: "lowpass", gain: 0.15, length: 0.07 });
+  }
+  if (events & E.PHASE) {
+    // Stepping into bathed stone: a hum of three close notes that beat against each other.
+    for (const [hz, gain] of [[174.6, 0.075], [176.2, 0.075], [261.6, 0.045], [349.2, 0.03], [351.4, 0.022]]) tone(ctx, out, now, { from: hz, gain, attack: 0.12, length: 0.95 });
+    rustle(ctx, out, now, { sweep: [900, 2600, 1100], q: 3, gain: 0.045, attack: 0.15, length: 0.7 });
+  }
+  if (events & E.LAUNCH) {
+    const at = now + 0.09;
+    rustle(ctx, out, at, { sweep: [380, 3200, 900], q: 0.9, gain: 0.32, attack: 0.05, length: 0.42 });
+    tone(ctx, out, at, { from: 190 * vary, to: 760 * vary, gain: 0.1, attack: 0.03, length: 0.3 });
+    tone(ctx, out, at, { from: 285 * vary, to: 1140 * vary, type: "triangle", gain: 0.045, attack: 0.05, length: 0.32 });
+    tone(ctx, out, at + 0.36, { from: 130, to: 70, gain: 0.2, attack: 0.003, length: 0.1 });
+  }
+  if (events & E.FOLD) {
+    // A whole quarter of an island turns over and lands.
+    rustle(ctx, out, now, { sweep: [160, 420, 200], q: 0.6, gain: 0.5, attack: 0.15, length: 0.6 });
+    rustle(ctx, out, now + 0.05, { sweep: [900, 2400, 700], q: 0.8, gain: 0.09, attack: 0.2, length: 0.5 });
+    tone(ctx, out, now + 0.57, { from: 96, to: 44, gain: 0.5, attack: 0.004, length: 0.3 });
+    rustle(ctx, out, now + 0.57, { sweep: [900, 300], filter: "lowpass", gain: 0.34, attack: 0.003, length: 0.16 });
+    ring(now + 0.6, [[523.3, 0.03, 0.9], [784, 0.022, 0.8]]);
+  }
+  if (events & E.PINNED) {
+    tone(ctx, out, now, { from: 88, to: 70, type: "triangle", gain: 0.3, attack: 0.02, length: 0.22 });
+    rustle(ctx, out, now, { sweep: [500, 380], q: 2, gain: 0.16, attack: 0.03, length: 0.2 });
+  }
+  if (events & E.SWAP) ring(now, [[1046.5, 0.05, 0.4], [1568, 0.03, 0.34], [2093, 0.012, 0.2]]);
+  if (events & E.UNDO) tone(ctx, out, now, { from: 520 * vary, to: 330, type: "triangle", gain: 0.07, length: 0.08 });
+  if (events & E.RESET) rustle(ctx, out, now, { sweep: [2200, 700], q: 0.8, gain: 0.12, attack: 0.03, length: 0.24 });
+  if (events & E.SPLASH) {
+    // A boulder skips: each touch is a slap, a burst of spray, and a drop's rising note, closer and softer, until it goes under.
+    const at = now + 0.16;
+    for (const [i, delay] of [0, 0.12, 0.225].entries()) {
+      const soft = 1 - i * 0.24;
+      rustle(ctx, out, at + delay, { sweep: [2600 * vary, 900], q: 0.6, gain: 0.26 * soft, attack: 0.003, length: 0.13 });
+      tone(ctx, out, at + delay, { from: 210 * vary * (1 + i * 0.14), to: 120, gain: 0.2 * soft, attack: 0.002, length: 0.07 });
+      tone(ctx, out, at + delay + 0.03, { from: 520 * vary * (1 + i * 0.16), to: 980 * (1 + i * 0.16), gain: 0.05 * soft, attack: 0.006, length: 0.09 });
+    }
+    rustle(ctx, out, at + 0.34, { sweep: [900, 260], filter: "lowpass", gain: 0.36, attack: 0.02, length: 0.34 });
+    for (let i = 0; i < 4; i++) tone(ctx, out, at + 0.46 + i * 0.075 + Math.random() * 0.02, { from: 300 + i * 90, to: 560 + i * 130, gain: 0.045 - i * 0.008, attack: 0.008, length: 0.07 });
+  }
+  if (events & E.SAIL) {
+    // Water that parts round wooden logs, a creak of rope, and a knock as they come to rest.
+    rustle(ctx, out, now, { sweep: [420, 1050, 700, 380], q: 0.7, gain: 0.26, attack: 0.12, length: 0.85 });
+    rustle(ctx, out, now + 0.06, { sweep: [2400, 3400, 2000], q: 1.1, gain: 0.05, attack: 0.2, length: 0.7 });
+    tone(ctx, out, now + 0.05, { from: 148 * vary, to: 172 * vary, type: "triangle", gain: 0.05, attack: 0.05, length: 0.22 });
+    tone(ctx, out, now + 0.42, { from: 166 * vary, to: 139 * vary, type: "triangle", gain: 0.04, attack: 0.05, length: 0.24 });
+    for (const [delay, gain] of [[0.7, 0.13], [0.77, 0.07]]) tone(ctx, out, now + delay, { from: 236 * vary, to: 150, type: "triangle", gain, attack: 0.002, length: 0.07 });
+  }
+  if (events & E.REFLECT) {
+    // Through the glass: a chime that climbs to the pane, and answers itself from the far side.
+    const notes = [1174.7, 1568, 1975.5, 2349.3];
+    notes.forEach((hz, i) => ring(now + i * 0.042, [[hz, 0.05 - i * 0.006, 0.7], [hz * 2.76, 0.01, 0.28]], 0.002));
+    [...notes].reverse().forEach((hz, i) => ring(now + 0.21 + i * 0.05, [[hz / 2, 0.034 - i * 0.004, 0.95]], 0.004));
+    rustle(ctx, out, now + 0.03, { sweep: [4200, 8200, 5200], q: 2.2, gain: 0.045, attack: 0.1, length: 0.42 });
+  }
+  // An Echo hums: pairs of notes so close that they swell and fade against each other.
+  if (events & E.ECHO) {
+    for (const [hz, gain, delay] of [[293.7, 0.06, 0], [295.6, 0.06, 0], [440, 0.04, 0.08], [442.7, 0.036, 0.08], [880, 0.016, 0.16], [884.4, 0.014, 0.16]]) tone(ctx, out, now + delay, { from: hz, gain, attack: 0.18, length: 1.7 });
+    ring(now + 0.05, [[1760, 0.02, 0.8]]);
+  }
+  if (events & E.ECHO_GONE) {
+    for (const [hz, gain] of [[442.7, 0.045], [440, 0.045], [295.6, 0.03]]) tone(ctx, out, now, { from: hz, to: hz * 0.75, gain, attack: 0.03, length: 0.55 });
+    rustle(ctx, out, now, { sweep: [3600, 1200], q: 1.6, gain: 0.035, attack: 0.06, length: 0.4 });
+  }
+  if (events & E.DULL) {
+    tone(ctx, out, now, { from: 740 * vary, to: 700, type: "triangle", gain: 0.045, attack: 0.002, length: 0.07 });
+    rustle(ctx, out, now, { sweep: [1800, 900], q: 1.5, gain: 0.05, length: 0.06 });
+  }
+  const settled = now + (events & E.FOLD ? 0.62 : events & E.LAUNCH ? 0.4 : 0.14);
+  if (events & E.GILDED) {
+    tone(ctx, out, settled, { from: 330, to: 200, type: "triangle", gain: 0.16, attack: 0.002, length: 0.1 });
+    ring(settled + 0.05, [[587.3, 0.06, 0.8], [880, 0.036, 0.7], [1760, 0.012, 0.4]]);
+  }
+  if (events & E.CRIMSON) {
+    // The Crimson Gate shimmers: a fast, thin tremble of high notes.
+    for (let i = 0; i < 7; i++) tone(ctx, out, settled + i * 0.05, { from: [1318.5, 1661.2, 1975.5][i % 3] * (1 + i * 0.004), gain: 0.034 - i * 0.003, attack: 0.008, length: 0.34 });
+    rustle(ctx, out, settled, { sweep: [5200, 7400, 4200], q: 2.4, gain: 0.05, attack: 0.05, length: 0.5 });
+  }
+  if (events & E.UMBRAL) ring(settled, [[138.6, 0.15, 1.3], [207.7, 0.08, 1.1], [329.6, 0.045, 0.9], [622.3, 0.022, 0.7]], 0.01);
+  if (events & E.MIST) rustle(ctx, out, settled, { sweep: [700, 2400, 900], q: 0.5, gain: 0.11, attack: 0.16, length: 0.7 });
+  if (events & E.VOICE) {
+    // A shell held to the ear: the sea in it, and over that its own low note with every harmonic that a shell has.
+    rustle(ctx, out, now, { sweep: [420, 900, 520, 760, 380], q: 0.8, gain: 0.07, attack: 0.5, length: 3.2 });
+    [1, 2, 3, 4, 5, 6.02, 8.05].forEach((k, i) => tone(ctx, out, now + 0.05 + i * 0.085, { from: 146.8 * k, gain: 0.075 / (1 + i * 0.75), attack: 0.16 + i * 0.03, length: 3.1 - i * 0.24 }));
+    ring(now + 0.75, [[1174.7, 0.014, 1.6], [1761, 0.009, 1.3]], 0.05);
+  }
+  if (events & E.ARRIVE) ring(now + 0.06, [[1318.5, 0.022, 0.7], [1975.5, 0.012, 0.6]], 0.01);
+  if (events & E.UNVEIL) {
+    rustle(ctx, out, now, { sweep: [240, 900, 2600, 700], q: 0.5, gain: 0.13, attack: 0.9, length: 2.8 });
+    [196, 293.7, 392, 587.3, 784].forEach((hz, i) => tone(ctx, out, now + i * 0.22, { from: hz, gain: 0.05 - i * 0.005, attack: 0.35, length: 2.8 }));
+  }
+  if (events & E.UNSEAL) [293.7, 370, 440, 587.3, 740, 880, 1174.7].forEach((hz, i) => ring(now + 0.3 + i * 0.12, [[hz, 0.05 - i * 0.004, 1.9], [hz * 2.01, 0.014, 0.9]], 0.01));
+  if (events & E.DIVE) {
+    rustle(ctx, out, now, { sweep: [500, 2400, 700], q: 0.6, gain: 0.12, attack: 0.16, length: 0.46 });
+    ring(now + 0.1, [[587.3, 0.03, 0.8], [880, 0.024, 0.9], [1174.7, 0.014, 0.9]], 0.02);
+  }
+  if (events & E.RISE) rustle(ctx, out, now, { sweep: [380, 1300, 800], q: 0.5, gain: 0.10, attack: 0.18, length: 0.55 });
+  if (events & E.WIN) {
+    [392, 493.9, 587.3, 784, 987.8].forEach((hz, i) => {
+      tone(ctx, out, now + 0.16 + i * 0.085, { from: hz, type: "triangle", gain: 0.085, attack: 0.005, length: 1.8 });
+      tone(ctx, out, now + 0.16 + i * 0.085, { from: hz * 2, gain: 0.022, attack: 0.005, length: 0.9 });
+    });
+  }
+}
+
+/** Broken chords of G major with open strings ringing through, from the bass up, a bar of four beats each. */
+const BARS = [[43, 50, 55, 59, 62, 67], [40, 47, 55, 59, 64, 67], [48, 52, 55, 62, 64, 67], [50, 57, 62, 64, 66, 69]];
+const PICKING = [0, 3, 2, 4, 5, 3, 4, 2], MELODY = [71, 74, 76, 79, 78, 74, 71, 69];
+
+/** Morning on an island: a soft breeze, and a guitar that picks slowly, with a harp now and then high above it. */
+export class Meadow {
+  #ctx;
+  #out;
+  #echo;
+  #at;
+  #beat = 0;
+
+  constructor(ctx, out, begin = ctx.currentTime) {
+    this.#ctx = ctx;
+    this.#out = out;
+    const delay = ctx.createDelay(1), again = ctx.createGain(), dull = ctx.createBiquadFilter();
+    this.#echo = ctx.createGain();
+    this.#echo.gain.value = 0.34;
+    delay.delayTime.value = 0.37;
+    again.gain.value = 0.34;
+    dull.type = "lowpass";
+    dull.frequency.value = 2200;
+    this.#echo.connect(delay).connect(dull).connect(out);
+    dull.connect(again).connect(delay);
+    const wind = ctx.createBufferSource(), band = ctx.createBiquadFilter(), loud = ctx.createGain(), slow = ctx.createOscillator(), depth = ctx.createGain();
+    wind.buffer = pinkNoise(ctx);
+    wind.loop = true;
+    band.type = "lowpass";
+    band.frequency.value = 620;
+    loud.gain.value = 0.03;
+    slow.frequency.value = 0.07;
+    depth.gain.value = 0.014;
+    slow.connect(depth).connect(loud.gain);
+    wind.connect(band).connect(loud).connect(out);
+    wind.start(begin);
+    slow.start(begin);
+    this.#at = begin + 1.2;
+  }
+
+  /** Plans everything that begins before `until`. */
+  plan(until) {
+    if (this.#at < until - 4) this.#at = until - 0.5;
+    while (this.#at < until) {
+      const bar = Math.floor(this.#beat / 8), step = this.#beat % 8, chord = BARS[bar % BARS.length], push = Math.random() * 0.018;
+      // It rests for a bar after every eight, so that there is quiet too.
+      if (bar % 10 < 8) {
+        this.#string(this.#at + push, chord[PICKING[step]], step === 0 ? 0.075 : 0.045 + Math.random() * 0.012);
+        if (bar % 2 === 1 && step % 4 === 2 && Math.random() < 0.7) this.#harp(this.#at + push, MELODY[(bar * 3 + step) % MELODY.length]);
+      }
+      this.#beat++;
+      this.#at += 0.44;
+    }
+  }
+
+  /** A plucked string: its overtones fade the sooner the higher they are. */
+  #string(at, note, gain) {
+    const hz = midi(note);
+    for (const out of [this.#out, this.#echo]) for (const [ratio, share, length] of [[1, 1, 2.1], [2.002, 0.42, 1.2], [3.006, 0.2, 0.7], [4.01, 0.09, 0.4]]) tone(this.#ctx, out, at, { from: hz * ratio, gain: gain * share, attack: 0.003, length });
+    rustle(this.#ctx, this.#out, at, { sweep: [hz * 6], q: 2.5, gain: gain * 0.4, attack: 0.001, length: 0.022 });
+  }
+
+  #harp(at, note) {
+    for (const out of [this.#out, this.#echo]) tone(this.#ctx, out, at, { from: midi(note), type: "triangle", gain: 0.034, attack: 0.004, length: 2.4 });
   }
 }

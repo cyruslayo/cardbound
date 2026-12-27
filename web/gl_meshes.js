@@ -1,26 +1,25 @@
-// Every solid on the table, built from code: no model files. Shapes are drawn as outlines on the table (x, z)
-// and raised, or as profiles (radius, height) turned on a lathe.
+// The cards, and every small solid that has no model of its own. Shapes are drawn as outlines on the table (x, z) and
+// raised, or as profiles (radius, height) turned on a lathe. The masonry comes from a kit of models, and each piece that
+// never changes is stamped into its card's own mesh, so that a whole face is one draw however many walls it has.
 //
 // A card face is modelled lying flat with its paper at height 0, its middle at 0,0 and its rooms one unit apart.
 
-import { identity, multiply, translate, turn, scale, roll, nod } from "./gl_math.js";
+import { cofactors, identity, multiply, translate, turn, scale, nod } from "./gl_math.js";
 
 // Codes from core/level.blood.
 export const SIZE = 5, EDGE_BYTES = 200;
 export const OPEN = 0, WALL = 1, SKY_GATE = 2, GILDED_DOOR = 3, AMBER = 4, MOON = 5, BRIDGE = 6, WINDOW = 7, UMBRA_DOOR = 8;
 export const START = 1, EXIT = 2, SPIN_CW = 3, SPIN_CCW = 4, PINHOLE = 5, PLATE = 6, KEY = 7, MIST = 8, SHADOW_SEAL = 9,
-  MIRROR_SLASH = 10, MIRROR_BACK = 11, WATER = 12, PORTAL_A = 13, PORTAL_B = 14;
+  MIRROR_SLASH = 10, MIRROR_BACK = 11, WATER = 12, PORTAL_A = 13, PORTAL_B = 14, SECRET_EXIT = 15;
 
 // Surfaces, matching gl_shaders.js.
-export const PLAIN = 0, PAPER = 1, SLATE = 2, METAL = 3, WOOD = 4, GLASS = 5, SHAFT = 6, CRYSTAL = 7;
+export const PLAIN = 0, PAPER = 1, SLATE = 2, METAL = 3, WOOD = 4, GLASS = 5, SHAFT = 6, CRYSTAL = 7, MODEL = 8;
 
 export const HALF = 200 / 72, BOARD = 2.5, THICK = 0.1;
 /** Where a creased card folds, from its middle. */
 export const CREASE = 0.5;
 const FLAP_TIP = BOARD + 0.085;
 const NOTCH = { inset: 1 / 6, floor: BOARD - 0.11 };
-export const WALL_HIGH = 0.24;
-const WALL_HALF = 0.055;
 /** The radius of a Pinhole's opening, and how far below the paper the world under it lies. */
 export const HOLE = 0.36, DEEP = 0.44;
 
@@ -29,7 +28,8 @@ export const HOLE = 0.36, DEEP = 0.44;
 export const BED = 0.045, WATERLINE = 0.03;
 const KERB = { wide: 0.085, high: 0.034 };
 
-/** Floats for each corner: position, normal, place on the face, colour, surface, glow. */
+/** Floats for each corner: position, normal, place on the face, colour, surface, glow. A MODEL has its roughness and
+ * metalness instead of a place. */
 export const STRIDE = 13;
 
 const colours = new Map();
@@ -41,8 +41,29 @@ export function linear(hex) {
   return colours.get(hex);
 }
 
-const FRONT = { wall: "#3a2517", etch: "#7d4a20", stitch: "#c98a1d" };
-const BACK = { wall: "#e2b452", etch: "#d8ab5c", stitch: "#ffd45e" };
+/** `stone` is how the kit's white masonry is painted: weathered umber on parchment, and gilded on slate. */
+const FRONT = { ink: "#3a2517", etch: "#7d4a20", stitch: "#c98a1d", stone: { hex: "#5f5145" } };
+const BACK = { ink: "#e2b452", etch: "#d8ab5c", stitch: "#ffd45e", stone: { hex: "#d39a4a", metal: 1, rough: 0.42 } };
+
+/** The masonry, by the names in assets/baku/arch_kit.js: each a list of corners, standing on the floor. */
+let kit = null;
+
+/** Takes the kit of models, before any card is built. Adds what closes a wall where no pillar stands. */
+export function useKit(pieces) {
+  // The outline of a wall seen from its end, up one side and down the other.
+  const side = [[0.058, 0], [0.058, 0.03], [0.044, 0.05], [0.044, 0.186], [0.056, 0.192], [0.056, 0.222], [0.04, 0.24]];
+  const outline = [...side, ...[...side].reverse().map(([z, y]) => [-z, y])];
+  const end = (way) => {
+    const b = new Builder();
+    b.surface = MODEL;
+    b.colour = [0.62, 0.61, 0.6]; // As dark as the stone, which is painted with less light than white.
+    for (let i = 1; i + 1 < outline.length; i++) {
+      for (const [z, y] of way > 0 ? [outline[0], outline[i + 1], outline[i]] : [outline[0], outline[i], outline[i + 1]]) b.corner([way * 0.5, y, z], [way, 0, 0], [0.88, 0]);
+    }
+    return b;
+  };
+  kit = { ...pieces, wall_start: end(-1), wall_end: end(1) };
+}
 
 const area = (points) => points.reduce((sum, [x, y], i) => {
   const [nextX, nextY] = points[(i + 1) % points.length];
@@ -101,6 +122,21 @@ export class Builder {
       m[0] * nx + m[4] * ny + m[8] * nz, m[1] * nx + m[5] * ny + m[9] * nz, m[2] * nx + m[6] * ny + m[10] * nz,
       u, v, ...this.colour, this.surface, this.glow,
     );
+  }
+
+  /** Adds a finished list of corners, placed by `matrix`. White parts take the colour of `hex`, and all of it `metal` and `rough`. */
+  stamp({ floats }, matrix, { hex, metal, rough } = {}) {
+    const m = multiply(this.matrix, matrix), n = cofactors(m), tint = hex ? linear(hex) : [1, 1, 1];
+    for (let i = 0; i < floats.length; i += STRIDE) {
+      const [x, y, z, nx, ny, nz] = floats.slice(i, i + 6);
+      const a = n[0] * nx + n[3] * ny + n[6] * nz, b = n[1] * nx + n[4] * ny + n[7] * nz, c = n[2] * nx + n[5] * ny + n[8] * nz, long = Math.hypot(a, b, c) || 1;
+      this.floats.push(
+        m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14],
+        a / long, b / long, c / long, rough ?? floats[i + 6], metal ?? floats[i + 7],
+        floats[i + 8] * tint[0], floats[i + 9] * tint[1], floats[i + 10] * tint[2], floats[i + 11], floats[i + 12],
+      );
+    }
+    return this;
   }
 
   quad(points, normals) {
@@ -192,7 +228,6 @@ const octagon = (radius) => Array.from({ length: 8 }, (_, i) => {
 });
 const diamond = (radius) => [[0, -radius], [radius, 0], [0, radius], [-radius, 0]];
 const CROWN = [[-0.19, 0.12], [-0.22, -0.1], [-0.1, 0], [0, -0.18], [0.1, 0], [0.22, -0.1], [0.19, 0.12]];
-const CHEVRON = [[-0.2, 0.1], [0, -0.13], [0.2, 0.1], [0.2, 0.21], [0, -0.01], [-0.2, 0.21]];
 
 function arcPoints(x, z, radius, from, to, steps = 6) {
   return Array.from({ length: steps + 1 }, (_, i) => {
@@ -242,7 +277,7 @@ function buildSlab(outline, basins = [[], []]) {
   b.paint("#b99a63").raise(outline, -half, half, { bevel, under: true, cap: false });
   const points = area(outline) < 0 ? [...outline].reverse() : outline;
   // The caps reach the outline's very edge and sit a hair inside the bevel, so there is no seam.
-  b.paint("#f8eeda", PAPER);
+  b.paint("#f8e1bb", PAPER);
   sheetAround(b, inset(points, bevel), half, basins[0]);
   b.paint("#30363e", SLATE);
   sheetAround(b, inset(points, bevel), -half, basins[1], true);
@@ -306,10 +341,8 @@ function inset(points, by) {
   });
 }
 
-const wallAcross = (b, x0, x1, z) => b.box(x0, x1, 0, WALL_HIGH, z - WALL_HALF, z + WALL_HALF, 0.024);
 /** Half the width of the gap that a Lantern Window leaves in the border. */
 const SLIT = 0.3;
-const wallDown = (b, x, z0, z1) => b.box(x - WALL_HALF, x + WALL_HALF, 0, WALL_HIGH, z0, z1, 0.024);
 
 /** The way out of a room, as a matrix: the middle of that edge, with the way through towards -z. */
 export const edgeMatrix = (col, row, dir) => multiply(translate(col - 2, 0, row - 2), turn((dir * Math.PI) / 2), translate(0, 0, -0.5));
@@ -318,9 +351,9 @@ export const edgeMatrix = (col, row, dir) => multiply(translate(col - 2, 0, row 
  * One side of a card. `still` holds walls and floor features that never change, in up to three groups:
  * `open`, `flap`, and on the front of a creased card `buried`, which is what the flap comes to lie on.
  * `moving` lists the gates, inks, plates and so on, each with its group. `below` is a face as seen through a Pinhole
- * or a Looking-Glass Portal, and `within` says which rooms to build, for a view of only a few.
+ * or a Looking-Glass Portal, and `within` says which rooms to build, for a view of only a few. `deep` is the view through a portal.
  */
-function buildFace(layout, face, crease, below = false, within = () => true) {
+function buildFace(layout, face, crease, below = false, within = () => true, deep = false) {
   const look = face === 1 ? BACK : FRONT;
   const groups = { open: new Builder(), buried: new Builder(), flap: new Builder() }, moving = [];
   const water = { open: new Builder(), buried: new Builder(), flap: new Builder() };
@@ -333,26 +366,25 @@ function buildFace(layout, face, crease, below = false, within = () => true) {
   };
   const edge = (col, row, dir) => layout[((face * SIZE + row) * SIZE + col) * 4 + dir];
   const tileAt = (col, row) => layout[EDGE_BYTES + (face * SIZE + row) * SIZE + col];
-  for (const b of Object.values(groups)) b.paint(look.wall, face === 1 ? METAL : PLAIN);
-
-  // Walls run a little past their ends to fill the corners, but never over the crease.
-  const reach = (x, way) => (crease && Math.abs(x - side * CREASE) < 0.01 ? x : x + way * WALL_HALF);
-  const across = (col, z) => wallAcross(groups[groupOf(col)], reach(col - BOARD, -1), reach(col + 1 - BOARD, 1), z);
+  // Every stretch of wall, from one end to the other. They are built once all of them are known.
+  const walls = [];
+  const wall = (group, x0, z0, x1, z1) => walls.push({ group, x0, z0, x1, z1 });
+  const across = (col, z) => wall(groupOf(col), col - BOARD, z, col + 1 - BOARD, z);
   for (let row = 0; row < SIZE; row++) {
     for (let col = 0; col < SIZE; col++) {
       if (row > 0 && (within(col, row) || within(col, row - 1)) && edge(col, row, 0) === WALL && edge(col, row - 1, 2) === WALL) across(col, row - BOARD);
       if (col === 0 || !(within(col, row) || within(col - 1, row)) || edge(col, row, 3) !== WALL || edge(col - 1, row, 1) !== WALL) continue;
       const x = col - BOARD, z = row - BOARD, seam = crease && face === 0 && Math.abs(x + side * 1.5) < 0.01;
       // A wall on the crease stays with the rest of the card.
-      const group = groups[crease && Math.abs(x - side * CREASE) < 0.01 ? (face === 0 ? "buried" : "open")
-        : groupOf(side < 0 || !crease ? col - 1 : col)];
+      const group = crease && Math.abs(x - side * CREASE) < 0.01 ? (face === 0 ? "buried" : "open")
+        : groupOf(side < 0 || !crease ? col - 1 : col);
       if (seam && cuts[row]) {
         // Where the flap is notched, this wall is still seen between the two sheets.
         const gap = NOTCH.inset + 0.04;
-        wallDown(groups.open, x, z + gap, z + 1 - gap);
-        wallDown(groups.buried, x, z - WALL_HALF, z + gap);
-        wallDown(groups.buried, x, z + 1 - gap, z + 1 + WALL_HALF);
-      } else wallDown(seam ? groups.buried : group, x, z - WALL_HALF, z + 1 + WALL_HALF);
+        wall("open", x, z + gap, x, z + 1 - gap);
+        wall("buried", x, z, x, z + gap);
+        wall("buried", x, z + 1 - gap, x, z + 1);
+      } else wall(seam ? "buried" : group, x, z, x, z + 1);
     }
   }
   // The border.
@@ -362,15 +394,15 @@ function buildFace(layout, face, crease, below = false, within = () => true) {
       if (edge(col, row, dir) === BRIDGE || !within(col, row)) continue;
       if (edge(col, row, dir) === WINDOW) {
         // Two stubs of wall. The window itself is a part, because its glass lights up.
-        const b = groups[groupOf(col)], x = col - 2, z = row - 2;
+        const group = groupOf(col), x = col - 2, z = row - 2;
         if (dir % 2 === 0) {
           const at = dir ? BOARD : -BOARD;
-          wallAcross(b, reach(x - 0.5, -1), x - SLIT, at);
-          wallAcross(b, x + SLIT, reach(x + 0.5, 1), at);
+          wall(group, x - 0.5, at, x - SLIT, at);
+          wall(group, x + SLIT, at, x + 0.5, at);
         } else {
           const at = dir === 1 ? BOARD : -BOARD;
-          wallDown(b, at, z - 0.5 - WALL_HALF, z - SLIT);
-          wallDown(b, at, z + SLIT, z + 0.5 + WALL_HALF);
+          wall(group, at, z - 0.5, at, z - SLIT);
+          wall(group, at, z + SLIT, at, z + 0.5);
         }
         continue;
       }
@@ -378,21 +410,22 @@ function buildFace(layout, face, crease, below = false, within = () => true) {
         across(col, dir ? BOARD : -BOARD);
         continue;
       }
-      const way = dir === 1 ? 1 : -1, x = way * BOARD, z = row - BOARD, b = groups[groupOf(col)];
-      if (!crease || way !== side || !cuts[row]) wallDown(b, x, z - WALL_HALF, z + 1 + WALL_HALF);
+      const way = dir === 1 ? 1 : -1, x = way * BOARD, z = row - BOARD, group = groupOf(col);
+      if (!crease || way !== side || !cuts[row]) wall(group, x, z, x, z + 1);
       else {
         // The flap's tip is cut here. On the back the way out is open; on the front the wall bends round the cut.
         const end = NOTCH.inset - 0.07;
-        wallDown(b, x, z - WALL_HALF, z + end);
-        wallDown(b, x, z + 1 - end, z + 1 + WALL_HALF);
+        wall(group, x, z, x, z + end);
+        wall(group, x, z + 1 - end, x, z + 1);
         if (face === 0) {
           const back = side * (NOTCH.floor - 0.09);
-          wallDown(b, back, z + end - WALL_HALF, z + 1 - end + WALL_HALF);
-          for (const at of [z + end, z + 1 - end]) wallAcross(b, Math.min(back, x), Math.max(back, x), at);
+          wall(group, back, z + end, back, z + 1 - end);
+          for (const at of [z + end, z + 1 - end]) wall(group, Math.min(back, x), at, Math.max(back, x), at);
         }
       }
     }
   }
+  raiseWalls(groups, walls, look.stone, crease ? side * CREASE : null);
 
   // Canals: water, and a stone rim on each side where the canal ends.
   const shoresOf = (col, row) => [0, 1, 2, 3].map((dir) => {
@@ -431,7 +464,7 @@ function buildFace(layout, face, crease, below = false, within = () => true) {
       });
     }
   }
-  for (const b of Object.values(groups)) b.paint(look.wall, face === 1 ? METAL : PLAIN);
+  for (const b of Object.values(groups)) b.paint(look.ink, face === 1 ? METAL : PLAIN);
 
   // Gold thread round each cut.
   if (crease && face === 1) {
@@ -450,13 +483,17 @@ function buildFace(layout, face, crease, below = false, within = () => true) {
       const place = translate(col - 2, 0, row - 2), here = within(col, row);
       if (!here && !within(col + 1, row) && !within(col, row + 1)) continue;
       if (here) {
-        if ([EXIT, PLATE, KEY, MIST, SHADOW_SEAL].includes(tile)) moving.push({ kind: "tile", tile, group, room, place });
+        if ([EXIT, SECRET_EXIT, PLATE, KEY, MIST, SHADOW_SEAL].includes(tile)) moving.push({ kind: "tile", tile, group, room, place });
         if (tile === PINHOLE) moving.push({ kind: "lid", group, room, place, single: !crease || col - 2 === -side * 2 });
         if (tile === MIRROR_SLASH || tile === MIRROR_BACK) b.at(multiply(place, turn(((tile === MIRROR_BACK ? 1 : -1) * Math.PI) / 4)), () => mirrorStrip(b));
         if (tile === START) b.paint(look.etch).at(place, () => compass(b));
         if (tile === SPIN_CW || tile === SPIN_CCW) b.paint(look.etch).at(multiply(place, scale(tile === SPIN_CCW ? -1 : 1, 1, 1)), () => swirl(b));
         if (tile === PINHOLE) b.at(place, () => (below ? b.paint("#d9a546", METAL).ring(0.2, 0.25, 0, 0.022, 28) : eyelet(b)));
-        if (tile === PORTAL_A || tile === PORTAL_B) moving.push({ kind: "portal", tile, group, room, place });
+        if (tile === PORTAL_A || tile === PORTAL_B) {
+          moving.push({ kind: "portal", tile, group, room, place });
+          // Looked at through its partner, a portal hides nothing of its room.
+          if (!deep) b.stamp(kit.portal_frame, place);
+        }
       }
       for (let dir = 0; dir < 4; dir++) {
         const kind = edge(col, row, dir);
@@ -464,24 +501,61 @@ function buildFace(layout, face, crease, below = false, within = () => true) {
         if (!here && !within(col + [0, 1, 0, -1][dir], row + [-1, 0, 1, 0][dir])) continue;
         const rim = (dir === 3 && col === 0) || (dir === 1 && col === SIZE - 1);
         const inked = kind === AMBER || kind === MOON;
-        // A door or an inked edge is listed by the rooms on both sides, and built once.
-        if (kind !== SKY_GATE && kind !== BRIDGE && dir !== 1 && dir !== 2 && !rim) continue;
+        // A door or an inked edge is listed by the rooms on both sides, and built once. The others are listed only once.
+        if (kind !== SKY_GATE && kind !== BRIDGE && kind !== WINDOW && dir !== 1 && dir !== 2 && !rim) continue;
         // Edges across the crease, or where the flap comes to end, belong to the rest of the card.
         const x = dir % 2 ? col - 2 + (dir === 1 ? 0.5 : -0.5) : null;
         const onCrease = crease && x !== null && Math.abs(x - side * CREASE) < 0.01;
         const seam = crease && face === 0 && x !== null && Math.abs(x + side * 1.5) < 0.01;
-        moving.push({
+        const thing = {
           kind: { [SKY_GATE]: "gate", [GILDED_DOOR]: "door", [AMBER]: "amber", [MOON]: "moon", [BRIDGE]: "bridge", [WINDOW]: "window", [UMBRA_DOOR]: "umbra" }[kind],
           group: onCrease ? (face === 0 ? "buried" : "open") : seam ? (cuts[row] ? "open" : "buried") : group,
-          dir, place: edgeMatrix(col, row, dir),
+          dir, room, place: edgeMatrix(col, row, dir),
           // Across a cut there is no paper, and only this much width.
           notch: (inked || kind === UMBRA_DOOR) && rim, seam: Boolean(seam && cuts[row]),
           bit: dir * SIZE + (dir % 2 ? row : col),
-        });
+        };
+        moving.push(thing);
+        // What stands still belongs to the card.
+        const stands = { gate: "gate_posts", door: "door_posts", umbra: "umbra_posts", bridge: "bridge_piers" }[thing.kind];
+        if (stands) groups[thing.group].stamp(kit[stands], multiply(thing.place, scale(thing.notch ? 0.72 : 1, 1, 1)));
       }
     }
   }
   return { still: groups, water, moving };
+}
+
+/**
+ * Builds stretches of wall from the kit. A pillar stands wherever walls meet at a corner, cross or end, but not along a
+ * straight run, and never over the crease, where a wall is closed off flat.
+ */
+function raiseWalls(groups, walls, stone, crease) {
+  const joints = new Map();
+  for (const { group, x0, z0, x1, z1 } of walls) {
+    const down = x0 === x1;
+    for (const [x, z, way] of [[x0, z0, down ? 1 : 2], [x1, z1, down ? 4 : 8]]) {
+      const key = `${x.toFixed(2)},${z.toFixed(2)}`, joint = joints.get(key) ?? { x, z, ways: 0, groups: {} };
+      joint.ways |= way;
+      joint.groups[group] = (joint.groups[group] ?? 0) | way;
+      joints.set(key, joint);
+    }
+  }
+  const straight = (ways) => ways === 5 || ways === 10, whole = (n) => Math.abs(n + 0.5 - Math.round(n + 0.5)) < 0.01;
+  const pillared = ({ x, z, ways }) => {
+    if (crease !== null && Math.abs(x - crease) < 0.01 && !(ways & 5)) return false;
+    return whole(x) && whole(z) ? !straight(ways) : ![1, 2, 4, 5, 8, 10].includes(ways);
+  };
+  for (const joint of joints.values()) if (pillared(joint)) for (const group of Object.keys(joint.groups)) groups[group].stamp(kit.pillar, translate(joint.x, 0, joint.z), stone);
+  for (const { group, x0, z0, x1, z1 } of walls) {
+    const down = x0 === x1, long = Math.hypot(x1 - x0, z1 - z0);
+    // Turned a quarter, a wall that ran right runs down.
+    const matrix = multiply(translate((x0 + x1) / 2, 0, (z0 + z1) / 2), turn(down ? Math.PI / 2 : 0), scale(long, 1, 1));
+    groups[group].stamp(kit.wall, matrix, stone);
+    for (const [x, z, piece] of [[x0, z0, kit.wall_start], [x1, z1, kit.wall_end]]) {
+      const joint = joints.get(`${x.toFixed(2)},${z.toFixed(2)}`);
+      if (!pillared(joint) && !straight(joint.groups[group])) groups[group].stamp(piece, matrix, stone);
+    }
+  }
 }
 
 /**
@@ -518,7 +592,7 @@ function buildBelow(layout, face, crease) {
   if (!holes.length) return null;
   const under = layoutBelow(layout), { still, water, moving } = buildFace(under, other, crease && 3 - crease, true);
   const b = still.open, z = HALF - 0.02;
-  if (other === 0) b.paint("#f8eeda", PAPER);
+  if (other === 0) b.paint("#f8e1bb", PAPER);
   else b.paint("#47515e", SLATE);
   sheetAround(b, roundedBox(HALF, HALF, 0.05), 0, basinsOf(under, other));
   b.paint("#2a1b10");
@@ -570,10 +644,10 @@ export function buildCrossViews(layouts) {
 /** The view from one portal to the rooms round another, which lie on the sheet of `layout`. */
 function buildView(layout, from, to, through, apart = false) {
   const source = through ? layoutBelow(layout) : layout, col = through ? SIZE - 1 - to.col : to.col;
-  const { still, water, moving } = buildFace(source, to.face, 0, true, (c, r) => Math.abs(c - col) < 2 && Math.abs(r - to.row) < 2);
+  const { still, water, moving } = buildFace(source, to.face, 0, true, (c, r) => Math.abs(c - col) < 2 && Math.abs(r - to.row) < 2, true);
   const x = col - 2, z = to.row - 2, edge = HALF - 0.02, b = still.open;
   const [left, right, top, bottom] = [Math.max(x - 1.5, -edge), Math.min(x + 1.5, edge), Math.max(z - 1.5, -edge), Math.min(z + 1.5, edge)];
-  b.paint(...(to.face === 0 ? ["#f8eeda", PAPER] : ["#47515e", SLATE]));
+  b.paint(...(to.face === 0 ? ["#f8e1bb", PAPER] : ["#47515e", SLATE]));
   sheetAround(b, [[left, top], [right, top], [right, bottom], [left, bottom]], 0, basinsOf(source, to.face)
     .filter(([u, v]) => Math.abs(u + 0.5 - x) < 2 && Math.abs(v + 0.5 - z) < 2));
   b.paint("#1b1230");
@@ -693,78 +767,15 @@ function standing(b, outline, back, front) {
 const crescent = (size) => [...arcPoints(0, 0, size, Math.PI * 0.32, Math.PI * 1.68, 18),
   ...arcPoints(size * 0.42, 0, size * 0.79, Math.PI * 1.56, Math.PI * 0.44, 16)];
 
-const KEY_OUTLINE = [[-0.05, -0.032], [0.28, -0.032], [0.28, 0.032], [0.255, 0.032], [0.255, 0.14], [0.19, 0.14], [0.19, 0.085], [0.15, 0.085],
-  [0.15, 0.125], [0.085, 0.125], [0.085, 0.032], [-0.05, 0.032]];
-
-/** The skiff's outline: how wide it is, how high its rail, and how deep its keel, at `t` from stern (-1) to bow (1). */
-const hull = (t) => ({
-  x: t * 0.43, wide: 0.265 * (1 - Math.abs(t) ** 2.6) ** 0.8 + 0.012,
-  rail: 0.135 + 0.15 * Math.abs(t) ** 3 + (t > 0 ? 0.05 * t ** 4 : 0), keel: -0.045 + 0.09 * Math.abs(t) ** 4,
-});
-
-/** A little clinker-built boat of dark oak and brass. Its bow points to the right, and the waterline is at height 0. */
-function skiffHull(b) {
-  const steps = 18, ribs = 8, ts = Array.from({ length: steps + 1 }, (_, i) => (i / steps) * 2 - 1);
-  const shell = (thin) => ts.map((t) => {
-    const { x, wide, rail, keel } = hull(t);
-    return Array.from({ length: ribs + 1 }, (_, j) => {
-      const a = (j / ribs) * Math.PI;
-      return [x * (1 - thin * 0.4), rail - (rail - keel - thin) * Math.sin(a) ** 0.75, -Math.cos(a) * Math.max(wide - thin, 0.002)];
-    });
-  });
-  const normalAt = (grid, i, j, way) => {
-    const a = grid[Math.min(i + 1, steps)][j], c = grid[Math.max(i - 1, 0)][j], d = grid[i][Math.min(j + 1, ribs)], e = grid[i][Math.max(j - 1, 0)];
-    const u = a.map((n, k) => n - c[k]), v = d.map((n, k) => n - e[k]);
-    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], length = Math.hypot(...n) || 1;
-    // Out of the hull is away from its middle line, and down.
-    const [, y, z] = grid[i][j], out = Math.sign(n[2] * z + n[1] * (y - 0.3)) || 1;
-    return n.map((m) => (m * out * way) / length);
-  };
-  const skin = (grid, way, hues) => {
-    for (let i = 0; i < steps; i++) {
-      for (let j = 0; j < ribs; j++) {
-        b.paint(hues[Math.min(j, ribs - 1 - j) % hues.length], PLAIN);
-        b.quad([grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]],
-          [normalAt(grid, i, j, way), normalAt(grid, i + 1, j, way), normalAt(grid, i + 1, j + 1, way), normalAt(grid, i, j + 1, way)]);
-      }
-    }
-  };
-  skin(shell(0), 1, ["#7a4a26", "#54301a", "#6b3f20", "#472814"]);
-  skin(shell(0.03), -1, ["#8a5a32", "#6e4526"]);
-  // Deck boards above the water, a thwart at either end, and a brass rail all the way round.
-  b.paint("#9a6a3c");
-  for (let k = -3; k <= 3; k++) {
-    const z = k * 0.066, reach = 0.35 * (1 - Math.abs(k / 3.9) ** 2.4);
-    b.box(-reach, reach, 0.02, 0.044, z - 0.029, z + 0.029, 0.006);
-  }
-  b.paint("#5e3819");
-  for (const x of [-0.27, 0.27]) b.box(x - 0.035, x + 0.035, 0.1, 0.125, -0.17, 0.17, 0.008);
-  b.paint("#e3ae48", METAL, 0.08);
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < steps; i++) {
-      const [p, q] = [hull(ts[i]), hull(ts[i + 1])], half = 0.02;
-      const at = (s, out, up) => [s.x, s.rail + up, side * Math.max(s.wide + out, 0)];
-      b.quad([at(p, -half, 0.016), at(q, -half, 0.016), at(q, half, 0.016), at(p, half, 0.016)], [[0, 1, 0]]);
-      b.quad([at(p, half, -0.016), at(q, half, -0.016), at(q, half, 0.016), at(p, half, 0.016)], [[0, 0, side]]);
-      b.quad([at(p, -half, -0.016), at(q, -half, -0.016), at(q, -half, 0.016), at(p, -half, 0.016)], [[0, 0, -side]]);
-    }
-  }
-  // Curled stem and stern posts. The bow carries a small silver moon.
-  for (const [t, high] of [[1, 0.13], [-1, 0.06]]) {
-    const { x, rail } = hull(t);
-    b.paint("#e3ae48", METAL, 0.08).at(translate(x, rail - 0.05, 0), () => b.lathe([[0.03, 0], [0.026, high], [0.04, high + 0.02], [0.03, high + 0.05], [0, high + 0.065]], 12));
-  }
-  b.paint("#e8eefc", METAL, 0.5).at(multiply(translate(hull(1).x, hull(1).rail + 0.2, 0), turn(Math.PI / 2), nod(Math.PI / 2)), () => {
-    b.raise(crescent(0.075), -0.014, 0.014, { bevel: 0.005 });
-    b.sheet(crescent(0.075), -0.014, true);
-  });
-}
+/** What the brass key leaves on the floor, without its bow. It follows assets/baku/key_prop.js, whose back points up here. */
+const KEY_PRINT = [[-0.1, -0.023], [0.152, -0.023], [0.152, -0.07], [0.18, -0.07], [0.18, -0.142], [0.214, -0.142], [0.214, -0.092], [0.232, -0.092], [0.232, -0.132], [0.262, -0.132],
+  [0.262, -0.023], [0.29, -0.023], [0.29, 0.023], [-0.1, 0.023]];
 
 /** The parts shared by every card. */
 export function buildParts() {
   const white = "#ffffff"; // Tinted when drawn.
   return {
-    table: part((b) => b.paint("#472b1a", WOOD).quad([[-60, 0, -60], [60, 0, -60], [60, 0, 60], [-60, 0, 60]], [[0, 1, 0]])),
+    table: part((b) => b.paint("#4c3425", WOOD).quad([[-60, 0, -60], [60, 0, -60], [60, 0, 60], [-60, 0, 60]], [[0, 1, 0]])),
     slot: part((b) => {
       const frame = (half, radius, width, high) => {
         const outer = roundedBox(half, half, radius), inner = roundedBox(half - width, half - width, radius - width);
@@ -773,43 +784,22 @@ export function buildParts() {
           b.quad([[outer[i][0], high, outer[i][1]], [outer[j][0], high, outer[j][1]], [inner[j][0], high, inner[j][1]], [inner[i][0], high, inner[i][1]]], [[0, 1, 0]]);
         });
       };
-      b.paint("#140a05").sheet(roundedBox(HALF - 0.05, HALF - 0.05, 0.27), 0.003);
+      b.paint("#2b1a11").sheet(roundedBox(HALF - 0.05, HALF - 0.05, 0.27), 0.003);
       b.paint("#c0923f", METAL);
       frame(HALF - 0.05, 0.27, 0.055, 0.007);
       frame(HALF - 0.24, 0.16, 0.022, 0.007);
       for (const x of [-1, 1]) for (const z of [-1, 1]) b.at(translate(x * (HALF - 0.48), 0, z * (HALF - 0.48)), () => b.sheet(diamond(0.1), 0.007));
     }),
 
-    // Edges, with the way through towards -z.
-    posts: part((b) => {
-      for (const x of [-1, 1]) {
-        b.paint(white, METAL).at(translate(x * 0.43, 0, 0), () => {
-          b.raise(octagon(0.085), 0, 0.29, { bevel: 0.03 });
-          b.at(translate(0, 0.28, 0), () => b.lathe([[0.03, 0], [0.055, 0.03], [0.045, 0.075], [0, 0.1]], 12));
-        });
-      }
-    }),
-    // A bar with an arched top, that sinks out of the way.
-    arch: part((b) => {
-      const top = Array.from({ length: 13 }, (_, i) => [-0.4 + (0.8 * i) / 12, 0.13 + 0.08 * Math.sin((Math.PI * i) / 12)]);
-      const outline = [...top, [0.4, 0], [-0.4, 0]];
-      b.paint(white, METAL).at(nod(Math.PI / 2), () => b.raise(outline.map(([x, y]) => [x, -y]), -0.05, 0.05, { bevel: 0.015 }));
-      b.at(nod(Math.PI / 2), () => b.sheet(outline.map(([x, y]) => [x, -y]), -0.05, true));
-      for (const x of [-0.27, 0, 0.27]) b.box(x - 0.022, x + 0.022, 0, 0.17 + (x === 0 ? 0.05 : 0.02), -0.07, 0.07, 0.01);
-    }),
-    chevron: part((b) => b.paint(white, METAL).raise(CHEVRON, 0, 0.05, { bevel: 0.016 })),
-    // Half of a pair of doors, reaching from its post at x = 0 to the middle.
-    leaf: part((b) => {
-      b.paint(white, METAL).box(0, 0.425, 0, 0.27, -0.095, 0.095, 0.028);
-      for (const x of [0.1, 0.32]) b.box(x - 0.03, x + 0.03, 0, 0.29, -0.112, 0.112, 0.012);
-    }),
-    bracket: part((b) => {
-      b.paint(white, METAL).box(-0.06, 0.04, 0, 0.3, -0.13, 0.13, 0.025);
-      for (const z of [-0.105, 0.105]) b.box(0.03, 0.19, 0, 0.2, z - 0.035, z + 0.035, 0.015);
-    }),
     latch: part((b) => {
       b.paint(white, METAL).at(translate(0, 0.24, 0), () => b.raise(octagon(0.165), 0, 0.075, { bevel: 0.02 }));
       b.paint("#1b1007").box(-0.024, 0.024, 0.31, 0.32, -0.08, 0.08);
+    }),
+    // Lights the posts and the doorstep of the one gate that stands open.
+    gateLight: part((b) => {
+      b.paint("#ffbe2a", PLAIN, 0.8);
+      for (const x of [-0.43, 0.43]) b.at(translate(x, 0, 0), () => b.lathe([[0.038, 0.3], [0.056, 0.33], [0.034, 0.362], [0, 0.4]], 6, true));
+      b.paint("#ffbe2a", PLAIN, 0.35).box(-0.35, 0.35, 0, 0.012, -0.022, 0.022);
     }),
     // Two rails for amber ink and one heavy bar for moon ink, each with what is left on the floor without it.
     amber: part((b) => {
@@ -849,20 +839,6 @@ export function buildParts() {
       b.paint(white, PLAIN);
       standing(b, lancet(SLIT - 0.05, 0.22, 0.4), -0.012, 0.012);
     }),
-    // Half of a pair of obsidian doors, from its post at x = 0 to the middle, and one silver post.
-    umbraLeaf: part((b) => {
-      b.paint("#120f1c", PLAIN, 0).box(0, 0.4, 0, 0.36, -0.075, 0.075, 0.022);
-      b.paint("#c9cfdf", METAL, 0.1);
-      for (const y of [0.045, 0.3]) b.box(0.02, 0.4, y, y + 0.03, -0.092, 0.092, 0.008);
-      b.box(0.375, 0.402, 0.02, 0.38, -0.092, 0.092, 0.008);
-      b.at(translate(0.2, 0.375, 0), () => b.raise(diamond(0.055), -0.03, 0.03, { bevel: 0.012 }));
-    }),
-    umbraPost: part((b) => {
-      b.paint("#1a1628").raise(octagon(0.095), 0, 0.4, { bevel: 0.03 });
-      b.paint("#cfd5e4", METAL, 0.12);
-      for (const y of [0, 0.33]) b.at(translate(0, y, 0), () => b.lathe([[0.115, 0], [0.115, 0.03], [0.1, 0.045]], 8, true));
-      b.at(translate(0, 0.39, 0), () => b.lathe([[0.05, 0], [0.065, 0.035], [0.03, 0.09], [0, 0.16]], 8, true));
-    }),
     // Lies in the open doorway.
     umbraSill: part((b) => {
       b.paint("#8f63ff", PLAIN, 0.7).box(-0.32, 0.32, 0, 0.016, -0.03, 0.03);
@@ -893,57 +869,6 @@ export function buildParts() {
         b.paint(hex, PLAIN, 0.1).at(multiply(translate(x, 0, z), scale(1, 0.6, 1)), () => b.lathe(Array.from({ length: 6 }, (_, i) => [r * Math.cos((i * Math.PI) / 10), r * Math.sin((i * Math.PI) / 10)]), 16));
       }
     }),
-    // The lantern on the table, and its light.
-    lantern: part((b) => {
-      b.paint("#8a5f1c", METAL).lathe([[0.32, 0], [0.33, 0.035], [0.31, 0.07], [0.235, 0.1], [0.225, 0.15], [0.25, 0.17], [0.25, 0.2], [0.18, 0.215]], 32);
-      b.paint("#d9a441", METAL);
-      for (let i = 0; i < 6; i++) b.at(multiply(turn(((i + 0.5) * Math.PI) / 3), translate(0.212, 0, 0)), () => b.lathe([[0.024, 0.19], [0.018, 0.24], [0.018, 0.64], [0.026, 0.68]], 8));
-      for (const y of [0.3, 0.55]) b.ring(0.205, 0.226, y, y + 0.02, 24);
-      b.paint("#a87626", METAL).lathe([[0.2, 0.665], [0.27, 0.67], [0.275, 0.7], [0.2, 0.76], [0.105, 0.86], [0.1, 0.9], [0.125, 0.915], [0.12, 0.94], [0.05, 0.975], [0, 0.985]], 32);
-      b.paint("#e8b545", METAL).at(multiply(translate(0, 1.04, 0), nod(Math.PI / 2)), () => b.ring(0.07, 0.092, -0.012, 0.012, 24));
-      // A hood on the far side, so that it plainly points at the card.
-      b.at(translate(0.235, 0, 0), () => b.at(multiply(translate(0, 0.44, 0), roll(-Math.PI / 2)), () => b.ring(0.125, 0.165, -0.02, 0.075, 24)));
-    }),
-    lanternFlame: part((b) => {
-      b.paint("#ffb648", PLAIN, 1.5).lathe([[0.17, 0.2], [0.185, 0.3], [0.185, 0.56], [0.17, 0.665]], 24);
-      b.paint("#fff0c0", PLAIN, 2.4).at(translate(0.31, 0.44, 0), () => b.at(roll(-Math.PI / 2), () => b.disc(0.12, 0, 24)));
-    }),
-    skiff: part(skiffHull),
-    // The tide's compass on the table: a silver dish with a crescent moon, engraved waves, and a needle to the right.
-    moonDial: part((b) => {
-      b.paint("#5f6a80", METAL).lathe([[0.47, 0], [0.48, 0.03], [0.46, 0.075], [0.42, 0.09], [0.405, 0.06], [0.39, 0.05]], 48);
-      b.paint("#131b3a").disc(0.395, 0.05, 48);
-      b.paint("#aab6d0", METAL, 0.1).ring(0.335, 0.35, 0.05, 0.062, 48);
-      for (let i = 0; i < 24; i++) b.at(multiply(turn((i * Math.PI) / 12), translate(0, 0, -0.372)), () => b.box(-0.006, 0.006, 0.05, 0.062, i % 6 ? -0.012 : -0.022, 0.014));
-      for (const z of [0.13, 0.19]) {
-        const wave = (y) => Array.from({ length: 17 }, (_, i) => [-0.16 + i * 0.03, z + y + 0.018 * Math.sin(i * 1.18)]);
-        b.paint("#6fa6d8", METAL, 0.3).raise([...wave(-0.008), ...wave(0.008).reverse()], 0.05, 0.064);
-      }
-      b.paint("#dfe7f7", METAL, 0.2).raise([[0.3, -0.055], [0.62, 0], [0.3, 0.055], [0.345, 0]], 0.085, 0.115, { bevel: 0.012 });
-    }),
-    moonCrescent: part((b) => {
-      b.paint("#dbe6ff", METAL, 0.62).at(translate(-0.02, 0, -0.05), () => b.raise(crescent(0.235), 0.05, 0.16, { bevel: 0.04 }));
-      b.paint("#f4f8ff", PLAIN, 0.9).at(translate(0.1, 0, -0.05), () => b.raise(diamond(0.045), 0.05, 0.1, { bevel: 0.014 }));
-    }),
-    // Runs out over the card's margin to the middle of the gap between two cards.
-    bridge: part((b) => {
-      b.paint(white, METAL);
-      for (let z = 0.03; z > -0.37; z -= 0.082) b.box(-0.3, 0.3, 0, 0.045, z - 0.068, z, 0.008);
-      const from = 0.07, to = -0.375, arch = Array.from({ length: 13 }, (_, i) => {
-        const t = i / 12;
-        return [from + (to - from) * t, 0.1 + 0.15 * Math.sin(Math.PI * t)];
-      });
-      for (const x of [-0.345, 0.345]) {
-        // Each rail is an arch seen from the side.
-        b.at(multiply(translate(x, 0, 0), turn(Math.PI / 2), nod(Math.PI / 2)), () => {
-          const outline = [...arch, ...[...arch].reverse().map(([z, y]) => [z, Math.max(y - 0.085, 0.02)])].map(([z, y]) => [z, -y]);
-          b.raise(outline, -0.04, 0.04, { bevel: 0.012 });
-          b.sheet(outline, -0.04, true);
-        });
-        for (const z of [from, to + 0.03]) b.at(translate(x, 0, z), () => b.lathe([[0.07, 0], [0.07, 0.13], [0.045, 0.15], [0.065, 0.185], [0.045, 0.23], [0, 0.245]], 14));
-      }
-    }),
-
     // Floor features that change.
     seal: part((b) => {
       b.paint("#a86f12", METAL).raise(diamond(0.375), 0, 0.03, { bevel: 0.012 });
@@ -952,6 +877,16 @@ export function buildParts() {
         b.paint("#7a4300").raise(CROWN.map(([x, z]) => [x * 0.95, z * 1.0]), 0.05, 0.07);
         b.paint("#fff8dc", PLAIN, 0.6).raise(CROWN.map(([x, z]) => [x * 0.78, z * 0.74 + 0.004]), 0.07, 0.105, { bevel: 0.012 });
       });
+    }),
+    // The Ancient Obelisk: carved amethyst on a stepped foot, in gold bands, with a crescent on its tip.
+    obelisk: part((b) => {
+      b.paint("#5c5370").raise(octagon(0.35), 0, 0.045, { bevel: 0.012 }).raise(octagon(0.25), 0.045, 0.085, { bevel: 0.012 });
+      b.paint("#e0a93c", METAL, 0.25).ring(0.285, 0.31, 0.045, 0.058, 24);
+      b.at(turn(Math.PI / 4), () => {
+        b.paint("#7a35dc", PLAIN, 0.26).lathe([[0.15, 0.085], [0.125, 0.2]], 4, true).lathe([[0.121, 0.225], [0.088, 0.4]], 4, true).lathe([[0.084, 0.42], [0.066, 0.5], [0, 0.58]], 4, true);
+        b.paint("#f0b445", METAL, 0.35).lathe([[0.132, 0.2], [0.14, 0.206], [0.137, 0.225], [0.12, 0.23]], 4, true).lathe([[0.094, 0.4], [0.1, 0.405], [0.097, 0.42], [0.08, 0.425]], 4, true);
+      });
+      b.paint("#ffdf8a", METAL, 0.7).at(multiply(translate(0, 0.655, 0.016), nod(-Math.PI / 2), turn(Math.PI / 2)), () => b.raise(crescent(0.1), 0, 0.032, { bevel: 0.008 }));
     }),
     vault: part((b) => {
       b.paint("#c0923f", METAL).raise(diamond(0.375), 0, 0.03, { bevel: 0.012 });
@@ -984,75 +919,23 @@ export function buildParts() {
     lidRim: part((b) => b.paint("#9a4a20", METAL).ring(0.395, 0.44, 0, 0.05, 40)),
     rivet: part((b) => b.paint(white, METAL).lathe([[0.085, 0], [0.085, 0.02], [0.06, 0.05], [0, 0.062]], 14)),
 
-    // The traveller, facing -z, and what it finds.
-    pawn: part((b) => {
-      b.paint("#6e4715", METAL).lathe([[0.245, 0], [0.255, 0.02], [0.255, 0.045], [0.235, 0.06]], 32);
-      b.paint("#fff6e2").lathe([[0.237, 0.06], [0.222, 0.078], [0.172, 0.085]], 32, true);
-      b.paint("#c4201a", PLAIN, 0.06).lathe([[0.185, 0.08], [0.178, 0.13], [0.15, 0.24], [0.118, 0.35], [0.1, 0.42]], 28);
-      b.paint("#fff6e2");
-      // The open front of the cloak, and its hem.
-      b.raise([[-0.055, -0.165], [0.055, -0.165], [0.05, -0.09], [-0.05, -0.09]], 0.09, 0.3, { bevel: 0.01 });
-      b.lathe([[0.19, 0.082], [0.194, 0.1], [0.181, 0.12]], 28);
-      b.paint("#e0ab42", METAL).lathe([[0.1, 0.405], [0.128, 0.42], [0.128, 0.44], [0.085, 0.462]], 24);
-      b.paint("#fff6e2").lathe([[0.08, 0.455], [0.112, 0.5], [0.116, 0.54], [0.09, 0.59], [0.045, 0.615], [0, 0.622]], 24);
-      b.paint("#c4201a").at(translate(0, 0.615, 0), () => b.lathe([[0.04, 0], [0.034, 0.022], [0, 0.045]], 12));
-      // A lantern, held out in front.
-      b.paint("#6e4715", METAL).box(-0.062, 0.062, 0.225, 0.245, -0.292, -0.168).box(-0.062, 0.062, 0.375, 0.4, -0.292, -0.168, 0.008);
-      b.paint("#ffc65a", PLAIN, 2.2).box(-0.05, 0.05, 0.245, 0.375, -0.28, -0.18);
+    // Under the mouse, and where the traveller is on the way to: a thin frame round a room, and a ring.
+    cursor: part((b) => {
+      const frame = (half, wide) => {
+        const outer = roundedBox(half, half, 0.1), inner = roundedBox(half - wide, half - wide, 0.1 - wide);
+        outer.forEach((_, i) => {
+          const j = (i + 1) % outer.length, up = ([x, z]) => [x, 0, z];
+          b.quad([up(outer[i]), up(outer[j]), up(inner[j]), up(inner[i])], [[0, 1, 0]]);
+        });
+      };
+      b.paint(white, PLAIN);
+      frame(0.42, 0.026);
     }),
-    // The Glass Wraith, also facing -z. It hangs above the floor: a cut-crystal cloak that ends in shards, with a tall crest.
-    wraith: part((b) => {
-      const shard = (x, z, low, high, wide, lean = 0, out = 0) => b.at(multiply(translate(x, low, z), turn(out), nod(lean)), () => {
-        b.lathe([[0, 0], [wide, (high - low) * 0.35], [0, high - low]], 4, true);
-      });
-      b.paint("#2ea6d6", CRYSTAL, 0.02).lathe([[0.05, 0.1], [0.168, 0.145], [0.178, 0.2], [0.112, 0.38], [0.066, 0.49]], 8, true);
-      b.paint("#5fcdea", CRYSTAL, 0.08);
-      for (let i = 0; i < 8; i++) {
-        const angle = ((i + 0.5) * Math.PI) / 4, long = i % 2 ? 0.035 : 0.075;
-        b.at(translate(Math.cos(angle) * 0.135, 0, Math.sin(angle) * 0.135), () => b.lathe([[0, long], [0.052, 0.165], [0, 0.215]], 4, true));
-      }
-      // Two long tails of the cloak stream out behind.
-      for (const x of [-0.075, 0.075]) shard(x, 0.13, 0.1, 0.4, 0.05, -0.42);
-      b.paint("#dfe9f7", METAL, 0.2).ring(0.062, 0.118, 0.455, 0.49, 8);
-      for (const x of [-1, 1]) b.at(multiply(translate(x * 0.135, 0.42, 0), roll(x * -0.5)), () => b.lathe([[0, -0.03], [0.05, 0.01], [0, 0.085]], 4, true));
-      b.paint("#a5ecfb", CRYSTAL, 0.12).lathe([[0, 0.475], [0.082, 0.55], [0.078, 0.6], [0.035, 0.665], [0, 0.68]], 6, true);
-      // The crest: five blades in a fan, the middle one highest.
-      b.paint("#c9f6ff", CRYSTAL, 0.25);
-      for (const k of [-2, -1, 0, 1, 2]) {
-        b.at(multiply(translate(k * 0.032, 0.61, 0.012), roll(-k * 0.36)), () => b.lathe([[0, 0], [0.024, 0.05], [0, 0.235 - Math.abs(k) * 0.045]], 4, true));
-      }
-      // Its eyes, and a cold spark that it holds before it.
-      b.paint("#ffffff", CRYSTAL, 1.6);
-      for (const x of [-0.03, 0.03]) b.box(x - 0.011, x + 0.011, 0.572, 0.592, -0.083, -0.062);
-      b.at(translate(0, 0.33, -0.205), () => b.lathe([[0, -0.055], [0.04, 0], [0, 0.065]], 4, true));
-    }),
+    target: part((b) => b.paint(white, PLAIN).ring(0.9, 1, 0, 0.012, 48)),
     // Lies round the foot of whichever traveller has the next move.
     focus: part((b) => {
       b.paint(white, PLAIN).ring(0.285, 0.318, 0, 0.014, 40);
       for (let i = 0; i < 4; i++) b.at(multiply(turn((i * Math.PI) / 2), translate(0, 0, -0.34)), () => b.raise([[-0.036, 0.012], [0, -0.036], [0.036, 0.012]], 0, 0.014));
-    }),
-    // A Looking-Glass Portal: an eight-sided frame of silver set with amethysts, and what fills it when it shows nothing.
-    portalFrame: part((b) => {
-      const band = (inner, outer, low, high, slope = 0.02) => {
-        const [a, c, d] = [octagon(outer), octagon(outer - slope), octagon(inner)];
-        a.forEach((_, i) => {
-          const j = (i + 1) % 8, angle = ((i + 1) * Math.PI) / 4, out = [Math.cos(angle), 0, Math.sin(angle)], up = (points, k, y) => [points[k][0], y, points[k][1]];
-          b.quad([up(a, i, low), up(a, j, low), up(c, j, high), up(c, i, high)], [[out[0] * 0.8, 0.6, out[2] * 0.8]]);
-          b.quad([up(c, i, high), up(c, j, high), up(d, j, high - 0.01), up(d, i, high - 0.01)], [[-out[0] * 0.12, 0.99, -out[2] * 0.12]]);
-          b.quad([up(d, i, low), up(d, j, low), up(d, j, high - 0.01), up(d, i, high - 0.01)], [out.map((n) => -n)]);
-        });
-      };
-      b.paint("#c3cbe0", METAL, 0.04);
-      band(HOLE + 0.028, 0.475, 0, 0.046);
-      b.paint("#8d5cf0", GLASS, 0.55);
-      band(HOLE, HOLE + 0.03, 0, 0.056, 0.008);
-      for (let i = 0; i < 8; i++) {
-        const angle = ((i + 0.5) * Math.PI) / 4, long = i % 2;
-        b.at(multiply(translate(Math.cos(angle) * 0.428, 0.036, Math.sin(angle) * 0.428), turn(angle)), () => {
-          b.paint("#e9eefa", METAL, 0.1).lathe([[0.045, 0], [0.04, 0.018], [0.03, 0.022]], 8, true);
-          b.paint(long ? "#b98cff" : "#8347f0", GLASS, 0.6).lathe([[0.032, 0.018], [0.027, 0.036], [0, 0.05]], 6, true);
-        });
-      }
     }),
     portalShut: part((b) => {
       b.paint("#150c28").sheet(octagon(HOLE + 0.004), 0.004);
@@ -1085,15 +968,10 @@ export function buildParts() {
       b.paint("#6d3f08", METAL);
       ball(-band, band);
     }),
-    key: part((b) => {
-      b.paint("#ffc42e", METAL, 0.28);
-      b.at(translate(-0.17, 0, 0), () => b.ring(0.062, 0.135, -0.03, 0.03, 24));
-      b.raise(KEY_OUTLINE, -0.026, 0.026, { bevel: 0.01, under: true });
-      b.sheet(KEY_OUTLINE, -0.026, true);
-    }),
     keyPrint: part((b) => {
       b.paint("#a98c62");
-      b.at(translate(-0.17, 0, 0), () => b.ring(0.08, 0.115, 0, 0.006, 20)).sheet(KEY_OUTLINE, 0.006);
+      for (const [x, z] of [[-0.245, 0], [-0.165, 0.063], [-0.165, -0.063]]) b.at(translate(x, 0, z), () => b.ring(0.036, 0.074, 0, 0.006, 16));
+      b.sheet(KEY_PRINT, 0.006);
     }),
     // One corner of the glass's frame, drawn for the corner at -x, -z.
     corner: part((b) => b.paint("#dcae4c", METAL).raise([[-0.045, -0.045], [0.5, -0.045], [0.5, 0.05], [0.05, 0.05], [0.05, 0.5], [-0.045, 0.5]], -0.012, 0.075, { bevel: 0.018 })),

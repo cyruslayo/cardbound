@@ -1,11 +1,20 @@
 // Draws a scene in passes: its depth as the lantern sees it, the lit table with those shadows, and what lies below each
-// open Pinhole. Glass, mist and light are laid over that at the end.
+// open Pinhole. Glass, mist and light are laid over that. All of it goes into a picture that holds more light than a screen
+// can show, which is then given its bloom and developed.
 
-import { BEAM, BELOW, FOG, MOTE, NOISE_SIZE, OPENING, SHADOW, SHAFT, SOLID, SPARK, VEIL, WATER, link } from "./gl_shaders.js";
-import { STRIDE, buildParts } from "./gl_meshes.js";
-import { lookAt, multiply, normalize, orthographic } from "./gl_math.js";
+import { BANKS, BEAM, BELOW, BLUR, BRIGHT, DEVELOP, FOG, MOTE, NOISE_SIZE, OPENING, SEA, SHADOW, SHAFT, SOLID, SPARK, VEIL, WATER, link } from "./gl_shaders.js";
+import { toCorners } from "./gl_gltf.js";
+import { CRYSTAL, MODEL, STRIDE, buildParts, useKit } from "./gl_meshes.js";
+import { lookAt, multiply, normalize, orthographic, translate } from "./gl_math.js";
+import { Atlas, SEA_EDGE, SEA_LEVEL } from "./gl_atlas.js";
 import { Scene } from "./gl_scene.js";
 
+/** What to ask a canvas for. It only receives the finished picture, so it needs nothing of its own. */
+export const CONTEXT = { antialias: false, depth: false, stencil: false, alpha: false };
+/** Bloom is worked out at this share of the width and height. */
+const BLOOM = 1 / 4;
+/** Where the picture, and its bloom, are bound while they are read. */
+const PICTURE = 2, GLOW = 3;
 const SHADOW_SIZE = 2048;
 /** Towards the lantern: beyond the table's top left corner. */
 const TO_LIGHT = normalize([-0.52, 0.8, -0.36]);
@@ -16,6 +25,63 @@ const SHAFTS = [
 ];
 const MOTES = 36;
 
+/** The miniatures made in Baku, by file (see assets/baku/). */
+export const MODELS = ["cartographer", "skiff", "lantern_prop", "moon_prop", "wraith", "key_prop", "arch_kit", "observatory_props", "atlas_props"];
+/** How deep the skiff floats. Its model stands on its keel, and everything else measures from the water. */
+const DRAUGHT = 0.045;
+/** Which meshes of which model make each part of the scene. */
+const MODEL_PARTS = {
+  pawn: ["cartographer", ["cartographer"]],
+  skiff: ["skiff", ["skiff"], translate(0, -DRAUGHT, 0)],
+  lantern: ["lantern_prop", ["lantern"]],
+  lanternFlame: ["lantern_prop", ["flame"]],
+  moonDial: ["moon_prop", ["astrolabe"]],
+  moonCrescent: ["moon_prop", ["crescent"]],
+  // Its shell is clear, and its heart shines through that.
+  wraith: ["wraith", ["wraith"]],
+  wraithHeart: ["wraith", ["core"]],
+  // Hangs and turns about its middle.
+  key: ["key_prop", ["key"], translate(0, -0.043, 0)],
+  chart: ["observatory_props", ["chart"]],
+  dividers: ["observatory_props", ["dividers"]],
+  // What moves or changes colour. The rest of the kit is stamped into the cards.
+  arch: ["arch_kit", ["gate_arch"]],
+  chevron: ["arch_kit", ["gate_chevron"]],
+  leaf: ["arch_kit", ["door_leaf"]],
+  umbraLeaf: ["arch_kit", ["umbra_leaf"]],
+  bridge: ["arch_kit", ["bridge_deck"]],
+  portalGems: ["arch_kit", ["portal_gems"]],
+  // The landmarks of the Atlas, each apart from the lamp in it.
+  ...Object.fromEntries(["lighthouse", "spire_monument", "belfry_tower", "tidal_gate", "foundry_anvil", "confluence_cairn"].flatMap((name) => [
+    [name, ["atlas_props", [name], undefined, "body"]], ...(name === "foundry_anvil" ? [] : [[`${name}Lamp`, ["atlas_props", [name], undefined, "lamp"]]]),
+  ])),
+};
+const STAMPED = ["wall", "pillar", "gate_posts", "door_posts", "umbra_posts", "bridge_piers", "portal_frame"];
+/** Cut glass is lit in its own way. */
+const surfaceOf = (material) => (/crystal/i.test(material) ? CRYSTAL : MODEL);
+/** Keeps only the lamp of a landmark, or all but that. */
+function share(name, model, only) {
+  const LAMP = -1, { floats } = toCorners(model, [name], undefined, (material) => (/lamp glass/i.test(material) ? LAMP : MODEL)), kept = [];
+  for (let i = 0; i < floats.length; i += STRIDE) {
+    const lamp = floats[i + 11] === LAMP;
+    if (lamp === (only === "lamp")) kept.push(...floats.slice(i, i + 11), MODEL, floats[i + 12]);
+  }
+  if (!kept.length) throw new Error(`"${name}" has no ${only}`);
+  return { floats: kept };
+}
+
+/** The models' share of the scene's parts, ready to upload. `models` has each parsed .glb by its name in MODELS. */
+export function readParts(models) {
+  const read = (list) => Object.fromEntries(list.map(([part, [file, names, placing, only]]) => {
+    try {
+      return [part, only ? share(names[0], models[file], only) : toCorners(models[file], names, placing, surfaceOf)];
+    } catch (error) {
+      throw new Error(`${file}.glb can not be used: ${error.message}`, { cause: error });
+    }
+  }));
+  return { parts: read(Object.entries(MODEL_PARTS)), kit: read(STAMPED.map((name) => [name, ["arch_kit", [name]]])) };
+}
+
 export class Renderer {
   #gl;
   #programs;
@@ -25,17 +91,39 @@ export class Renderer {
   #shaftStrip;
   #motes;
   #parts;
+  #blank;
+  #screen = null;
+  #sea;
+  /** Whether the shadow map still holds the Atlas as it stands. */
+  #shadowed = false;
+  /** How light is stored, and what it is multiplied by there. */
+  #light;
   scene;
+  /** The table with the sea chart on it. Drawn instead of the scene, and never with it. */
+  atlas;
+  /** Whether to leave out bloom, softened edges and whatever else costs more than it shows. */
+  crisp = false;
+  /** How far the picture has sunk into the dark. */
+  shade = 0;
 
-  /** Throws if the browser can not do WebGL2. */
-  constructor(canvas) {
-    // The stencil buffer marks the Pinholes that can be seen through.
-    const gl = canvas.getContext("webgl2", { antialias: true, depth: true, stencil: true, alpha: false });
+  /**
+   * Throws if the browser can not do WebGL2. `corners` is what `readParts` made of the models. They are read before this, as
+   * a lost graphics context is rebuilt at once.
+   */
+  constructor(canvas, corners) {
+    const gl = canvas.getContext("webgl2", CONTEXT);
     if (!gl) throw new Error("WebGL2 is not available");
     this.#gl = gl;
     this.canvas = canvas;
-    this.#programs = { shadow: link(gl, SHADOW), solid: link(gl, SOLID), fog: link(gl, FOG), shaft: link(gl, SHAFT), mote: link(gl, MOTE), opening: link(gl, OPENING), below: link(gl, BELOW),
-      beam: link(gl, BEAM), veil: link(gl, VEIL), spark: link(gl, SPARK), water: null };
+    // Half floats hold any brightness. Without them, eight bits must do, with room left for what is brighter than paper.
+    const wide = gl.getExtension("EXT_color_buffer_float") ?? gl.getExtension("EXT_color_buffer_half_float");
+    this.packed = Boolean(gl.getExtension("EXT_color_buffer_float"));
+    this.#light = wide ? { format: gl.RGBA16F, range: 1 } : { format: gl.SRGB8_ALPHA8, range: 0.4 };
+    if (wide && !this.#holds(gl.RGBA16F)) this.#light = { format: gl.SRGB8_ALPHA8, range: 0.4 };
+    this.#programs = Object.fromEntries(Object.entries({ shadow: SHADOW, solid: SOLID, fog: FOG, shaft: SHAFT, mote: MOTE, opening: OPENING, below: BELOW,
+      beam: BEAM, veil: VEIL, spark: SPARK, bright: BRIGHT, blur: BLUR, develop: DEVELOP }).map(([name, source]) => [name, link(gl, source, this.#light.range)]));
+    for (const [name, source] of [["solidCrisp", SOLID], ["developCrisp", DEVELOP]]) this.#programs[name] = link(gl, source, this.#light.range, true);
+    this.#blank = gl.createVertexArray();
     this.#shadow = this.#makeShadowMap();
     this.#fogPlane = this.#flat(new Float32Array([-60, 0, -60, 60, 0, -60, 60, 0, 60, -60, 0, -60, 60, 0, 60, -60, 0, 60]), 3);
     this.#shaftStrip = this.#flat(new Float32Array(Array.from({ length: 17 }, (_, i) => [-1, i / 16, 1, i / 16]).flat()), 2);
@@ -43,14 +131,58 @@ export class Renderer {
     const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
     this.#noise = this.#makeNoise(random);
     this.#motes = this.#flat(new Float32Array(Array.from({ length: MOTES * 4 }, random)), 4);
-    this.#parts = Object.fromEntries(Object.entries(buildParts()).map(([name, builder]) => [name, this.#upload(builder)]));
+    this.#parts = Object.fromEntries(Object.entries({ ...buildParts(), ...corners.parts }).map(([name, builder]) => [name, this.#upload(builder)]));
+    useKit(corners.kit);
     this.scene = new Scene(this.#parts, (builder) => this.#upload(builder), (mesh) => this.#release(mesh));
+    this.atlas = new Atlas(this.#parts, (builder) => this.#upload(builder));
+    this.#sea = this.#flat(new Float32Array(Array.from({ length: 64 }, (_, i) => [0, 0, ...[i + 1, i].flatMap((k) => [Math.cos((k / 32) * Math.PI) * SEA_EDGE, Math.sin((k / 32) * Math.PI) * SEA_EDGE])])
+      .flatMap(([a, b, c, d, e, f]) => [a, SEA_LEVEL, b, c, SEA_LEVEL, d, e, SEA_LEVEL, f])), 3);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
   }
 
+  /** Lays the fog banks over the chart and its islands. Expects blending to be on, and depth not to be written. */
+  #drawBanks({ camera, time }) {
+    const gl = this.#gl, { program, at } = (this.#programs.banks ??= link(gl, BANKS, this.#light.range)), { atlas } = this;
+    gl.useProgram(program);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    gl.uniformMatrix4fv(at.uView, false, camera.view);
+    gl.uniform4fv(at["uBanks[0]"], atlas.banks);
+    gl.uniform2fv(at["uParting[0]"], atlas.parting);
+    gl.uniform1f(at.uTime, time);
+    gl.uniform1i(at.uNoise, 1);
+    gl.bindVertexArray(this.#sea.vao);
+    for (const height of [0.14, 0.36]) {
+      gl.uniform1f(at.uHeight, height);
+      gl.drawArrays(gl.TRIANGLES, 0, this.#sea.count);
+    }
+  }
+
+  /** The sea's program is made for the first look at the Atlas. */
+  #drawSea({ camera, light, time, warmth }) {
+    const gl = this.#gl, { program, at } = (this.#programs.sea ??= link(gl, SEA, this.#light.range)), { atlas } = this;
+    gl.useProgram(program);
+    gl.uniformMatrix4fv(at.uView, false, camera.view);
+    gl.uniformMatrix4fv(at.uLight, false, light);
+    gl.uniform3fv(at.uEye, camera.eye);
+    gl.uniform3fv(at.uToLight, TO_LIGHT);
+    gl.uniform1i(at.uShadowMap, 0);
+    gl.uniform1i(at.uNoise, 1);
+    gl.uniform1f(at.uTime, time);
+    gl.uniform1f(at.uWarmth, warmth * (1 - 0.5 * atlas.dusk));
+    gl.uniform1f(at.uEdge, SEA_EDGE);
+    gl.uniform4fv(at["uIsles[0]"], atlas.isles);
+    gl.uniform4fv(at.uRing, atlas.ring);
+    gl.uniform3fv(at.uSweep, atlas.sweep);
+    gl.uniform4fv(at.uRisen, atlas.risen);
+    gl.uniform4fv(at.uBurning, atlas.burning);
+    gl.uniform1f(at.uDawn, atlas.dawn);
+    gl.bindVertexArray(this.#sea.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, this.#sea.count);
+  }
+
   /** The canals' program is made for the first card that has any. */
-  #waterProgram() { return (this.#programs.water ??= link(this.#gl, WATER)); }
+  #waterProgram() { return (this.#programs.water ??= link(this.#gl, WATER, this.#light.range)); }
 
   /** Draws every sheet of water in a list. What they share is set once. */
   #drawWater(sheets, { camera, light, time, warmth, deep }) {
@@ -75,6 +207,88 @@ export class Renderer {
       gl.bindVertexArray(mesh.vao);
       gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
     }
+  }
+
+  /** Whether a format can be drawn to. */
+  #holds(format) {
+    const gl = this.#gl, { frame, texture } = this.#target(format, 4, 4), status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(frame);
+    gl.deleteTexture(texture);
+    return status === gl.FRAMEBUFFER_COMPLETE || gl.isContextLost();
+  }
+
+  /** A picture to draw into, and to read from afterwards. Leaves it bound. */
+  #target(format, width, height) {
+    const gl = this.#gl, texture = gl.createTexture(), frame = gl.createFramebuffer();
+    gl.activeTexture(gl.TEXTURE0 + PICTURE);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, format, width, height);
+    for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    return { texture, frame, width, height };
+  }
+
+  /** The picture for a canvas of this size, with depth and the stencil that marks what can be seen through, and two small ones for bloom. */
+  #fit(width, height) {
+    const crisp = this.crisp, held = this.#screen;
+    if (held?.scene.width === width && held.scene.height === height && held.crisp === crisp) return held;
+    // Without bloom nothing reads the alpha, so a crisp picture needs only half the memory for the same range of light.
+    const gl = this.#gl, format = crisp && this.packed && this.#light.format === gl.RGBA16F ? gl.R11F_G11F_B10F : this.#light.format;
+    for (const { frame, texture } of this.#screen ? [this.#screen.scene, ...this.#screen.bloom] : []) {
+      gl.deleteFramebuffer(frame);
+      gl.deleteTexture(texture);
+    }
+    if (this.#screen) gl.deleteRenderbuffer(this.#screen.depth);
+    const small = [width, height].map((n) => Math.max(1, Math.round(n * BLOOM)));
+    const bloom = crisp ? [] : [this.#target(format, ...small), this.#target(format, ...small)], scene = this.#target(format, width, height), depth = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, width, height);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth);
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    if (status !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) throw new Error(`The picture is not complete: 0x${status.toString(16)}`);
+    return (this.#screen = { scene, bloom, depth, crisp });
+  }
+
+  /** Gives the finished scene its bloom, and develops it onto the canvas. */
+  #develop({ scene, bloom: [a, b] }) {
+    const gl = this.#gl, { bright, blur } = this.#programs, develop = a ? this.#programs.develop : this.#programs.developCrisp;
+    const pass = (target, { program, at }, from) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target?.frame ?? null);
+      gl.viewport(0, 0, target?.width ?? scene.width, target?.height ?? scene.height);
+      gl.useProgram(program);
+      gl.activeTexture(gl.TEXTURE0 + PICTURE);
+      gl.bindTexture(gl.TEXTURE_2D, from.texture);
+      gl.uniform1i(at.uScene, PICTURE);
+    };
+    const cover = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_STENCIL_ATTACHMENT]);
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(this.#blank);
+    if (a) {
+      pass(a, bright, scene);
+      cover();
+      pass(b, blur, a);
+      gl.uniform2f(blur.at.uStep, 1 / a.width, 0);
+      cover();
+      pass(a, blur, b);
+      gl.uniform2f(blur.at.uStep, 0, 1 / a.height);
+      cover();
+      gl.activeTexture(gl.TEXTURE0 + GLOW);
+      gl.bindTexture(gl.TEXTURE_2D, a.texture);
+    }
+    pass(null, develop, scene);
+    gl.uniform1f(develop.at.uShade, this.shade);
+    if (a) gl.uniform1i(develop.at.uBloom, GLOW);
+    cover();
+    // Nothing may be bound to read from while it is drawn to.
+    for (const unit of [PICTURE, GLOW]) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+    gl.bindVertexArray(null);
+    gl.enable(gl.DEPTH_TEST);
   }
 
   #upload({ floats }) {
@@ -196,9 +410,9 @@ export class Renderer {
    * What the brass lantern lights: first what lies on the floor, then, once the glass is drawn, mist, beams and glints.
    * All of it is a few small strips and patches, read against the depth of the solid table.
    */
-  #drawLight(camera, time, onFloor) {
-    const gl = this.#gl, { scene } = this, { beam, veil, spark } = this.#programs, sheet = scene.sheet;
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  #drawLight(scene, camera, time, onFloor) {
+    const gl = this.#gl, { beam, veil, spark } = this.#programs, sheet = scene.sheet;
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     gl.bindVertexArray(this.#shaftStrip.vao);
     const strip = () => gl.drawArrays(gl.TRIANGLE_STRIP, 0, this.#shaftStrip.count);
 
@@ -214,6 +428,8 @@ export class Renderer {
       strip();
     }
 
+    // Beams bloom, and their shadows do not.
+    if (!onFloor) gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
     gl.useProgram(beam.program);
     gl.uniformMatrix4fv(beam.at.uView, false, camera.view);
     gl.uniform1i(beam.at.uNoise, 1);
@@ -245,30 +461,35 @@ export class Renderer {
     }
   }
 
-  /** Draws the scene as posed. `time` is in seconds and only drives mist, dust and the lantern's warmth. */
-  draw(camera, time) {
-    const gl = this.#gl, { scene, canvas } = this, { shadow, solid, fog, shaft, mote } = this.#programs;
+  /** Draws the scene, or the Atlas, as posed. `time` is in seconds and only drives mist, dust and the lantern's warmth. */
+  draw(camera, time, scene = this.scene) {
+    const gl = this.#gl, { canvas, crisp } = this, { shadow, fog, shaft, mote } = this.#programs, solid = crisp ? this.#programs.solidCrisp : this.#programs.solid;
     const reach = Math.hypot(...scene.mat) + 2.6;
     const light = multiply(orthographic(reach, 1, 40), lookAt(TO_LIGHT.map((n) => n * 18), [0, 0, 0], [0, 1, 0]));
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.#shadow.frame);
-    gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(shadow.program);
-    gl.uniformMatrix4fv(shadow.at.uLight, false, light);
-    gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(1.2, 2);
-    for (const { mesh, model, shadow: casts } of scene.items) {
-      if (!casts) continue;
-      gl.uniformMatrix4fv(shadow.at.uModel, false, model);
-      gl.bindVertexArray(mesh.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    // Nothing on the Atlas moves while the Cartographer stands, so neither do its shadows.
+    if (!(scene === this.atlas && scene.steady && this.#shadowed)) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.#shadow.frame);
+      gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(shadow.program);
+      gl.uniformMatrix4fv(shadow.at.uLight, false, light);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1.2, 2);
+      for (const { mesh, model, shadow: casts } of scene.items) {
+        if (!casts) continue;
+        gl.uniformMatrix4fv(shadow.at.uModel, false, model);
+        gl.bindVertexArray(mesh.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      }
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      this.#shadowed = scene === this.atlas && scene.steady;
     }
-    gl.disable(gl.POLYGON_OFFSET_FILL);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const screen = this.#fit(canvas.width, canvas.height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, screen.scene.frame);
     gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.clearColor(0.05, 0.028, 0.018, 1);
+    gl.clearColor(0.0014, 0.0004, 0.0001, 0);
     gl.clearStencil(0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     gl.useProgram(solid.program);
@@ -283,11 +504,12 @@ export class Renderer {
     gl.uniform3fv(solid.at.uEye, camera.eye);
     gl.uniform3fv(solid.at.uToLight, TO_LIGHT);
     gl.uniform2fv(solid.at.uMat, scene.mat);
-    const warmth = 1 + 0.02 * Math.sin(time * 1.7) + 0.014 * Math.sin(time * 4.3 + 1);
+    const warmth = 1 + 0.3 * (scene.dawn ?? 0) + 0.02 * Math.sin(time * 1.7) + 0.014 * Math.sin(time * 4.3 + 1);
     gl.uniform1f(solid.at.uWarmth, warmth);
     gl.uniform4fv(solid.at.uLamp, scene.lamp ?? CLEAR);
     gl.uniform4fv(solid.at.uMoon, scene.moon ?? CLEAR);
     gl.uniform1f(solid.at.uDusk, scene.dusk);
+    gl.uniform3fv(solid.at.uMood, scene.mood);
     const paint = ({ mesh, model, tint, glow, alpha }) => {
       gl.uniformMatrix4fv(solid.at.uModel, false, model);
       gl.uniform4fv(solid.at.uTint, tint);
@@ -300,6 +522,10 @@ export class Renderer {
       this.#drawWater(scene.waters, { camera, light, time, warmth, deep: false });
       gl.useProgram(solid.program);
     }
+    if (scene === this.atlas) {
+      this.#drawSea({ camera, light, time, warmth });
+      gl.useProgram(solid.program);
+    }
     // The table comes last, so that no wood is worked out where a card hides it.
     paint({ mesh: this.#parts.table, model: IDENTITY, tint: CLEAR, glow: 0, alpha: 1 });
 
@@ -310,12 +536,15 @@ export class Renderer {
 
     gl.enable(gl.BLEND);
     gl.depthMask(false);
+    if (scene === this.atlas && scene.foggy) this.#drawBanks({ camera, time });
     const glows = scene.lamp || scene.moon;
     if (glows) {
-      this.#drawLight(camera, time, true);
+      this.#drawLight(scene, camera, time, true);
       gl.useProgram(solid.program);
     }
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    // Whatever is laid over the scene leaves how much that blooms as it is.
+    const over = () => gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    over();
     for (const item of scene.items) {
       if (item.alpha === 1) continue;
       if (item.whole) {
@@ -329,30 +558,31 @@ export class Renderer {
       paint(item);
     }
     if (glows) {
-      this.#drawLight(camera, time, false);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      this.#drawLight(scene, camera, time, false);
+      over();
     }
 
     gl.useProgram(fog.program);
     gl.uniformMatrix4fv(fog.at.uView, false, camera.view);
     gl.uniform2fv(fog.at.uMat, scene.mat);
+    gl.uniform3fv(fog.at.uMood, scene.mood);
     gl.uniform1i(fog.at.uNoise, 1);
     gl.bindVertexArray(this.#fogPlane.vao);
-    for (const [height, density, speed] of [[0.15, 0.4, 0.035], [0.65, 0.27, -0.05]]) {
+    for (const [height, density, speed] of [[0.15, 0.4, 0.035], [0.65, 0.27, -0.05]].slice(crisp ? 2 : 0)) {
       gl.uniform1f(fog.at.uHeight, height);
-      gl.uniform1f(fog.at.uDensity, density);
+      gl.uniform1f(fog.at.uDensity, density * (1 - 0.8 * (scene.dawn ?? 0)));
       gl.uniform2f(fog.at.uDrift, time * speed + height * 9, time * speed * 0.4);
       gl.drawArrays(gl.TRIANGLES, 0, this.#fogPlane.count);
     }
 
-    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
     gl.useProgram(shaft.program);
     gl.uniformMatrix4fv(shaft.at.uView, false, camera.view);
     gl.uniform3fv(shaft.at.uEye, camera.eye);
     gl.uniform1f(shaft.at.uTime, time);
     gl.uniform1i(shaft.at.uNoise, 1);
     gl.bindVertexArray(this.#shaftStrip.vao);
-    SHAFTS.forEach(({ from, to, width, strength }, i) => {
+    SHAFTS.slice(crisp ? 3 : 0).forEach(({ from, to, width, strength }, i) => {
       const sweep = Math.sin(time * 0.17 + i * 2.1) * 0.7;
       gl.uniform3fv(shaft.at.uFrom, from);
       gl.uniform3f(shaft.at.uTo, to[0] + sweep, to[1], to[2] - sweep * 0.5);
@@ -370,7 +600,7 @@ export class Renderer {
     gl.drawArrays(gl.POINTS, 0, this.#motes.count);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    gl.bindVertexArray(null);
+    this.#develop(screen);
   }
 }
 

@@ -33,7 +33,7 @@ blood build cardbound --emit cdylib --target wasm32-unknown-unknown -o ../web/ca
 
 ## Tests
 
-`blood test` **works natively on Windows**, from `cardbound/core`. All 246 test runs pass on the default
+`blood test` **works natively on Windows**, from `cardbound/core`. All 268 test runs (246, and 22 for the pathfinder) pass on the default
 engine (which is `native`). `--engine vm` also works but took over a minute for Checkpoint 2's 14 tests,
 and has not been run since, so use the default. Unchanged tests are reported as `cached`. Tests go in `*_tests.blood` and are left out of the build. A test that takes
 `(seed: u64)` runs 8 times, with seeds 0 to 7. One test may take 30 seconds, also when the PC is busy, so the proofs of the
@@ -172,6 +172,7 @@ const s = new Float32Array(e.memory.buffer, p, 30);      // make a new view ever
 | `load_card(handle, card_id) -> ok` | Deals a card fresh; returns 1, or 0 (and changes nothing) for an invalid handle or id |
 | `take_events(handle) -> bits` | Returns and clears the events since the last call |
 | `input(handle, action) -> bool` | 1 up, 2 right, 3 down, 4 left (on screen), 5 undo, 6 animated reset, 7 fold or unfold, 8 lay or lift the glass, 9 give the move to the other traveller. On a spread, 7 to 9 do nothing, 10 to 12 turn card 0 to 2 by hand, and 20 to 22 slide it (or swap a pair) |
+| `find_walk_path(handle, card, col, row, ptr, len) -> steps` | The shortest walk to a room, as one `input` action (1 to 4) a byte. It changes nothing. See *Tap to walk* |
 | `tick(handle, dt_ms) -> bool` | Advances the easing; `dt_ms` is limited to 0 to 50 |
 | `read_card_layout(handle, ptr, 250) -> count` | Writes the current card's 250 bytes, once per `load_card`; returns 0 on failure or for a spread |
 | `read_render_state(handle, ptr, 30) -> count` | Writes 30 floats; returns 0 on failure or for a spread |
@@ -326,36 +327,127 @@ Suit V runs beside the single-card engine and shares only `Level`, the artwork. 
 
 ## 3D host (WebGL2)
 
-Act One replaced the 2D canvas with WebGL2 and GLSL. There are no libraries, texture files or build step.
+Act One replaced the 2D canvas with WebGL2 and GLSL. There are no libraries, texture files or
+build step. The miniatures, walls, gates, doors and bridges come from `.glb` files made with Baku; the rest is built in code.
 Blood still decides everything; the host only draws the snapshots it reads.
 
 | File in `web/` | Job |
 | --- | --- |
 | `main.js` | Loads the wasm, input, HUD, saves, and keeps the on-table buttons over their cards |
 | `gl_math.js` | Matrices and easing |
-| `gl_meshes.js` | Builds all geometry in code: cards, walls, gates, doors, traveller and the rest |
+| `gl_meshes.js` | Builds each card: its sheet, water and signs in code, with walls, gates and doors stamped in from the kit |
+| `gl_gltf.js` | Reads `.glb` files, with no library |
+| `assets/*.glb` | The two travellers, skiff, lantern, astrolabe, key, table props, and the kit of walls, gates, doors, bridges and mirror frames |
 | `gl_shaders.js` | All GLSL, including the procedural wood, paper, slate and metal |
 | `gl_camera.js` | Diorama (57 degrees) and Overhead (87) views, orbit limits, automatic framing |
 | `gl_scene.js` | Turns a Blood snapshot into a list of meshes and matrices |
 | `gl_renderer.js` | The context and the drawing passes |
 
-- **Context:** `{ antialias: true, depth: true, stencil: true, alpha: false }`. The stencil buffer marks the Pinholes that
-  can be seen through (see below).
+- **Context:** no antialiasing, depth or stencil of its own: the scene is drawn into a texture that has them (see *Light and film*). The stencil
+  buffer marks the Pinholes that can be seen through (see below).
 - **Passes:** (1) depth from the lantern into a 2048 x 2048 shadow map; (2) solid objects, table last so hidden wood
   costs nothing, with 3x3 PCF shadows; (3) what lies below each open Pinhole; (4) the blended glass; (5) two fog sheets, light shafts
-  and dust motes.
+  and dust motes; (6) bloom, and the film curve that writes the canvas.
 - **Units:** 1 is one room; x right, y up, z towards the player. A card's back is its front rolled half a turn.
 - **Flips:** the tilt is `acos(flip scale x)`, negative once `flip_progress` reaches 0.5. Walls on the face turned
   down flatten, so the card can lie on the table; so does whatever a folded flap covers.
 - **Noise is read from a 256 x 256 table** made at start-up. Computing it per pixel cost 13 to 17 ms a frame on this PC's
   Intel UHD 620; the table brought that to about 8 to 10 ms at 1280 wide.
-- **Sharpness adapts:** if frames stay slow the canvas drops resolution, and tries again later.
+- **Sharpness adapts:** frames are judged 60 at a time. If over a tenth took more than 21 ms, the canvas drops a tenth of its resolution, down to
+  60%. After four smooth lots it tries a tenth more, and waits twice as long before each later try.
 - A lost graphics context is rebuilt. Without WebGL2 the page shows a message instead of the table.
 - **After changing files in `web/`, reload with Ctrl+F5.** The plain Python server lets browsers keep old modules, and a
   mix of old and new ones fails with a `SyntaxError` about a missing export.
 - **Testing in headless Edge:** `--use-angle=d3d11 --ignore-gpu-blocklist` uses the real GPU;
   `--use-angle=swiftshader --enable-unsafe-swiftshader` uses software, which works but says nothing about speed.
   Use `localhost` and a separate profile, so saves on `127.0.0.1` are never touched.
+
+## Miniatures (Milestone 1A)
+
+The traveller, skiff, lantern and moon astrolabe are sculpted in Baku and saved as `web/assets/*.glb`. **[BAKU_NOTES.md](BAKU_NOTES.md)** has the
+version, the commands, what Baku can and can not do, and each file's size. Nothing in `core/` changed, and playing needs only the `.glb` files.
+
+- **Rebuild:** `node assets/baku/build.mjs` from `cardbound/`, then raise `?v=` in `web/index.html`. **Check the files:** `node assets/baku/verify.mjs`.
+- **Loading:** `main.js` fetches all eight before it makes the renderer, with the same `?v=` as the scripts. A file that fails is tried once more. If
+  it fails again the title says `Could not start:` and names the file. There is no stand-in mesh.
+- **`gl_gltf.js`** reads the header, both chunks, node transforms, normals, UVs, vertex colours, 8, 16 and 32-bit indices, and material factors. It
+  refuses sparse accessors, outside files and required extensions it does not know. Embedded images are read but **not drawn**, and skins and
+  animations are left out; each gives a console warning. None of the files has any of these.
+- **Drawing:** the parts join the same vertex buffer as everything else, so they cast shadows and are hidden by walls and portals like any piece.
+  Surface 8 (`MODEL`) in the shader reads metalness and roughness from the corner.
+- **Motion** is still the renderer's: the files are static.
+- **Speed** on the UHD 620 in headless Edge, frames a second over 2.7 s, on mains power. The processor read 0.8 of its 2.0 GHz before and after with other programs
+  open, and a blank page reached only 52 to 54, so compare the columns rather than reading them as full speed:
+
+| Card | 1280x800, before | 1280x800, with miniatures | 1920x1080, before | 1920x1080, with miniatures |
+| --- | --- | --- | --- | --- |
+| XXXVI | 60 | 57 | 44 | 34 |
+| XLI | 54 | 60 | 38 | 40 |
+| LIV | 54 | 60 | 38 | 37 (at 80% sharpness) |
+
+At 1280 wide the median frame was 16.7 ms on both builds. **1080p missed the 50 to 60 target here, before and after.** On battery earlier, two runs of each gave
+40 to 48 everywhere, at both sizes and on both builds. One run with GPU timers, also on battery, gave these median milliseconds a frame, before and after: at 1280
+wide XXXVI 9.4 and 8.5, XLI 8.5 and 9.8, LIV 9.8 and 10.0; at 1080p 13.2 and 17.5, 17.7 and 21.2, 19.3 and 20.7. So the miniatures probably cost
+1 to 4 ms at 1080p. Time it again with the processor at full speed.
+
+## Light and film (Milestone 1B)
+
+- **Target:** `RGBA16F` with `DEPTH24_STENCIL8`, one sample a pixel. Without `EXT_color_buffer_float` it is `SRGB8_ALPHA8`, with light stored at 0.4 of
+  its strength so that glows still have room (tried in Edge with the extension hidden: no errors, and it looks almost the same). It is made again when the
+  canvas changes size, and after a lost context.
+- **Shading:** Cook-Torrance with GGX, Smith and Schlick, from each model's colour x baked occlusion, metalness and roughness. The lantern casts the 3x3 PCF
+  shadows; parchment bounce, a twilight sky and a cold rim fill in. The room that metal mirrors is worked out, not a texture.
+- **Alpha is not opacity in the scene target.** Each solid writes how much it blooms there, and blended things leave it alone
+  (`blendFuncSeparate`). That keeps bright parchment out of the bloom.
+- **Bloom:** a quarter of the width and height, one bright pass and two blur passes.
+- **Film:** bloom, exposure, vignette, Narkowicz's ACES fit, sRGB and dither in one pass, with FXAA. FXAA replaces the canvas's own antialiasing: four
+  samples in `RGBA16F` cost 5 to 10 ms on this GPU. It looks for edges in cheaply squeezed light and develops each pixel once; running the
+  film curve on every sample took 4.3 ms instead of 2.5.
+- **The kit is stamped into each card's one mesh** when the card is loaded, so walls, posts, piers and mirror frames cost no draw calls. Only leaves, arches
+  and signs that move or change colour are drawn by themselves. Calls a frame, 1A and 1B: V 36 and 39, XXXVI 64 and 68, XLI 35 and 41, LIV 119 and 115.
+- **Card XLVI's pale square** was the light of a Lantern Window with no window: the edge had no mesh on that side. Window edges are now always listed.
+
+**Cost** at 1280x800 (a 1280x622 canvas), from GPU timers: bright pass and both blurs 0.75 ms; film 2.5 ms, of which FXAA 0.95. So all of the post work is about
+3.3 ms, **over the 1 to 1.5 ms aimed for**; the bloom alone is within it.
+
+Measured in headless Edge on the UHD 620, on mains power. Windows reported a performance limit of 39%, so the processor ran at 0.8 to 1.5 of its 2.0 GHz,
+with other programs open. **Time it again with the processor at full speed.**
+
+Median GPU milliseconds a frame, sharpness pinned to 100%, one run each:
+
+| Card | 1280x800, 1A | 1280x800, 1B | 1920x1080, 1A | 1920x1080, 1B |
+| --- | --- | --- | --- | --- |
+| V | 9.6 | 16.3 | 23.2 | 30.3 |
+| XXXVI | 12.0 | 16.3 | 27.8 | 32.4 |
+| XLI | 11.5 | 16.9 | 26.9 | 34.9 |
+| LIV | 14.6 | 20.6 | 26.3 | 42.6 |
+
+So 1B costs 4 to 7 ms more a frame at 1280 and 5 to 16 ms at 1080p. Drawing the scene itself costs about the same; the rest is the `RGBA16F` target and the post work.
+
+Frames a second as played, with sharpness free to adapt, over 4 s: without pauses of over 100 ms / with them, then the sharpness. The pauses (3 to 8 in 4 s)
+came on both builds, and at 1080p on a blank page too.
+
+| Card | 1280x800, 1A | 1280x800, 1B | 1920x1080, 1A | 1920x1080, 1B |
+| --- | --- | --- | --- | --- |
+| V | 60 / 54, 100% | 60 / 50, 100% | 49 / 26, 80% | 34 / 18, 80% |
+| XXXVI | 60 / 46, 100% | 60 / 45, 100% | 41 / 17, 80% | 59 / 39, 60% |
+| XLI | 60 / 52, 100% | 60 / 42, 80% | 48 / 34, 80% | 47 / 20, 60% |
+| LIV | 56 / 35, 100% | 59 / 39, 60% | 59 / 41, 60% | 41 / 21, 60% |
+
+Between pauses 1B keeps 55 to 60 at 1280x800 by softening the heavy cards. **At 1080p neither build holds 55 here.**
+
+## Tap to walk (Milestone 1B)
+
+- **Rules stay in Blood.** `core/pathfind.blood` tries steps on a copy of the game, breadth first. A walk never passes through anything that would change the
+  table on the way (a spin, a flip, a bead, a key, a drift): such a room can only be its last step. The room is counted on the side that faces up, as
+  the player sees it. It returns 0 if there is no way, the traveller is there already, the card is won or the numbers are wrong. 75 bytes is always enough.
+- **In `main.js`** a tap sends a ray through the card tops (`screenToWorldRay` in `gl_camera.js`, `pick` in `gl_scene.js`), then takes a step every 115 ms.
+  Any tap, key or button stops the walk. **Taps while a card is turning are ignored**, as the finger could land on the wrong room. A test must wait until
+  `scene.busy` is false.
+- Under 10 px is a tap; more is a drag. Two fingers pinch. Two taps on bare wood within 350 ms look straight on again.
+- **Touch screens and narrow windows** hide the arrow pad behind `Pad` and put the buttons in one pill.
+- **Checked** with pointer clicks and touches alone: I, V and XXXVII by taps on rooms only; XIII, XXV and XLIX with taps and their own Fold, turn and slide
+  buttons. One card of each suit was won by keyboard. 54 puzzles gave the same states on the old and new wasm through 99,156 random moves on the final build.
 
 ## Pinhole portals (Act Two)
 
@@ -483,6 +575,78 @@ Everything new is off unless a spread sets `lantern` or `tide` or has the tiles 
 | LII | 60 | 51 |
 | LIV | 60 | 53 |
 
+## The Sunken Atlas (Milestone 2A)
+
+- **The engine** is `core/atlas.blood`: ten `Shrine`s (four in Milestone 2A) of a card and a secret par. They are not in `CARDS`, so the Archive's ids 0 to 53 and
+  everything counted over them stay as they were. `load_atlas_shrine(handle, id)` deals one, and from then on every reader for a single card,
+  `input`, `tick` and `init` work on it. `load_card` leaves the Atlas again.
+- **Two ways to win.** Tile 15 is `SECRET_EXIT`, drawn `Z`. Which exit was reached is worked out from the tile under the pawn
+  (`Level.win_kind`, exported as `atlas_win_kind`: 0, 1 Beacon, 2 obelisk), so undo and reset need not know of it. The event `SECRET_WIN`
+  (524288) comes along with `WIN`. The solver takes the goal as an argument: `explore_for(allowed, goal)`.
+- **Shrine I needs one thing its blueprint did not have.** The lantern only shines from the left of the screen, so turning the card puts the beam
+  out, and that alone would open the violet door. A room of Dense Mist before the door, which can not be walked while it is dark, closes that way.
+  `core/atlas_tests.blood` proves both halves: without the mist a spin is enough, and with it only the Cartographer's shadow will do.
+- **Tap to walk will not solve a shrine.** In the Atlas (`find_plain_route`) a route never leads through an Umbral Door that is shut when the
+  walk begins. Otherwise one tap on the exit would walk through the beam by itself. The Archive still uses `find_route`.
+- **One canvas, two scenes.** `web/gl_atlas.js` fills the same lists as `gl_scene.js` does, and `renderer.draw(camera, time, scene)` draws one of
+  the two. In a shrine nothing of the Atlas is posed or drawn. The dive is two halves of 230 and 170 ms with the switch in the dark between them.
+- **Fog as one sheet.** A patch with its own noise for each layer of each bank overlapped up to 11 deep. All banks are now in the shader `BANKS`, on two
+  planes, where only the nearest bank counts. The Atlas also keeps its shadow map from frame to frame while the Cartographer stands.
+- **`Visuals: Crisp`** has no bloom, no FXAA, no room fog and no light shafts (the fog banks of the Atlas stay), one shadow sample in place of nine, and an R11F_G11F_B10F target of half
+  the size. It draws one pixel for each CSS pixel at most, and 0.85 of that in a window wider than 1440 (1632 across at 1920), and
+  never changes that size, where `High` lowers its own when frames come late. Until 2B it drew every pixel of the screen.
+- **Storage.** `cardbound.save` belongs to the Archive and keeps its form. The Atlas uses `cardbound.atlas`, `cardbound.visuals` and
+  `cardbound.balance`. The obelisk and the Beacon are kept apart, for either may come first.
+- **`dialog` and Escape.** Calling `showModal()` while handling a key press of Escape opens the dialog, and the browser then closes it for the same
+  press. `event.preventDefault()` stops that.
+- **Testing in headless Edge.** The process that is started hands over to another and ends, so killing it leaves the browser running. Send
+  `Browser.close` to the socket named in `/json/version`; the socket of a page does not know it. Run one browser at a time on this PC, and wait
+  about 6 s before measuring: the first scene is always the slowest.
+- **Speed** on the UHD 620 in headless Edge over 150 frames, as it was in 2A (the 2B section has the present state). The PC was slow that day: other programs were running and the processor read 0.8 of its
+  2.0 GHz. Milestone 1B, measured in between the same runs, gave 25 frames a second on Card LIV at 1280x800, where an idle PC had given 60. So compare the
+  columns, and not with other tables. Each cell is median frame / GPU time in ms, best of two runs (one for a shrine and LIV in Crisp at 1280x800). `High`
+  had lowered its own resolution to the width given, and `Crisp` draws every pixel. The mean is much lower than the median suggests, as whole frames were lost to the
+  other programs: 27 to 37 frames a second for the Atlas at 1280x800.
+
+| Scene | 1280x800 High | 1280x800 Crisp | 1920x1080 High | 1920x1080 Crisp |
+| --- | --- | --- | --- | --- |
+| Atlas, all lit | 16.7 / 11.5, 1024 wide | 16.5 / 11.9 | 25.9 / 22.3, 1152 wide | 28.8 / 23.9 |
+| Shrine I | 17.2 / 14.4, 1152 wide | 16.4 / 10.3 | 28.9 / 25.3, 1536 wide | 23.2 / 20.6 |
+| Card LIV | 20.6 / 18.9, 1024 wide | 16.8 / 15.3 | 39.3 / 36.5, 1536 wide | 31.2 / 28.3 |
+| Card LIV in Milestone 1B | 19.4 / 20.7, 1024 wide | | 31.1 / 29.4, 1344 wide | |
+
+  Not shown yet: 60 frames a second on the Atlas. At 1280x800 the GPU needs about 12 ms, which leaves room for it on an idle PC. At 1920x1080 it does not: the GPU
+  alone takes 20 to 29 ms, in `Crisp` too, so other programs are not the reason there. `Crisp` costs less for each pixel, but on the Atlas its
+  times are no better than those of `High`, which draws fewer. Card LIV at 1920x1080 costs what it did in 1B for each pixel: 36.5 ms at 1536 wide against
+  29.4 ms at 1344.
+
+## The full Atlas (Milestone 2B)
+
+- **Ten shrines, all drawn by hand.** No search made them up: the solver only judges. `core/atlas_tests.blood` holds par, secret par, the number of
+  states, and that no state is a dead end. The rules asserted for shrines 0 to 3 are unchanged; only the bounds that said "there are four" now say ten.
+- **Tap to walk** (`find_plain_route`) also avoids Dense Mist that is dark as the walk begins and an Umbral Door on a folded flap. The routes of
+  the 54 cards and of shrines 0 to 3 were compared with 2A over 246,400 taps, with no difference.
+- **What is open** is worked out from the Beacons and obelisks by `openPlaces` in `web/gl_atlas.js` and never stored, so a 2A save needs no conversion.
+  A sea opens with both its neighbours (`CALMED_BY`), the Lighthouse with the four outer Beacons and one obelisk. The dawn is just Beacon 9;
+  `epilogue` and `sealed` only say which plaque has been shown.
+- **Water without a moon** can be on a single card. `gl_scene.js` used to tie ripples and sinking beads to the tide.
+- **A shrine takes no keys while the dive lasts**, and the banner is marked `won` a moment before it can be seen. A test has to wait for both.
+- **Measuring speed.** With `--disable-frame-rate-limit` the browser counts frames that are handed over, not drawn: it said 140 a second for a frame that takes
+  17 ms. Call `readPixels` for one pixel after the draw, which waits for the GPU, and time that. Pin `High` by letting `document.hidden` be true from the start.
+- **Speed in 2B** on the UHD 620 in headless Edge. Work is the median of 5 lots of 35 frames, `High` and `Crisp` in turn, `High` pinned at full size.
+  The frame rates are at 60 Hz, the median of 3 runs of 1.2 s, with `High` choosing its own size:
+
+| Scene | Window | High, work | Crisp, work | High, frames/s | Crisp, frames/s |
+| --- | --- | --- | --- | --- | --- |
+| Full Atlas | 1280x800 | 17.7 ms | 15.6 ms | 60, 1280 wide | 60 |
+| Shrine X | 1280x800 | 22.3 ms | 16.8 ms | 57.5, 1280 wide | 55.8 |
+| Golden Dawn | 1280x800 | 20.4 ms | 17.3 ms | 60, 1280 wide | 60 |
+| Full Atlas | 1920x1080 | 37.3 ms | 21.6 ms | 60, 1536 wide | 60, 1632 wide |
+| Shrine X | 1920x1080 | 24.3 ms | 16.5 ms | 59.2, 1536 wide | 60, 1632 wide |
+| Golden Dawn | 1920x1080 | 31.3 ms | 19.2 ms | 55.1, 1344 wide | 60, 1632 wide |
+
+  Work is the processor and the GPU one after the other. Normally they overlap, so 17 to 21 ms still reaches 60 frames a second.
+
 ## Adding or changing a card
 
 Edit the drawing in `CARDS` (`core/cards.blood`); the legend is above it. Use `Card.creased` for a card that folds and
@@ -492,6 +656,109 @@ one with portals or the wraith. **That file, `core/spreads.blood`,
 `core/confluence_tests.blood` give away the puzzles.** `Level.solve()` in `core/solver.blood` reports
 solvability, par, reachable states and dead ends for any level, and `Level.needs()` says which mechanics it
 cannot be solved without. `blood test` fails if a stored par is not the exact shortest solution.
+
+## The Folded Atlas (Grand Phase 1)
+
+- **Two pages.** `web/index.html` with `folded.js` is the Folded Atlas. The Sunken Atlas and its archive are on `web/classic.html` with `main.js`, unchanged but for a
+  link back; `?mode=classic` goes there. Both are on one address, so saved scores stay readable. The new game keeps everything under one key, `folded_atlas_v1`.
+- **The engine** is `core/folded_*.blood`, in the namespace `cardbound.folded` of the same package. Rooms are 5 to 16 wide and 5 to 12 high, one byte a cell. It has its own handles.
+- **`FOLD` v1**, a room as a file: "FOLD", version, width, height, fold mode, flap width, title length, number of things (11 bytes); a byte for each cell
+  (floor + 16 * biome); the back of the flap as it lies once folded; 2 bytes for each thing, 3 for an emitter; the title; a Fletcher-16 checksum. The six rooms take 78, 100,
+  89, 93, 111 and 140 bytes. `folded_load_binary` refuses anything malformed and never traps; every one of 20,000 one-byte changes was refused in the browser.
+- **The rooms were drawn by hand** and only judged by the solver. `folded_tests.blood` holds each exact par, the number of states, no dead end that can be reached, light that
+  always settles, and for each room that it can not be won without each mechanic it is about.
+- **A dead end has a way in.** `Report.lost` is a shortest walk into one. It pointed at a single spare cell in room VI: taking that away removed all 65,652 dead ends.
+- **Only the Cartographer may stand on the Exit.** Otherwise another companion can be shut in there for good.
+- **Room V has a fixed Violet emitter** that the brief did not name. The Wraith casts no shadow, pushes nothing and weighs nothing, so stopping a flight is the only way it can matter.
+- **Solver time** is about 20 us a state, nearly all of it light. Room VI (69,326 states) takes 11 s on a busy PC; a test case may take 30 s.
+- **Drawing order** was worth more than any shader change. The triangles of each island are sorted from the top down when it is built, and its rock is drawn last. That
+  cut the GPU time of room VI in Crisp at 1920x1080 from 18.3 to 10.4 ms.
+- **Metal under a blue sky turns green.** Brass reflects mostly white light in `DAY_SOLID`.
+- **Bathed walls** are left out of the solid pass and drawn again as clear ones. Which cells are bathed comes from a 16x12 texture that also tints whatever is near a beam.
+- **Testing.** `glimpse` in `folded.js` gives a page's own checks the camera, the state and a way to deal a file. Close every other page first: only the page in front gets frames.
+- **Speed** on the UHD 620 in headless Edge over 240 frames, with other programs using 54 to 100% of the processor, which ran at 36 to 63% of its nominal clock. The game's own script
+  takes about 1 ms a frame, 4 ms at most. The low means come from a few frames of 130 to 350 ms; the classic Atlas had them too, at 44 frames a second in the same minutes.
+  Each cell is mean fps / GPU ms. The median frame was 16.7 ms everywhere.
+
+| Room | 1280x800 High | 1280x800 Crisp | 1920x1080 High | 1920x1080 Crisp (1632x918) |
+| --- | --- | --- | --- | --- |
+| I | 37 / 12.1 | 53 / 6.8 | 27 / 16.9, 1536 wide | 54 / 9.1 |
+| IV | 45 / 10.1 | 36 / 6.1 | 26 / 10.1, 1152 wide | 54 / 9.1 |
+| VI | 53 / 9.9 | 55 / 8.5 | 21 / 10.8, 1152 wide | 37 to 54 / 8.5 to 10.1 |
+
+  Not shown yet: a steady 55 to 60 mean. The GPU has room for it in all but `High` at 1920x1080, but that needs an idle PC to confirm.
+
+## Mirrors and tides (Grand Phase 2)
+
+- **Rooms VII to XII** are in `core/folded_shores.blood`, drawn by hand. The solver only judged them. `folded_shores_tests.blood` holds each exact par and state count, that no
+  dead end can be reached, and what each room can not be won without. **Both files give the puzzles away.**
+- **The laws** are in `folded_mirrors.blood` (reflecting, the Echo) and `folded_tides.blood` (skipping, sailing, currents). A law can be switched off for a test with `Laws`.
+- **`FOLD` v2** adds four floors (currents, 12 to 15), two biomes and six kinds of thing. A room that fits v1 is still written as v1, so the first six files kept every byte, and a file
+  with the wrong version number is refused.
+- **New exports, so that no old test had to change:** `folded_atlas_count` (12), `folded_open_room` (any of the 12) and `folded_read_shores` (16 floats: the Echo, what `E` would do and
+  where to, the flash of a mirror, what is skipping or sailing). `folded_room_count` and `folded_load_room` still know six. Input 8 asks the mirror.
+- **The water** (`web/gl_folded_water.js`) is one flat square a cell. How deep it is, its foam and its currents are worked out for each pixel from a 16x24 chart of the room, the open island above the
+  folded one, and from the places of rafts and sunken boulders. So foam follows whatever moves and nothing is rebuilt. It replaced the old water of rooms V and VI too.
+- **Never scale time by something that changes from place to place.** The first currents did (`noise(p - way * time * strength)`), and the pattern tore more the longer the game ran. Blend two
+  patterns instead, one that runs and one that does not.
+- **The glass of a mirror** is marked in the stencil and the depth inside the mark is cleared. Then the nine cells round the place it leads to are drawn at 0.36 of their size with the same shadow map: no texture,
+  no second shadow pass. The triangles of those cells are cut from the island once for each place. Glass that faces away is skipped, and while the flap turns a pane shows only sky.
+- **A tap** on the ghost, or on the mirror from further off, reflects. Right beside a mirror a tap leans on it, or a finger could not push one.
+- **A companion is picked by its chest or its cell.** The reach of the chest is 0.8 of half a cell on a phone; at 1.05 a tap on the cell behind somebody chose them instead of walking there.
+- **Testing by taps:** after each tap wait two frames and until `stage.target` is empty, or on a busy PC the next tap replaces a route that has not begun.
+- **Speed** on the UHD 620 in headless Edge, one browser at a time, 3.5 s a scene, no other test running. The screen gave 56 frames a second that hour, so that is the most there could be; an hour earlier the same
+  scenes gave 60. Each cell is GPU ms (median) / mean frames a second:
+
+| Room | 1280x800 High | 1280x800 Crisp | 1920x1080 High | 1920x1080 Crisp (1632x918) |
+| --- | --- | --- | --- | --- |
+| VII | 12.0 / 56 | 9.0 / 56 | 11.3 / 56 | 11.2 / 56 |
+| X | 11.9 / 56 | 7.9 / 56 | 12.3 / 56 | 11.0 / 56 |
+| XI | 11.8 / 56 | 8.2 / 56 | 13.8 / 50, 1536 wide | 10.5 / 56 |
+| XII | 10.9 / 56 | 7.2 / 56 | 11.0 / 50, 1728 wide | 9.2 / 56 |
+
+  The GPU changes its own clock with the load, so a bigger picture does not always take longer. Compare the columns roughly.
+
+## The overworld (Grand Phase 3)
+
+The map of 32 by 24 cells has no edges: column 31 lies beside column 0, and row 23 beside row 0. All of its rules are in Blood.
+
+| File | What is in it |
+| --- | --- |
+| `core/torus_world.blood` | The world: its grounds, lands, stars, conches, things and bridges, and how to go round its edges |
+| `core/torus_atlas.blood` | The one drawn world |
+| `core/torus_rules.blood` | Light, pushes, reflections, bridges: the rules of the rooms, on a map that wraps |
+| `core/torus_game.blood` | A play: motion, undo, reset, clouds, whispers, stars that wake |
+| `core/torus_survey.blood` | What can be come to with some of the laws switched off. Only tests use it |
+| `core/torus_api.blood` | The exports, and the format of a saved play |
+| `web/overworld.js` | Keys, taps, routes and frame times to Blood, and its numbers back |
+| `web/gl_torus.js`, `web/gl_torus_shaders.js` | The renderer, the banks of cloud and the glint of a star |
+| `web/journal_folded.js` | The seven letters, and the compass |
+
+- **Blood tells two places**: the cell of the map, and an endless place that never jumps (`lifted`). The camera follows the endless one, and the renderer draws each square of the map at every
+  image that is in sight. So there is no seam to hide.
+- What is drawn on the map repeats with it. The clouds, the swell and the falls do not: their noise runs over the endless plane.
+- Saved in `folded_atlas_v1`, beside what was there: `world` (Blood's bytes as base64, refused if they are not from this very world), `lore` and `read` (conches). Which stars are awake follows from
+  `best`, so older saves need no change.
+- **Triangles cost more than pixels on the UHD 620.** At 1920x1080 the first version took 25 to 32 ms in Crisp. With about 180,000 triangles a frame a picture of 640x360 still took 10.3 ms, nearly all of it for the land. Three things
+  helped: leaving out faces that no view can ever show, which brought it down to about 117,000 triangles, an index with each corner once, and corners packed in 32 bytes instead of 52 (`pack` in `gl_torus.js`).
+- An element with an `id` is also a global: a mistaken `view` in a module was not an error until it was used, as `<main id="view">` is a window property of that name.
+- A play is saved whenever everything comes to rest, and on `pagehide`. Saving only on events missed most pushes.
+
+Checked with a clock moved by hand: over both edges, the picture never changes more from one frame to the next than elsewhere, and a whole lap further on the land is the same picture, but for hairlines at
+the edges of some shadows. Clouds, water and the shimmer of the beam differ there, as they are meant to.
+
+GPU ms / fps, headless Edge, Intel UHD 620:
+
+| Scene | 1280x800 Crisp | 1280x800 High | 1920x1080 Crisp | 1920x1080 High |
+| --- | --- | --- | --- | --- |
+| Overworld, at the start under clouds | 7.2 / 60 | 10.9 / 60 | 9.3 / 60 | 12.8 / 60, 1536 wide |
+| Overworld, clouds gone | 8.7 / 60 | 13.1 / 60 | 6.6 / 60 | 9.4 / 60, 1536 wide |
+| Tapestry Map | 7.0 / 60 | 13.7 / 60 | 8.7 / 60, at times 13 to 16 / 56 | 14.2 / 56, 1344 wide |
+| Room XII | 6.8 / 60 | 10.1 / 60 | 6.2 / 57 | 12.9 / 56, 1728 wide |
+
+  Crisp was measured on the final code with the rest of the machine quiet (load near 10%). The dearest place found in Crisp at 1920x1080 is the Canyons, with 10.1 ms.
+  The map in Crisp at 1920x1080 has two speeds: 4 of 7 runs took 8.6 to 8.9 ms, and 3 took 13.3 to 15.6. Half the layers of cloud did not cure the slow ones, so the GPU's
+  own clock is the likely cause, but that was not proved. With another program busy on the same GPU, Crisp took 13 to 21 ms: look at the load first.
 
 ## Imports and exports
 

@@ -1,0 +1,290 @@
+/// What a move does. Everything here is pure: a room, a state and a move give another state, or no move at all.
+///
+///             floor, plate,  exit  wall             gate or door  mist             water  void
+///             seal
+///   Cartographer, Mason  yes  *    bathed emerald   open          under gold       no     no
+///   Wraith               yes  no   bathed emerald   open          yes              yes    no
+///   stone, mirror,       yes  no   bathed emerald   open          under gold       no     no
+///   loose emitter
+///   boulder              yes  no   bathed emerald   open          under gold       skips  no
+///   raft                 no   no   passes a bathed  no            no               yes    no
+///
+/// Running water is water. A raft or a sunken boulder makes a dry place in it: see `folded_tides.blood`. What Standing Mirrors do
+/// is in `folded_mirrors.blood`.
+///
+/// * Of the companions, only the Cartographer may stand on the Exit, so that no other can ever be shut in there.
+///
+/// Violet light throws whoever rests in it straight along the beam, over void, water and bathed walls, to the last floor before
+/// something is in the way. It throws companions, stones and boulders. An Echo has no weight to throw, and mirrors and emitters stand firm, as a beam is there to be bent.
+/// If no floor lies further on, or the light also comes back the other way, it throws nobody.
+namespace cardbound.folded
+
+@derive(Copy, Eq)
+pub struct State {
+    cast: [u8; 3] = [NOWHERE; 3]
+    props: [u8; 16] = [0; 16]
+    /// The props that lie on the back of a flap that has never been folded: a bit for each.
+    asleep: u32 = 0
+    folded: bool = false
+    /// Where a Mirror-Echo stands, or `NOWHERE`, whose it is, and whether east and west are swapped for it, or north and south.
+    echo: u8 = NOWHERE
+    echo_of: u8 = 0
+    echo_sideways: bool = false
+    /// Whose move it is. Handing it over is free.
+    active: u8 = CARTOGRAPHER
+    won: bool = false
+    moves: u32 = 0
+}
+
+pub fn State.sleeps(s: State, i: u64) -> bool { s.asleep >> i.to_u32() & 1 == 1 }
+
+/// How many flights and stretches under sail one move can set off. The proofs show that no room ever needs this many.
+pub const MAX_FLIGHTS: u64 = 24
+
+/// Somebody or something thrown by violet light: 0 to 2 a companion, 3 and up a prop. Or a raft on one straight stretch, with
+/// whoever is aboard.
+@derive(Copy, Eq)
+pub struct Flight {
+    who: u8 = NOBODY
+    to: u8 = 0
+    sails: bool = false
+}
+
+/// What a move came to, and how it got there.
+pub struct Stride {
+    state: State
+    /// Before any violet light or running water took hold.
+    stepped: State
+    flights: [Flight; 24] = [Flight {}; 24]
+    count: u64 = 0
+    /// How many things were pushed.
+    pushed: u8 = 0
+    /// Whether the companion went into a wall.
+    phased: bool = false
+    /// Whether the light or the water was still throwing things about when it was stopped.
+    restless: bool = false
+    /// A boulder that skipped into the water, as in `Light.who`: pushed by the companion, and by its Echo.
+    splashes: [u8; 2] = [NOBODY; 2]
+    /// Whether the companion pushed from where it stands, without a step.
+    stayed: bool = false
+    /// Whether the companion went across by a mirror.
+    crossed: bool = false
+}
+
+pub fn Room.start(room: Room) -> State {
+    let s = State { cast: room.cast }
+    for i in 0..room.count {
+        s.props[i] = room.props[i].at
+        if room.props[i].back && !room.props[i].fixed { s.asleep += 1 << i.to_u32() }
+    }
+    let begun = Stride { state: s, stepped: s }
+    room.settle(mut begun)
+    begun.state.won = false
+    begun.state
+}
+
+/// Whether somebody can stand in a cell, if nobody else does. `kind` is a companion or a kind of prop.
+pub fn Room.admits(room: Room, s: State, light: Light, kind: u8, cell: u8) -> bool {
+    let held = light.who[cell.to_u64()] != NOBODY
+    match room.floor_at(cell, s.folded) {
+        FLOOR | PLATE | SEAL => true
+        EXIT => kind == CARTOGRAPHER
+        WALL => room.laws.phasing && light.shows(cell, EMERALD)
+        GILDED_GATE => light.gilded || held
+        CRIMSON_GATE => light.shows(cell, CRIMSON) || held
+        UMBRAL_DOOR => light.umbra || held
+        MIST => kind == WRAITH || light.shows(cell, GOLD)
+        VOID | PILLAR => false
+        // Water. A raft has room for one, and a sunken boulder takes nothing that is pushed.
+        _ => match room.kind_of(s, light.deck[cell.to_u64()]) {
+            RAFT => (kind == CARTOGRAPHER || kind == MASON || is_standing_mirror(kind)) && !held
+            BOULDER => kind <= WRAITH && (room.laws.stepping || kind == WRAITH)
+            _ => kind == WRAITH
+        }
+    }
+}
+
+/// How many things somebody can push at once.
+pub fn Room.strength(room: Room, who: u8) -> u8 {
+    match who {
+        CARTOGRAPHER => 1
+        MASON => room.laws.chain
+        _ => 0
+    }
+}
+
+/// Moves everything in line from a cell on up by one, if whoever pushes is strong enough and there is room at the end. `None` if
+/// it will not move. A boulder at the end that meets water skips across it. Returns how many moved, and that boulder.
+pub fn Room.push_on(room: Room, s: State, light: Light, strength: u8, goal: u8, dir: u8, mut to: State) -> Option<(u8, u8)> {
+    let pushed: u8 = 0
+    let splash = NOBODY
+    let at = goal
+    while light.who[at.to_u64()] != NOBODY {
+        let there = light.who[at.to_u64()]
+        if there < 3 || there == TWIN || pushed == strength { return .None }
+        let i = there.to_u64() - 3
+        if room.props[i].fixed { return .None }
+        let .Some(next) = room.beside(at, dir) else { return .None }
+        pushed += 1
+        if room.props[i].kind == BOULDER && room.is_open_water(s, light, next) {
+            to.props[i] = room.skip_from(s, light, next, dir)
+            splash = there
+            break
+        }
+        if !room.admits(s, light, room.props[i].kind, next) { return .None }
+        to.props[i] = next
+        at = next
+    }
+    .Some((pushed, splash))
+}
+
+/// One step of a companion, with all that it sets off. `.None` if it can not be taken, or comes to nothing.
+pub fn Room.stride(room: Room, s: State, light: Light, who: u8, dir: u8) -> Option<Stride> {
+    if s.won || s.cast[who.to_u64()] == NOWHERE { return .None }
+    if s.echo != NOWHERE && s.echo_of != who {
+        // Handing over the move lets the Echo go.
+        let alone = room.let_go(s).state
+        return room.stride(alone, room.shine(alone), who, dir)
+    }
+    let .Some(goal) = room.beside(s.cast[who.to_u64()], dir) else { return .None }
+    if who != WRAITH { if room.shove(s, light, who, goal, dir) is .Some(done) { return .Some(done) } }
+    // What stands on a raft only makes way for whoever pushes it, and then the raft is free again.
+    let loaded = light.who[goal.to_u64()]
+    if !(room.admits(s, light, who, goal) || (loaded >= 3 && loaded < TWIN && who != WRAITH && room.is_raft(s, light, goal))) { return .None }
+    let to = s
+    let .Some(moved) = room.push_on(s, light, room.strength(who), goal, dir, mut to) else { return .None }
+    to.cast[who.to_u64()] = goal
+    to.active = who
+    let done = Stride { state: to, stepped: to, pushed: moved.0, phased: room.floor_at(goal, s.folded) == WALL, splashes: [moved.1, NOBODY] }
+    if s.echo != NOWHERE { room.echo_steps(s, light, dir, mut done) }
+    room.finish(s, move done, dir)
+}
+
+/// Folds the flap over, or opens it out. `.None` if there is none, or somebody or something loose is in the way.
+pub fn Room.turn_flap(room: Room, s: State) -> Option<Stride> {
+    if s.won || room.fold_mode == NO_FOLD || !room.laws.folding { return .None }
+    // An Echo is gone before the flap lifts.
+    for at in s.cast { if at != NOWHERE && room.pins(at, s.folded) { return .None } }
+    for i in 0..room.count {
+        if !room.props[i].fixed && room.is_awake(s, i) && room.pins(s.props[i], s.folded) { return .None }
+    }
+    let to = s
+    to.folded = !s.folded
+    to.asleep = 0
+    to.drop_echo()
+    room.finish(s, Stride { state: to, stepped: to }, NORTH)
+}
+
+/// Whether something in a cell keeps the flap from moving.
+priv fn Room.pins(room: Room, cell: u8, folded: bool) -> bool {
+    let col = col_of(cell)
+    room.on_landing(col) || (!folded && room.on_flap(col))
+}
+
+/// Counts a move, and lets everything come to rest that it set going. `dir` is the way that somebody pushed, for a raft that a
+/// boulder runs up against.
+pub fn Room.finish(room: Room, from: State, move done: Stride, dir: u8) -> Option<Stride> {
+    if done.state.moves < std.u32.MAX { done.state.moves += 1 }
+    done.stepped = done.state
+    if done.splashes[0] != NOBODY { room.nudge(mut done, done.splashes[0], dir) }
+    if done.splashes[1] != NOBODY { room.nudge(mut done, done.splashes[1], from.mirrored(dir)) }
+    room.settle(mut done)
+    // Thrown straight back to where it was: no move at all.
+    let plain = done.state
+    plain.moves = from.moves
+    plain.active = from.active
+    if plain == from { return .None }
+    .Some(done)
+}
+
+/// Lets currents carry rafts, and violet light throw whatever lies in it, one at a time, until everything rests.
+pub fn Room.settle(room: Room, mut done: Stride) {
+    let violet = room.laws.colours / bit(VIOLET) % 2 == 1 && room.has_violet(done.state)
+    let rafts = room.has_rafts(done.state)
+    if violet || rafts {
+        loop {
+            if done.restless { break }
+            let light = room.shine(done.state)
+            if rafts { if room.adrift(done.state, light) is .Some(raft) {
+                room.sail(mut done, raft.0, raft.1, false)
+                continue
+            } }
+            if !violet { break }
+            let .Some(flight) = room.next_flight(done.state, light) else { break }
+            if done.count == MAX_FLIGHTS {
+                done.restless = true
+                break
+            }
+            done.flights[done.count] = flight
+            done.count += 1
+            done.state = room.after(done.state, flight)
+        }
+    }
+    done.state.won = room.floor_at(done.state.cast[0], done.state.folded) == EXIT
+}
+
+priv fn Room.has_violet(room: Room, s: State) -> bool {
+    for i in 0..room.count { if room.props[i].kind == EMITTER && room.props[i].colour == VIOLET && room.is_awake(s, i) { return true } }
+    false
+}
+
+/// A state after one flight. A raft takes along whoever is aboard.
+pub fn Room.after(room: Room, s: State, flight: Flight) -> State {
+    let to = s
+    if flight.who < 3 {
+        to.cast[flight.who.to_u64()] = flight.to
+        return to
+    }
+    let i = flight.who.to_u64() - 3
+    to.props[i] = flight.to
+    if !flight.sails { return to }
+    for k in 0..3u64 { if s.cast[k] == s.props[i] { to.cast[k] = flight.to } }
+    for k in 0..room.count {
+        if k != i && s.props[k] == s.props[i] && is_standing_mirror(room.props[k].kind) && room.is_awake(s, k) { to.props[k] = flight.to }
+    }
+    to
+}
+
+/// The first that violet light is about to throw: companions before stones.
+priv fn Room.next_flight(room: Room, s: State, light: Light) -> Option<Flight> {
+    if room.laws.throws_cast {
+        for who in 0..3u8 {
+            if s.cast[who.to_u64()] == NOWHERE { continue }
+            if room.landing_of(s, light, who, s.cast[who.to_u64()]) is .Some(to) { return .Some(Flight { who, to }) }
+        }
+    }
+    if room.laws.throws_stone {
+        for i in 0..room.count {
+            let kind = room.props[i].kind
+            if (kind != PUSH_BLOCK && kind != BOULDER) || room.props[i].fixed || !room.is_awake(s, i) { continue }
+            // A boulder that has sunk lies too deep.
+            if light.who[s.props[i].to_u64()] != i.to_u8() + 3 { continue }
+            if room.landing_of(s, light, kind, s.props[i]) is .Some(to) { return .Some(Flight { who: i.to_u8() + 3, to }) }
+        }
+    }
+    .None
+}
+
+/// Where violet light throws something from a cell, if it does.
+priv fn Room.landing_of(room: Room, s: State, light: Light, kind: u8, cell: u8) -> Option<u8> {
+    let pull = light.pull[cell.to_u64()]
+    // Light that comes straight back from a mirror pushes both ways at once.
+    if pull / 4 % 2 == pull % 2 { pull -= pull % 2 * 5 }
+    if pull / 8 % 2 == pull / 2 % 2 { pull -= pull / 2 % 2 * 10 }
+    if pull == 0 { return .None }
+    let dir: u8 = 0
+    while pull / bit(dir) % 2 == 0 { dir += 1 }
+    let found: Option<u8> = .None
+    let at = cell
+    loop {
+        let .Some(next) = room.beside(at, dir) else { break }
+        if light.pull[next.to_u64()] / bit(dir) % 2 == 0 || light.who[next.to_u64()] != NOBODY { break }
+        at = next
+        // Nobody is left inside a wall, and nobody falls: the landing has to be floor.
+        if room.floor_at(at, s.folded) != WALL && room.admits(s, light, kind, at) { found = .Some(at) }
+        else if kind == BOULDER && room.is_open_water(s, light, at) { found = .Some(at) }
+    }
+    // One that comes down on water skips on.
+    if kind == BOULDER && found is .Some(end) && room.is_open_water(s, light, end) { return .Some(room.skip_from(s, light, end, dir)) }
+    found
+}

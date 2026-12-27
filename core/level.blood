@@ -44,6 +44,8 @@ pub const WATER: u8 = 12
 /// The two Looking-Glass Portals. A card has neither, or one of each.
 pub const PORTAL_A: u8 = 13
 pub const PORTAL_B: u8 = 14
+/// An Ancient Obelisk: a second exit that a shrine of the Atlas may hide. Only the walker can claim it.
+pub const SECRET_EXIT: u8 = 15
 
 /// Stands for the room of a bead that a card does not have.
 pub const NO_BEAD: u8 = 50
@@ -140,6 +142,7 @@ priv fn tile_glyph(glyph: u8) -> u8 {
         'W' | 'V' => WATER
         '1' => PORTAL_A
         '2' => PORTAL_B
+        'Z' => SECRET_EXIT
         _ => EMPTY
     }
 }

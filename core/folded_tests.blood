@@ -1,0 +1,604 @@
+/// The proofs of the Folded Atlas. **This file gives the puzzles away.**
+namespace cardbound.folded
+
+fn room_of(id: u32) -> Room {
+    let .Some(room) = decode(room_file(id)) else {
+        assert false
+        return Room {}
+    }
+    room
+}
+
+/// A drawing, read through its own file.
+fn sketch(front: [str]) -> Room { through_file(draw("Sketch", 0, front)) }
+
+fn through_file(room: Room) -> Room {
+    let .Some(read) = decode(room.encode()) else {
+        assert false
+        return Room {}
+    }
+    read
+}
+
+fn with_lamps(front: [str], lamps: [Lamp]) -> Room {
+    let room = draw("Sketch", 0, front)
+    for lamp in lamps { room.light_up(lamp) }
+    through_file(room)
+}
+
+/// What the referee says of a room: its exact par, every state that can be reached, no dead end, and light and flights that come
+/// to rest in all of them.
+fn judge(id: u32, par: u32, states: u64) {
+    let report = room_of(id).explore(true, 1000000)
+    assert report.solvable && !report.cut_short
+    assert report.min_moves == par
+    assert report.states == states
+    assert report.dead_ends == 0
+    assert report.unsteady == 0
+    let best = room_of(id).play(report.way)
+    assert best.state.won && best.refused == 0 && best.state.moves == par
+}
+
+fn author(id: u32, moves: str, count: u32) {
+    let played = room_of(id).play(moves)
+    assert played.state.won && played.refused == 0 && played.unsteady == 0
+    assert played.state.moves == count
+}
+
+fn without(id: u32, laws: Laws) -> bool {
+    let room = room_of(id)
+    room.laws = laws
+    room.can_win()
+}
+
+fn without_companion(id: u32, who: u8) -> bool {
+    let room = room_of(id)
+    assert room.cast[who.to_u64()] != NOWHERE
+    room.cast[who.to_u64()] = NOWHERE
+    room.can_win()
+}
+
+/// The same room with every loose thing of some kinds fixed where it stands.
+fn with_stuck(id: u32, low: u8, high: u8) -> bool {
+    let room = room_of(id)
+    let count: u64 = 0
+    for i in 0..room.count {
+        if room.props[i].kind < low || room.props[i].kind > high || room.props[i].fixed { continue }
+        room.props[i].fixed = true
+        count += 1
+    }
+    assert count > 0
+    room.can_win()
+}
+
+fn all_but(colour: u8) -> u8 { 15 - bit(colour) }
+
+// ---- The six rooms ----
+
+test "I: par, no dead end, steady light" { judge(0, 21, 1518) }
+test "II: par, no dead end, steady light" { judge(1, 22, 4195) }
+test "III: par, no dead end, steady light" { judge(2, 23, 107) }
+test "IV: par, no dead end, steady light" { judge(3, 21, 106) }
+test "V: par, no dead end, steady light" { judge(4, 16, 1527) }
+test "VI: par, no dead end, steady light" { judge(5, 27, 69326) }
+
+test "the author's own way through each room works" {
+    author(0, "M> ^^^^ >> vv > C> ^^ >> vvv > vv", 21)
+    author(1, "M>>> v F C<<< ^^ >> < vv > F <<<< v", 22)
+    author(2, "C^^^^ << vv ^^ >> vvv > >>> ^^^ >", 23)
+    author(3, "C^^ ^^ << vv ^^ >> vvv v < v > ^^ vv", 23)
+    author(4, "Cv << > ^^ << Wvv C^ ^^ < ^ <", 16)
+    author(5, "C> v >>>>>> Mv >>>> v W^ F C<<<<< v < v > ^^^^ ^^ >>", 33)
+}
+
+test "I needs the Mason, his chain push and his own weight" {
+    assert !without(0, Laws { chain: 1 })
+    assert !without(0, Laws { mason_weighs: false })
+    assert !without_companion(0, MASON)
+}
+
+test "II needs the fold, the stone it brings and the Mason" {
+    assert !without(1, Laws { folding: false })
+    assert !with_stuck(1, PUSH_BLOCK, PUSH_BLOCK)
+    assert !without_companion(1, MASON)
+}
+
+test "III needs the walk through stone, and the lamp and the block to move" {
+    assert !without(2, Laws { phasing: false })
+    assert !without(2, Laws { colours: all_but(EMERALD) })
+    assert !with_stuck(2, EMITTER, EMITTER)
+    assert !with_stuck(2, PUSH_BLOCK, PUSH_BLOCK)
+}
+
+test "IV needs both kinds of flight, and emerald across violet" {
+    assert !without(3, Laws { throws_cast: false })
+    assert !without(3, Laws { throws_stone: false })
+    assert !without(3, Laws { overlap: false })
+    assert !without(3, Laws { colours: all_but(EMERALD) })
+    assert !without(3, Laws { colours: all_but(VIOLET) })
+}
+
+test "V needs crimson, the mirror, the Cartographer's shadow and the Wraith" {
+    assert !without(4, Laws { colours: all_but(CRIMSON) })
+    assert !without(4, Laws { cartographer_shades: false })
+    assert !without(4, Laws { colours: all_but(VIOLET) })
+    assert !with_stuck(4, MIRROR_SLASH, MIRROR_BACK)
+    assert !without_companion(4, WRAITH)
+}
+
+// Each of these visits every state of its own, so they are apart, and run side by side.
+test "VI needs the fold" { assert !without(5, Laws { folding: false }) }
+test "VI needs the Mason's weight" { assert !without(5, Laws { mason_weighs: false }) }
+test "VI needs the Mason's shadow" { assert !without(5, Laws { mason_shades: false }) }
+test "VI needs the Wraith" { assert !without_companion(5, WRAITH) }
+test "VI needs emerald" { assert !without(5, Laws { colours: all_but(EMERALD) }) }
+test "VI needs violet" { assert !without(5, Laws { colours: all_but(VIOLET) }) }
+test "VI needs emerald across violet" { assert !without(5, Laws { overlap: false }) }
+test "VI needs its mirror to move" { assert !with_stuck(5, MIRROR_SLASH, MIRROR_BACK) }
+
+test "VI joins two biomes, and its seam moves with the fold" {
+    let room = room_of(5)
+    let cell = cell_of(5, 3)
+    assert room.biome_at(cell_of(4, 3), false) == CITADEL && room.biome_at(cell, false) == CANYON
+    assert room.biome_at(cell, true) == CITADEL && room.biome_at(cell_of(6, 3), true) == CANYON
+}
+
+// ---- The file ----
+
+fn same_room(a: Room, b: Room) -> bool {
+    a.width == b.width && a.height == b.height && a.fold_mode == b.fold_mode && a.flap == b.flap && a.floor == b.floor
+        && a.biome == b.biome && a.back_floor == b.back_floor && a.back_biome == b.back_biome && a.cast == b.cast
+        && a.props == b.props && a.count == b.count && a.title == b.title
+}
+
+test "every room comes back from its file as it was, at its known size" {
+    let sizes: [u64; 6] = [78, 100, 89, 93, 111, 140]
+    for id in 0..ROOMS {
+        let file = room_file(id)
+        assert file.len() == sizes[id.to_u64()]
+        assert same_room(room_of(id), drawn(id))
+        assert room_of(id).encode() == file
+    }
+}
+
+test "the largest room, with a right flap, comes back as it was" {
+    let room = Room { width: 16, height: 12, title: "Ā long title, of forty bytes at most", cast: [0, 1, 2] }
+    for i in 0..CELLS {
+        room.floor[i] = FLOOR
+        room.biome[i] = (i % 4).to_u8()
+    }
+    room.floor[191] = EXIT
+    room.fold_mode = RIGHT_FLAP
+    room.flap = 8
+    for row in 0..12u8 {
+        for col in 0..8u8 { room.back_floor[cell_of(col, row).to_u64()] = 1 + (col + row) % 11 }
+    }
+    for i in 0..MAX_PROPS { room.add(Prop { kind: EMITTER, at: cell_of(i.to_u8(), 5), colour: (i % 4).to_u8(), dir: (i / 4).to_u8() }) }
+    let file = room.encode()
+    assert file.len() == HEADER + 192 + 96 + 6 + 48 + room.title.len() + 2
+    let .Some(read) = decode(file) else {
+        assert false
+        return
+    }
+    assert same_room(read, room)
+}
+
+fn seal_up(mut file: Vec<u8>) {
+    let sum = checksum(file, file.len() - 2)
+    let end = file.len()
+    file[end - 2] = (sum % 256).to_u8()
+    file[end - 1] = (sum / 256).to_u8()
+}
+
+test "a file that is cut short or too long is refused" {
+    for id in 0..ROOMS {
+        let file = room_file(id)
+        for length in 0..file.len() {
+            let short = file.slice(0, length)
+            assert decode(short) is .None
+            // Nor does it help to make its checksum right.
+            if length < 2 { continue }
+            seal_up(mut short)
+            assert decode(short) is .None
+        }
+        file.push(0)
+        assert decode(file) is .None
+        seal_up(mut file)
+        assert decode(file) is .None
+    }
+}
+
+/// Puts every value into every byte of a file, with the checksum made right again. What is refused is refused quietly, and
+/// what is read can be played and written again.
+fn spoil(id: u32) {
+    let file = room_file(id)
+    let read: u64 = 0
+    let refused: u64 = 0
+    for i in 0..file.len() - 2 {
+        for value in 0..=255u8 {
+            if value == file[i] { continue }
+            let bad = file.clone()
+            bad[i] = value
+            if value % 16 == 3 { assert decode(bad) is .None }
+            seal_up(mut bad)
+            let .Some(room) = decode(bad) else {
+                refused += 1
+                continue
+            }
+            read += 1
+            if value % 8 != 0 { continue }
+            assert room.encode() == bad
+            let game = Game.new(room.clone())
+            for action in [EAST, SOUTH, WEST, NORTH] {
+                game.walk(action)
+                game.cycle()
+                game.turn_flap()
+                game.motion.tick(40.0)
+            }
+        }
+    }
+    assert read > 0 && refused > 1000
+}
+
+test "spoiled files of I never trap" { spoil(0) }
+test "spoiled files of II never trap" { spoil(1) }
+test "spoiled files of III never trap" { spoil(2) }
+test "spoiled files of IV never trap" { spoil(3) }
+test "spoiled files of V never trap" { spoil(4) }
+test "spoiled files of VI never trap" { spoil(5) }
+
+test "noise is never a room" (seed: u64) {
+    let n = seed * 7919 + 17
+    let refused: u64 = 0
+    for i in 0..400u64 {
+        let file: Vec<u8> = [70, 79, 76, 68, 1]
+        for k in 0..n % 300 {
+            n = (n * 48271 + 11) % 2147483647
+            file.push((n % 256).to_u8())
+        }
+        n = (n * 48271 + i) % 2147483647
+        if file.len() > 8 { seal_up(mut file) }
+        match decode(file) {
+            .Some(room) => { assert room.encode() == file }
+            .None => { refused += 1 }
+        }
+    }
+    assert refused > 300
+}
+
+test "a room without the Cartographer, without an Exit or with two in one place is refused" {
+    let good = draw("Sketch", 0, ["C...X", ".....", ".....", ".....", "....."])
+    assert decode(good.encode()) is .Some(_)
+    let nobody = good.clone()
+    nobody.cast[0] = NOWHERE
+    assert decode(nobody.encode()) is .None
+    let nowhere = good.clone()
+    nowhere.floor[4] = FLOOR
+    assert decode(nowhere.encode()) is .None
+    let crowded = good.clone()
+    crowded.add(Prop { at: 0 })
+    assert decode(crowded.encode()) is .None
+    let drowned = good.clone()
+    drowned.floor[0] = WATER
+    assert decode(drowned.encode()) is .None
+}
+
+test "the exports read rooms, refuse bad ones and keep what they had" {
+    let handle = folded_init(0)
+    assert handle != 0 && folded_room_count() == 6
+    let room: [u8; 400] = [0; 400]
+    let state: [f32; 706] = [0.0; 706]
+    for id in 0..ROOMS {
+        assert folded_load_room(handle, id) == 1
+        assert folded_read_room(handle, mut room) > 60 && folded_read_state(handle, mut state) == 706
+        assert state[12] == id.to_f32() && state[11] == room_of(id).count.to_f32()
+    }
+    assert folded_load_room(handle, 6) == 0 && folded_load_binary(handle, [1, 2, 3]) == 0
+    assert folded_read_state(handle, mut state) == 706 && state[12] == 5.0
+    assert folded_load_binary(handle, room_file(2)) == 1
+    assert folded_read_state(handle, mut state) == 706 && state[12] == -1.0
+    let title: [u8; 40] = [0; 40]
+    assert folded_read_title(handle, mut title) == 21 && title[0] == 87
+    assert !folded_input(12345, 1) && !folded_tick(12345, 16.0) && folded_take_events(12345) == 0
+    let small: [f32; 5] = [0.0; 5]
+    assert folded_read_state(handle, mut small) == 0
+}
+
+// ---- Rules ----
+
+test "the Cartographer pushes one, the Mason four, and the Wraith none" {
+    let room = sketch(["CB..._..X", "MBBBB...X", ".BB.....X", "W........", "B........"])
+    let s = room.start()
+    let light = room.shine(s)
+    assert room.stride(s, light, CARTOGRAPHER, EAST) is .Some(done) && done.pushed == 1
+    assert room.stride(s, light, MASON, EAST) is .Some(heave) && heave.pushed == 4
+    assert room.stride(s, light, WRAITH, SOUTH) is .None
+    // Nothing goes into the void, nor two into one cell.
+    let far = room.play("C>>>>")
+    assert far.refused == 1 && far.state.cast[0] == 3
+    let five = sketch(["MBBBBB..X", "C........", ".........", ".........", "........."])
+    assert five.stride(five.start(), five.shine(five.start()), MASON, EAST) is .None
+}
+
+test "only stone, emitters and the Mason weigh down a plate" {
+    let room = with_lamps(["CMW..", ".p...", ".....", "B..=X", "....."], [Lamp { col: 4, row: 4, colour: GOLD, dir: NORTH, loose: true }])
+    let s = room.start()
+    assert !room.shine(s).gilded
+    let plate = cell_of(1, 1)
+    for who in 0..3u64 {
+        let on = s
+        on.cast[who] = plate
+        assert room.shine(on).gilded == (who == 1)
+    }
+    for i in 0..room.count {
+        let on = s
+        on.props[i] = plate
+        assert room.shine(on).gilded
+    }
+}
+
+test "gold stops at stone and at the two that are solid, and goes through the Wraith" {
+    let room = with_lamps(["......s", "C......", "M......", "W.....X", "B......"], [Lamp { col: 0, row: 0, colour: GOLD, dir: EAST }])
+    let s = room.start()
+    assert !room.shine(s).umbra
+    let between = cell_of(3, 0)
+    for who in 0..3u64 {
+        let on = s
+        on.cast[who] = between
+        assert room.shine(on).umbra == (who != 2)
+    }
+    let on = s
+    on.props[0] = between
+    assert room.shine(on).umbra
+}
+
+test "emerald goes through walls and stones, but no pillar, and violet only through walls that it bathes" {
+    let front = ["......X", ".#B#@..", ".......", ".......", "C......"]
+    let green = Lamp { col: 0, row: 1, colour: EMERALD, dir: EAST }
+    let room = with_lamps(front, [green])
+    let light = room.shine(room.start())
+    assert light.shows(cell_of(1, 1), EMERALD) && light.shows(cell_of(3, 1), EMERALD) && !light.shows(cell_of(5, 1), EMERALD)
+    let violet = Lamp { col: 1, row: 4, colour: VIOLET, dir: NORTH }
+    let alone = with_lamps(front, [violet])
+    assert !alone.shine(alone.start()).shows(cell_of(1, 0), VIOLET)
+    let both = with_lamps(front, [violet, green])
+    assert both.shine(both.start()).shows(cell_of(1, 0), VIOLET)
+}
+
+test "mirrors turn all four colours, and a ring of them does not hang" {
+    for colour in 0..4u8 {
+        let room = with_lamps(["./../..", ".......", ".N..N..", "C......", "......X"], [Lamp { col: 0, row: 0, colour, dir: EAST }])
+        let light = room.shine(room.start())
+        assert light.count > 1 && light.count < MAX_RAYS
+        let bent = with_lamps(["...N...", ".......", ".......", "C......", "......X"], [Lamp { col: 0, row: 0, colour, dir: EAST }])
+        assert bent.shine(bent.start()).shows(cell_of(3, 4), colour)
+    }
+    assert reflect(MIRROR_SLASH, EAST) == NORTH && reflect(MIRROR_BACK, WEST) == NORTH
+    for dir in 0..4u8 {
+        for mirror in [MIRROR_SLASH, MIRROR_BACK] {
+            // Light that comes back goes the same way round.
+            assert reflect(mirror, (reflect(mirror, dir) + 2) % 4) == (dir + 2) % 4
+        }
+    }
+}
+
+test "crimson opens the gates it touches, one behind the other" {
+    let room = with_lamps(["..!.!.X", ".......", ".......", "C......", "......."], [Lamp { col: 0, row: 0, colour: CRIMSON, dir: EAST }])
+    let s = room.start()
+    let light = room.shine(s)
+    assert room.admits(s, light, CARTOGRAPHER, cell_of(2, 0)) && room.admits(s, light, CARTOGRAPHER, cell_of(4, 0))
+    let dark = room.clone()
+    dark.laws = Laws { colours: 0 }
+    assert !dark.admits(s, dark.shine(s), CARTOGRAPHER, cell_of(2, 0))
+}
+
+test "violet throws over void and water to the last floor, and never into the void" {
+    let lamp = [Lamp { col: 0, row: 0, colour: VIOLET, dir: EAST }]
+    let room = with_lamps(["..__~.__", ".......X", "C.......", ".......B", "W......."], lamp)
+    assert room.play("C>^^").state.cast[0] == cell_of(5, 0)
+    // The Wraith can rest on water, and stops short of whoever stands in the way.
+    assert room.play("C>^^ W>^^^^").state.cast[2] == cell_of(4, 0)
+    let nothing = with_lamps(["..______", ".......X", "C.......", ".......B", "W......."], lamp)
+    let stays = nothing.play("C>^^")
+    assert stays.refused == 0 && stays.state.cast[0] == cell_of(1, 0)
+    // Walking against the beam comes to nothing, and is no move.
+    let back = room.play("C>^^ <")
+    assert back.refused == 1 && back.state.moves == 3
+}
+
+test "only the Cartographer may stand on the Exit" {
+    let room = sketch([".CX..", ".MX..", ".WX..", ".BX..", "....."])
+    assert room.play("M>").refused == 1 && room.play("W>").refused == 1
+    assert room.play("C>").state.won
+    assert room.play("Mv<v>").refused > 0
+}
+
+test "mist and water keep out all but the Wraith, and gold parts the mist" {
+    let front = ["Cm..X", "Mm...", "W~m..", ".~...", "....."]
+    let room = sketch(front)
+    assert room.play("C>").refused == 1 && room.play("M>").refused == 1 && room.play("Mv").refused == 1
+    assert room.play("W>>>").refused == 0
+    let lit = with_lamps(front, [Lamp { col: 1, row: 4, colour: GOLD, dir: NORTH }])
+    assert lit.play("C>>").refused == 0
+}
+
+fn hinged(mode: u8) -> Room {
+    let room = draw("Hinge", 0, if mode == LEFT_FLAP { ["......X", ".......", ".....C.", ".....M.", "......."] } else { ["X......", ".......", ".C.....", ".M.....", "......."] })
+    room.hinge(mode, CITADEL, ["..", ".B", "..", ".#", "@~"])
+    through_file(room)
+}
+
+test "either flap folds over, wakes its stone, and is pinned by it and by anyone in the way" {
+    for mode in [LEFT_FLAP, RIGHT_FLAP] {
+        let room = hinged(mode)
+        let first = room.landing()
+        let s = room.start()
+        assert !room.is_awake(s, 0) && room.floor_at(cell_of(first, 4), false) == FLOOR
+        let .Some(done) = room.turn_flap(s) else {
+            assert false
+            return
+        }
+        assert room.is_awake(done.state, 0) && done.state.folded
+        assert room.floor_at(cell_of(first, 4), true) == PILLAR && room.floor_at(cell_of(first + 1, 4), true) == WATER
+        assert room.floor_at(cell_of(if mode == LEFT_FLAP { 0 } else { 6 }, 0), true) == VOID
+        // The stone lies on the flap now, and holds it shut.
+        assert room.turn_flap(done.state) is .None
+        for col in 0..room.width {
+            let stood = s
+            stood.cast[1] = cell_of(col, 1)
+            assert (room.turn_flap(stood) is .None) == (room.on_flap(col) || room.on_landing(col))
+        }
+    }
+}
+
+// ---- Tap to walk ----
+
+test "every way that is found can be walked, does no more than walk, and ends where it was asked to" {
+    let found: u64 = 0
+    for id in 0..ROOMS {
+        let room = room_of(id)
+        for who in 0..3u8 {
+            let s = room.start()
+            if s.cast[who.to_u64()] == NOWHERE { continue }
+            s.active = who
+            for row in 0..room.height {
+                for col in 0..room.width {
+                    let goal = cell_of(col, row)
+                    let route = room.find_route(s, goal)
+                    if route.steps.is_empty() { continue }
+                    found += 1
+                    let at = s
+                    for i in 0..route.steps.len() {
+                        let .Some(done) = room.stride(at, room.shine(at), who, route.steps[i] - 1) else {
+                            assert false
+                            return
+                        }
+                        if i + 1 < route.steps.len() { assert done.pushed == 0 && done.count == 0 && !done.state.won }
+                        else { assert done.stepped.cast[who.to_u64()] == goal }
+                        at = done.state
+                    }
+                }
+            }
+        }
+    }
+    assert found > 150
+}
+
+test "a way is the shortest, goes round what is shut, and keeps its secrets" {
+    let room = sketch(["C.#..", "..#..", ".....", "m....", "B~.X."])
+    let s = room.start()
+    assert room.find_route(s, cell_of(3, 0)).steps.len() == 7
+    assert room.find_route(s, cell_of(2, 0)).steps.is_empty() && room.find_route(s, cell_of(0, 3)).steps.is_empty()
+    assert room.find_route(s, 0).steps.is_empty() && room.find_route(s, cell_of(9, 0)).steps.is_empty()
+    // It may end on the Exit, but not lead over it.
+    assert room.find_route(s, cell_of(3, 4)).steps.len() == 7
+    // A stone is pushed only from beside it.
+    let stone = sketch(["C....", ".B...", ".....", ".....", "....X"])
+    assert stone.find_route(stone.start(), cell_of(1, 1)).steps.is_empty()
+    assert stone.find_route(stone.play("Cv").state, cell_of(1, 1)).steps.len() == 1
+    // Bathed walls are entered when asked for, and not passed through unasked.
+    let green = with_lamps([".#...", "@#@@@", "C....", ".....", "....X"], [Lamp { col: 1, row: 4, colour: EMERALD, dir: NORTH }])
+    assert green.find_route(green.start(), cell_of(1, 1)).steps.len() == 2
+    assert green.find_route(green.start(), cell_of(0, 0)).steps.is_empty()
+    // The Wraith goes over water.
+    let ghost = sketch(["W~..X", "@@...", "C....", ".....", "....."])
+    let float = ghost.start()
+    float.active = WRAITH
+    assert ghost.find_route(float, cell_of(3, 0)).steps.len() == 3
+}
+
+test "one tap wins none of the rooms" {
+    for id in 0..ROOMS {
+        let room = room_of(id)
+        for cell in 0..192u8 {
+            if room.holds(cell) && room.floor_at(cell, false) == EXIT { assert room.find_route(room.start(), cell).steps.is_empty() }
+        }
+    }
+}
+
+// ---- Play ----
+
+test "undo goes back through walks, pushes, flights and folds one by one, and reset to the start" (seed: u64) {
+    let moved: u64 = 0
+    for id in 0..ROOMS {
+        let game = Game.new(room_of(id))
+        let begin = game.state
+        let seen: Vec<State> = []
+        let n = seed * 7919 + 17 + id.to_u64()
+        for i in 0..300u64 {
+            n = (n * 48271 + i) % 2147483647
+            let before = game.state
+            match n / 64 % 9 {
+                0 => game.cycle()
+                1 => game.turn_flap()
+                2 => game.motion.tick(33.0)
+                _ => game.walk((n / 1024 % 4).to_u8())
+            }
+            if game.state.won {
+                game.undo()
+                continue
+            }
+            if game.state.moves != before.moves { seen.push(before) }
+            for who in 0..3u64 { for other in 0..who { if game.state.cast[who] != NOWHERE { assert game.state.cast[who] != game.state.cast[other] } } }
+        }
+        moved += seen.len()
+        while seen.len() > 0 {
+            let last = seen.len() - 1
+            let was = seen[last]
+            seen.truncate(last)
+            game.undo()
+            assert game.state == was
+        }
+        assert game.count == 0
+        game.reset()
+        assert game.state == begin
+    }
+    assert moved > 100
+}
+
+test "the picture always comes to rest where the rules are" (seed: u64) {
+    for id in 0..ROOMS {
+        let game = Game.new(room_of(id))
+        let n = seed * 104729 + 5
+        for i in 0..120u64 {
+            n = (n * 48271 + i) % 2147483647
+            match n / 64 % 8 {
+                0 => game.cycle()
+                1 => game.turn_flap()
+                2 => game.undo()
+                _ => game.walk((n / 1024 % 4).to_u8())
+            }
+            game.motion.tick((n % 60).to_f32())
+            for who in 0..3u64 {
+                if game.state.cast[who] == NOWHERE { continue }
+                let place = game.motion.companion(who)
+                assert place.col >= 0.0 && place.col <= 15.0 && place.row >= 0.0 && place.row <= 11.0
+            }
+        }
+        for i in 0..400u64 { game.motion.tick(50.0) }
+        assert game.motion.count == 0
+        for who in 0..3u64 {
+            if game.state.cast[who] == NOWHERE { continue }
+            let place = game.motion.companion(who)
+            assert place.col == col_of(game.state.cast[who]).to_f32() && place.row == row_of(game.state.cast[who]).to_f32()
+        }
+        assert game.motion.fold() == (if game.state.folded { 1.0f32 } else { 0.0f32 }) && game.motion.beams == 1.0
+    }
+}
+
+test "events tell what happened" {
+    let heave = Game.new(room_of(0))
+    heave.choose(MASON)
+    for dir in [EAST, NORTH, NORTH, NORTH, NORTH] { heave.walk(dir) }
+    assert heave.take_events() & SWAP != 0
+    heave.walk(EAST)
+    assert heave.take_events() == STEP | PUSH | HEAVE
+    let pinned = Game.new(room_of(1))
+    pinned.turn_flap()
+    assert pinned.take_events() == PINNED && pinned.state.moves == 0
+    let thrown = Game.new(room_of(3))
+    thrown.walk(NORTH)
+    thrown.take_events()
+    thrown.walk(NORTH)
+    assert thrown.take_events() == STEP | PUSH | LAUNCH | GILDED
+}
