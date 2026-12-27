@@ -62,11 +62,21 @@ export function readFoldedParts(models) {
 export const chance = (...n) => { const x = Math.sin(n.reduce((sum, v, i) => sum + v * (12.9898 + i * 65.137), 4.1)) * 43758.5453; return x - Math.floor(x); };
 export const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 
+const MOST_TRIANGLES = 2 ** 21;
 /** The same triangles from the top down. A camera looks down on them, so what is hidden is found to be so before it is shaded. */
 export function fromAbove({ floats }) {
-  const long = STRIDE * 3, count = floats.length / long, high = Float32Array.from({ length: count }, (_, i) => floats[i * long + 1] + floats[i * long + STRIDE + 1] + floats[i * long + STRIDE * 2 + 1]);
-  const all = Float32Array.from(floats), out = new Float32Array(floats.length);
-  Array.from({ length: count }, (_, i) => i).sort((a, b) => high[b] - high[a]).forEach((from, to) => out.set(all.subarray(from * long, (from + 1) * long), to * long));
+  const long = STRIDE * 3, all = new Float32Array(floats), count = all.length / long, out = new Float32Array(all.length);
+  // Each is filed under one number: its height, highest first, and its old place after that. Plain numbers sort far faster than anything that has to be asked about.
+  const high = new Float32Array(1), bits = new Uint32Array(high.buffer), keys = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    high[0] = floats[i * long + 1] + floats[i * long + STRIDE + 1] + floats[i * long + STRIDE * 2 + 1] + 0;
+    keys[i] = (bits[0] >>> 31 ? bits[0] : 0x7fffffff - bits[0]) * MOST_TRIANGLES + i;
+  }
+  keys.sort();
+  for (let to = 0; to < count; to++) {
+    const from = (keys[to] % MOST_TRIANGLES) * long;
+    out.set(all.subarray(from, from + long), to * long);
+  }
   return { floats: out };
 }
 
@@ -96,9 +106,56 @@ export function stitch(b, matrix, open, from) {
   });
 }
 
+/** A builder for an island that is still being drawn. Most of it was there a stroke ago, so every part that was once put in a place is kept, ready to be laid there again. */
+const KEPT_FLOATS = 8e6;
+class Pile extends Builder {
+  static #kept = new Map();
+  static #size = 0;
+  #done = [];
+
+  #file() { if (this.floats.length) { this.#done.push(new Float32Array(this.floats)); this.floats = []; } }
+
+  stamp(part, matrix, look = {}) {
+    this.#file();
+    let places = Pile.#kept.get(part);
+    if (!places) Pile.#kept.set(part, places = new Map());
+    const own = `${multiply(this.matrix, matrix).join()} ${look.hex}`;
+    let floats = places.get(own);
+    if (!floats) {
+      if (Pile.#size > KEPT_FLOATS) { Pile.#kept.clear(); Pile.#size = 0; Pile.#kept.set(part, places = new Map()); }
+      const fresh = new Builder();
+      fresh.matrix = this.matrix;
+      places.set(own, floats = new Float32Array(fresh.stamp(part, matrix, look).floats));
+      Pile.#size += floats.length;
+    }
+    this.#done.push(floats);
+    return this;
+  }
+
+  /** Takes over what is on another pile. */
+  join(other) {
+    this.#file();
+    other.#file();
+    this.#done.push(...other.#done);
+    other.#done = [];
+  }
+
+  /** Everything on the pile, which is empty after that. */
+  take() {
+    this.#file();
+    const all = new Float32Array(this.#done.reduce((sum, { length }) => sum + length, 0));
+    let to = 0;
+    for (const floats of this.#done) { all.set(floats, to); to += floats.length; }
+    this.#done = [];
+    return all;
+  }
+}
+
 /** The island of one room: its meshes, and where everything in it stands. */
 class Island {
-  constructor(room, parts, upload) {
+  /** With `live` it is a drawing that will soon change again: made fast, and not sorted from the top down. */
+  constructor(room, parts, upload, live = false) {
+    const Pencil = live ? Pile : Builder;
     const { width, height, floors, backs, foldMode, flap } = room;
     Object.assign(this, { width, height, floors, backs, foldMode, flap });
     this.half = [(width - 1) / 2, (height - 1) / 2];
@@ -107,7 +164,7 @@ class Island {
     this.onFlap = (col) => foldMode !== 0 && (left ? col < flap : col >= width - flap);
     this.landing = (col) => foldMode !== 0 && !this.onFlap(col) && (left ? col < flap * 2 : col >= width - flap * 2);
     /** What moves together, each with its floors and decoration, its walls, and its cliffs. */
-    this.groups = Object.fromEntries(["base", "covered", "holes", "top", "bare", "back"].map((name) => [name, { floor: new Builder(), walls: new Builder(), cliff: new Builder(), sea: new Builder() }]));
+    this.groups = Object.fromEntries(["base", "covered", "holes", "top", "bare", "back"].map((name) => [name, { floor: new Pencil(), walls: new Pencil(), cliff: new Pencil(), sea: new Pencil() }]));
     this.gates = [];
     this.columns = [];
     this.mists = [];
@@ -204,8 +261,11 @@ class Island {
       }
     }
     // The cliffs under a covered floor stay where they are.
-    this.groups.base.cliff.floats = this.groups.base.cliff.floats.concat(this.groups.covered.cliff.floats);
-    this.groups.covered.cliff.floats = [];
+    if (live) this.groups.base.cliff.join(this.groups.covered.cliff);
+    else {
+      this.groups.base.cliff.floats = this.groups.base.cliff.floats.concat(this.groups.covered.cliff.floats);
+      this.groups.covered.cliff.floats = [];
+    }
 
     // Two biomes are sewn together wherever they meet.
     const sew = (look, folded) => {
@@ -234,7 +294,10 @@ class Island {
         for (const z of [-0.3, 0.3]) block(b, [this.hinge - 0.05, this.hinge + 0.05], [-0.1, 0.022], [row - this.half[1] + z - 0.09, row - this.half[1] + z + 0.09], [0.3, 1]);
       }
     }
-    for (const group of Object.values(this.groups)) for (const name of ["floor", "walls", "cliff", "sea"]) group[name] = group[name].floats.length ? upload(fromAbove(group[name])) : null;
+    for (const group of Object.values(this.groups)) for (const name of ["floor", "walls", "cliff", "sea"]) {
+      const made = live ? { floats: group[name].take() } : group[name];
+      group[name] = made.floats.length ? upload(live ? made : fromAbove(made)) : null;
+    }
   }
 
   /** Where each group is with the flap turned by `p`, from 0 to 1. */
@@ -289,12 +352,14 @@ class Stage {
 
   constructor(parts) { this.parts = parts; }
 
-  settle(island) {
+  /** Puts another island in place. With `keep` it is the same one with something altered, and its light, its gates and its figures stay as they are. */
+  settle(island, keep) {
     this.island = island;
-    this.#light.fill(0);
-    this.#open.clear();
     this.#afloat = [];
     this.#splashes = [];
+    if (keep) return;
+    this.#light.fill(0);
+    this.#open.clear();
     this.#figures = [figure(), figure(), figure()];
     this.hover = this.target = null;
   }
@@ -608,13 +673,13 @@ export class FoldedRenderer {
   }
 
   /** Builds the island of a room, and lets go of the last one. */
-  load(room) {
+  load(room, keep = false) {
     const gl = this.#gl;
     for (const { vao, buffer } of this.stage.island?.meshes() ?? []) {
       gl.deleteVertexArray(vao);
       gl.deleteBuffer(buffer);
     }
-    this.stage.settle(new Island(room, this.corners, (builder) => this.#upload(builder)));
+    this.stage.settle(new Island(room, this.corners, (builder) => this.#upload(builder), keep), keep);
     this.#marked = null;
     for (const cut of this.#cuts.values()) this.#drop(cut);
     this.#cuts.clear();

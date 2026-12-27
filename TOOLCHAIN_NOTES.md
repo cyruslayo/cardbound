@@ -760,6 +760,45 @@ GPU ms / fps, headless Edge, Intel UHD 620:
   The map in Crisp at 1920x1080 has two speeds: 4 of 7 runs took 8.6 to 8.9 ms, and 3 took 13.3 to 15.6. Half the layers of cloud did not cure the slow ones, so the GPU's
   own clock is the likely cause, but that was not proved. With another program busy on the same GPU, Crisp took 13 to 21 ms: look at the load first.
 
+## Rooms from outside, and the Studio (Grand Phase 4)
+
+| File | What is in it |
+| --- | --- |
+| `core/folded_pack.blood` | The constellation (`PACK v1`): many FOLD files and their places in the world, and the share code of one room |
+| `core/folded_referee.blood` | The referee that a page can ask: is it whole, can it be won, in how few moves, and how many dead ends |
+| `core/pack_tests.blood` | Proofs written by hand. `core/constellation_01_tests.blood` is written by the tool below: do not edit it |
+| `worlds/constellation_01/*.json`, `tools/build_pack.mjs` | The drawings of rooms XIII to XX, and what makes `web/packs/constellation_01.foldpack` of them. `--check` only compares |
+| `web/fold_file.js` | FOLD and PACK bytes, read and written in JS. Blood has the last word on whether they are good |
+| `web/room_play.js` | How a room is played, the share codes, the wasm. The game and the Studio both use it |
+| `web/studio.html`, `web/studio.js`, `web/studio_icons.js` | The Studio's page, what holds it together, and its palette |
+| `web/draft.js` | What a stroke does to a drawing. It knows nothing of the screen |
+| `web/referee.js` | The worker that asks the referee |
+
+- **Every way in from outside goes through Blood first**: packs, room files, `#room=` codes, the Studio's kept draft. Each has a numbered fault, none traps, and nothing is changed by a bad one.
+- Rooms in slots 12 to 19 come from the pack. If it does not arrive, the game plays on with twelve stars and keeps the scores of the others. Rooms that a player imports go to slots from 512, under
+  a key of their own (`folded_atlas_guests_v1`), and wake no star. The Studio keeps its drawing under `folded_studio_v1`. It only reads `folded_atlas_v1`, for the sound and the visuals.
+- A saved world of Phase 3 is recognised by the mark of that very world and moved over: place, things, clouds, letters and stars. Star VII moved to (22, 10), and whoever was saved on its old place is still there.
+- The live referee stops at 24,000 states, which takes a tenth of a second or so when warm. All twenty rooms but VI fit. Past that the worker goes on alone up to 200,000 (`folded_referee_deepen`): VI has 69,326, about 5 s.
+- `folded_load_draft` lays out a drawing that is not a whole room yet, and lets nothing move. That is how the Studio shows it on the real island.
+- **An island is made anew after every stroke.** That took 80 to 170 ms, most of it in `Builder.stamp` and `fromAbove`. Both give the same bytes as before in less time, and `Island` has a `live` way that
+  keeps the parts already placed (`Pile`) and does not sort. A stroke now takes 6 to 26 ms. The game itself does not use `live`.
+- A test browser that has several tabs answers no input in those behind. Use one tab at a time, or one browser for each.
+- The browser may refuse the clipboard. Then the link is shown, selected, to be copied by hand.
+
+Sizes: the pack is 889 bytes for eight rooms, 111 a room, so about 111 KB for 1,000 of them. `cardbound.wasm` is 463,018 bytes, and it does not grow with rooms from a pack.
+
+GPU ms in Crisp (median), headless Edge, Intel UHD 620, **with other programs keeping the CPU 60 to 80% and the GPU about 20% busy**. Phase 3 (`89a2276`) was measured in turn with this version,
+since numbers from such a machine mean something only side by side:
+
+| Scene | Phase 3, 1280x800 | now, 1280x800 | Phase 3, 1920x1080 | now, 1920x1080 |
+| --- | --- | --- | --- | --- |
+| Overworld, clouds gone, at the Antipode | 10.6, 11.5, 12.2 | 11.4, 11.0, 13.6 | 16.1 | 15.9 |
+| Overworld, clouds gone, at the Spire | 10.4, 11.6, 12.4 | 11.1, 10.0, 13.0 | 15.5 | 16.7 |
+| Studio, rooms VI, XIV and XIX | | 3.8 to 8.3 | | 6.8 to 14.6 |
+
+So the eight new stars cost nothing that can be told from the noise, but the 12 ms of the Overworld at 1920x1080 were not reached on that day by either version. On a quiet machine Phase 3 took 6.6 to 10.1 ms there.
+Measure again when nothing else runs before believing that anything got slower. A test script that is killed from outside leaves its browser running, and that spoils every later number: let it close its own.
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.

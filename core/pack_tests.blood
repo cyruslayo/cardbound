@@ -458,6 +458,9 @@ test "the referee's export writes seven numbers, and none into a short buffer" {
     let wet = draw("Wet", 0, ["C...X", ".....", ".....", ".....", "....."])
     wet.floor[0] = WATER
     assert folded_referee_verify(wet.encode(), mut out) == 7 && out == [INVALID, FAULT_GROUND, 0, 0, 0, 0, 0]
+    // A deeper look settles what the live one could not, and one of nothing at all is no trap.
+    assert folded_referee_deepen(room_file(5), 4294967295, mut out) == 7 && out == [VERIFIED, 0, 27, 69326, 0, 0, 255]
+    assert folded_referee_deepen(room_file(5), 0, mut out) == 7 && out[0] == CAP_REACHED && out[2] == 0
     let small: [u32; 6] = [9; 6]
     assert folded_referee_verify(wave_file(0), mut small) == 0 && small == [9; 6]
 }

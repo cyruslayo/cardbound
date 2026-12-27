@@ -107,14 +107,17 @@ export class RoomPlay {
   open(id) { return this.blood.folded_open_room(this.game, id) === 1; }
   deal(file) { return this.give(file, (at, long) => this.blood.folded_load_binary(this.game, at, long)) === 1; }
 
-  /** Puts whatever room Blood holds on the screen. */
-  show() {
+  /** Lays out a room that is still being drawn, as it is before anything moves. */
+  sketch(file, folded) { return this.give(file, (at, long) => this.blood.folded_load_draft(this.game, at, long, folded ? 1 : 0)) === 1; }
+
+  /** Puts whatever room Blood holds on the screen. With `keep` it is the last one with something altered, and nobody looks away from it. */
+  show(keep = false) {
     const state = this.readState(), room = (this.room = this.#readRoom());
-    this.renderer.load(room);
+    this.renderer.load(room, keep);
     const kinds = Array.from({ length: state[11] }, (_, i) => state[34 + i * 6]);
     this.mirrored = kinds.some((kind) => kind >= 7 && kind <= 10);
     this.camera.home = kinds.some((kind) => kind === 7 || kind === 9) ? (this.canvas.clientWidth < 760 ? ASIDE_NARROW : ASIDE) * DEGREE : 0;
-    this.camera.look(this.camera.overhead);
+    if (!keep) this.camera.look(this.camera.overhead);
     this.lands = [...new Set([...room.floors, ...room.backs].filter((cell) => cell & 15).map((cell) => cell >> 4))].sort();
     // The trees of the Archipelago lean out past its edge.
     this.camera.reach = [room.width / 2 + (this.lands.includes(2) ? 0.35 : 0), room.height / 2];
