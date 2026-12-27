@@ -80,7 +80,7 @@ uniform sampler2DShadow uShadowMap;
 uniform sampler2D uCells;   // The light in each cell: gold, emerald, violet and crimson.
 uniform vec3 uEye, uToLight, uTint;
 uniform vec2 uHalf;         // From the middle of the island to the middle of its top left cell.
-uniform vec4 uFade;         // Glow, opacity, which walls (0 all, 1 those of stone, 2 those bathed in emerald) or 3 a ghost of silver or 4 of amethyst, and how much beams tint it.
+uniform vec4 uFade;         // Glow, opacity, which walls (-1 articulated hero character shading, 0 all, 1 those of stone, 2 those bathed in emerald) or 3 a ghost of silver or 4 of amethyst, and how much beams tint it.
 uniform float uTime;
 out vec4 outColour;
 ${NOISE}${TONES}${AROUND}${HAZE}${TO_DISPLAY}
@@ -126,11 +126,16 @@ void main() {
     outColour = vec4(toDisplay(thread * (1.28 + 0.28 * shift) * (0.75 + 0.25 * n.y)), 0.36 + 0.12 * shift);
     return;
   }
-  float facing = dot(n, uToLight), sun = facing > 0.0 ? facing * sunlit() : 0.0;
-  vec3 sunColour = vec3(1.04, 0.90, 0.72) * 1.44;
+  float facing = dot(n, uToLight), isChar = step(uFade.z, -0.5);
+  float diffTerm = isChar > 0.5 ? clamp((facing + 0.34) / 1.34, 0.0, 1.0) : max(facing, 0.0);
+  float sun = diffTerm > 0.0 ? diffTerm * (isChar > 0.5 ? mix(0.32, 1.0, sunlit()) : sunlit()) : 0.0;
+  vec3 sunColour = isChar > 0.5 ? vec3(1.08, 0.93, 0.75) * 1.48 : vec3(1.04, 0.90, 0.72) * 1.44;
   vec3 fill = mix(vec3(0.25, 0.25, 0.34), vec3(0.22, 0.36, 0.70), n.y * 0.5 + 0.5);
   // Light that a sunlit floor throws back up the walls beside it.
   fill += vec3(0.16, 0.11, 0.06) * (1.0 - abs(n.y));
+  // Subtle dark grazing-angle silhouette edge computed only for hero limbs.
+  float charEdge = 1.0;
+  if (isChar > 0.5) charEdge = mix(1.0, 0.44, pow(1.0 - max(dot(n, toEye), 0.0), 2.4) * 0.68);
   #ifdef CRISP
   vec3 colour = albedo * (1.0 - metal) * (sunColour * sun + fill);
   if (metal >= 0.05) {
@@ -170,6 +175,7 @@ void main() {
   }
   #endif
   colour += albedo * glow;
+  colour *= charEdge;
   // Morning haze gathers under the island.
   colour = mix(colour, vec3(0.50, 0.66, 0.90), smoothstep(-0.5, -4.2, vWorld.y) * 0.8);
   if (uFade.z > 1.5) {
@@ -203,7 +209,7 @@ void main() {
 }`,
   fragment: `${HEAD}
 in vec3 vWay;
-uniform vec3 uEye, uToLight;
+uniform vec3 uEye, uToLight, uSkyMood;
 uniform float uTime;
 out vec4 outColour;
 ${NOISE}${TO_DISPLAY}
@@ -246,6 +252,7 @@ void main() {
     colour = mix(gold, vec3(0.12, 0.38, 0.88), smoothstep(-0.02, 0.6, d.y));
     colour += vec3(1.3, 1.0, 0.6) * pow(max(dot(d, uToLight), 0.0), 60.0);
   }
+  colour *= uSkyMood;
   outColour = vec4(toDisplay(colour), 0.0);
 }`,
 };
@@ -339,7 +346,7 @@ void main() {
 }`,
   fragment: `${HEAD}
 in vec2 vPlace, vWorld;
-uniform int uKind;      // 0 a ring round whoever has the move, 1 the cell under the mouse, 2 mist, 3 where a mirror leads, 4 a splash.
+uniform int uKind;      // 0 a ring round whoever has the move, 1 the cell under the mouse, 2 mist, 3 where a mirror leads, 4 a splash, 5 contact shadow, 6 beam impact flare.
 uniform vec4 uLook;     // Colour, and opacity.
 uniform float uTime, uSeed;
 out vec4 outColour;
@@ -363,6 +370,17 @@ void main() {
   } else if (uKind == 4) {
     float r = length(vPlace) + 0.10 * (noise(vWorld * 9.0) - 0.5);
     shape = smoothstep(0.12, 0.03, abs(r - 0.84)) + 0.6 * smoothstep(0.08, 0.02, abs(r - 0.58));
+  } else if (uKind == 5) {
+    // Grounded contact shadow directly under boots / hero plinthless stance.
+    float r = length(vPlace * vec2(1.0, 1.12));
+    shape = smoothstep(0.95, 0.12, r);
+  } else if (uKind == 6) {
+    // Crisp 4-point luminous impact flare at beam endpoints, mirror bounces, and Violet launch bursts.
+    float r = length(vPlace);
+    float core = smoothstep(0.42, 0.0, r);
+    float star = smoothstep(0.95, 0.0, abs(vPlace.x) * 1.1 + abs(vPlace.y) * 5.2) + smoothstep(0.95, 0.0, abs(vPlace.y) * 1.1 + abs(vPlace.x) * 5.2);
+    float pulse = 0.84 + 0.16 * sin(uTime * 7.0 + uSeed * 6.0);
+    shape = clamp((core * 1.15 + star * 0.45) * pulse, 0.0, 1.0);
   } else {
     float puff = noise(vWorld * 2.3 + vec2(uTime * 0.22 + uSeed * 9.0, uSeed * 5.0 - uTime * 0.1)) * 0.65 + noise(vWorld * 5.1 - vec2(uTime * 0.3, uSeed * 7.0)) * 0.35;
     shape = smoothstep(0.24, 0.72, puff) * smoothstep(1.0, 0.55, length(vPlace));

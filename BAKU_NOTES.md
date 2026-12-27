@@ -190,6 +190,20 @@ Guided by three Nano Banana reference sheets saved in `assets/refs/` (`biome_sty
 | `cartographer.glb` | 132,908 | 2,692 | Rebuilt from 3,976 tris (new `LIMITS.cartographer = 3000`); terracotta-sienna cloak (`#b56740`), surveyor felt (`#8c613e`), ochre trim (`#dca048`), grounded at `y = 0.000..0.730`, 0 faults |
 | `citadel_kit.glb` | 129,936 | 1,512 | Harmonized pillar bedrock (`#a89f96`) and bronze-slate trim (`#4f4a52`), warmer limestone (`#f3e7cf`) and pale cliff (`#dbcaa8`); every piece `<= 280` tris, grounded at `y = 0.000..1.031`, 0 faults |
 
+## Phase 6B — Plinth-Free Articulated Heroes & Kit Readability (`folded-atlas-phase-6b`)
+
+All three companions were converted into plinth-free, joint-pivoted multi-node rigs with tucked rounded hip/shoulder socket balls (no hollow gaps during limb swings), grounded directly on `y = 0`. `occlude()` in `assets/baku/lib/kit.js` now bakes a top-to-bottom value and warmth gradient into `COLOR_0` alongside hemisphere AO (feet ~27% darker/cooler, crown/shoulders ~11% warmer, strictly clamped to `[0, 1]`); `occludeApart()` keeps `gradient: false` so terrain stays consistent with Phase 6.
+
+| File in `web/assets/` | Bytes | Triangles | Nodes | Bounds (y) | Key Changes |
+| --- | --- | --- | --- | --- | --- |
+| `cartographer.glb` | 159,372 | 2,902 | 8 (`torso` 840, `cloak` 472, `head` 590, `arm_l` 148, `arm_r` 148, `lamp` 212, `leg_l` 246, `leg_r` 246) | `0.000..0.717` | Plinth removed; separate boots on `y = 0`; deep cobalt-indigo cloak (`#243d73`), cream-parchment hat (`#efe1c2`) tilted back `+14°`, bright ochre trim/collar/hatband (`#e8b048`); added articulated `arm_l` |
+| `mason.glb` | 212,824 | 2,968 | 7 (`pelvis` 184, `torso` 812, `head` 460, `arm_l` 538, `arm_r` 538, `leg_l` 218, `leg_r` 218) | `0.000..0.715` | Plinth removed; heavy armored boots on `y = 0`; weathered steel upper plates (`#707b8a`), brighter burnished-brass pauldron caps (`#dfa744` / `#f5cb6c`), stronger furnace glow (`#ff9c38`, 2.6) |
+| `wraith.glb` | 202,432 | 2,168 | 4 (`body` 1,100, `arms` 112, `ribbons` 828, `core` 128) | `0.000..0.878` | Split shell into `body`, `arms`, `ribbons` plus `core` for floating glide lean and orbiting ribbon animation |
+| `citadel_kit.glb` | 134,092 | 1,560 | 8 pieces (`<= 280` tris each) | `0.000..1.031` | `push_block` (`280` tris) upgraded to dressed slate (`#525864` / `#6a7280`) with inlaid brass corner brackets & grips for immediate contrast beside pale Citadel walls |
+| `canyon_kit.glb` | 126,064 | 1,530 | 9 pieces (`<= 280` tris each) | `0.000..1.034` | `lens` (`112` tris) enriched with stepped brass bezel & faceted crystal crown |
+
+Limits in `assets/baku/build.mjs` tightened to `cartographer: 3000`, `mason: 3000`, `wraith: 3000`. All 5 rebuilt assets passed `verify.mjs` with `0` slivers and `0` faults.
+
 ## Quirks
 
 - `budget.textures: 0` is refused: `budget.textures must be a positive integer`. Leave it out.

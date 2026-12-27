@@ -7,7 +7,7 @@ import { readPack, writePack } from "./fold_file.js";
 import { Camera } from "./gl_camera.js";
 import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
 import { loadGlb } from "./gl_gltf.js";
-import { smooth as eased } from "./gl_math.js";
+import { apply, smooth as eased } from "./gl_math.js";
 import { TORUS_MODELS, readTorusParts } from "./gl_torus.js";
 import { LETTERS, SIGHTS, fillJournal, onCompass } from "./journal_folded.js";
 import { Overworld, WAYS } from "./overworld.js";
@@ -15,6 +15,13 @@ import { ASKING, CAST, CHOOSE, CYCLE, FOLD, KEYS, Pace, REFLECT, RESET, RoomPlay
 import { PAGE, drawConstellation } from "./sanctuary.js";
 
 const LANDS = ["Paper Citadel", "Prism Canyons", "Mirror Archipelago", "Tiderunner Shoals"];
+/** Minimal inline geometric SVG crests for each Land (unboxed flourish). */
+const CRESTS = [
+  '<path d="M24 6l12 18-12 18L12 24z"/><path d="M24 14l5 10-5 10-5-10z"/>',
+  '<path d="M24 8l16 28H8z"/><path d="M24 20l6 12H18z"/>',
+  '<path d="M8 22c4-5 10-5 16 0s12 5 16 0"/><path d="M8 30c4-5 10-5 16 0s12 5 16 0"/><circle cx="24" cy="13" r="4"/>',
+  '<path d="M24 7v26M15 16h18M11 28c3 8 23 8 26 0"/><circle cx="24" cy="10" r="2.5"/>',
+];
 /** The constellations that come with the game. Their rooms and stars are read from there, and it plays on without any that does not arrive. */
 const PACKS = ["constellation_01", "constellation_02"];
 /** What the Sanctuaries are called, by where they stand. One from another pack goes by its land. */
@@ -148,7 +155,65 @@ async function start() {
 
   // ---- What stands round the island ----
 
-  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "act", "pins", "mist", "whisper", "words", "hush", "book", "page", "shut", "shared", "remix", "onward", "notice", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder"].map((id) => [id, $(`#${id}`)]));
+  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "act", "pins", "badges", "crest", "mist", "whisper", "words", "hush", "book", "page", "shut", "shared", "remix", "onward", "notice", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder"].map((id) => [id, $(`#${id}`)]));
+
+  /** Unboxed Land Crest + Serif Title flourish when crossing into a new Land or entering a Sanctuary. */
+  let crestTimer = 0, lastLand = -1;
+  function showCrest(land, title) {
+    if (!ui.crest) return;
+    ui.crest.querySelector("svg").innerHTML = CRESTS[land] ?? CRESTS[0];
+    setText(ui.crest.querySelector("span"), title);
+    ui.crest.classList.add("show");
+    clearTimeout(crestTimer);
+    crestTimer = setTimeout(() => ui.crest.classList.remove("show"), 2400);
+  }
+
+  /** Projects clean, unboxed world-space micro-badges beside mirrors, hinges, and active Torus landmarks. */
+  let badgeKey = "";
+  function updateBadges(state) {
+    const items = [];
+    const wide = canvas.clientWidth, high = canvas.clientHeight;
+    const minY = Math.max(ui.top.offsetHeight + 36, 86);
+    const maxY = Math.max(minY + 10, high - ui.bottom.offsetHeight - 62);
+    const project = (worldPt, label, key, cls = "") => {
+      const [sx, sy] = apply(outside ? world.camera.view : camera.view, worldPt);
+      if (sx < -1.15 || sx > 1.15 || sy < -1.15 || sy > 1.15) return;
+      const x = Math.min(Math.max((sx + 1) / 2 * wide, 68), wide - 68);
+      const y = Math.min(Math.max((1 - sy) / 2 * high, minY), maxY);
+      items.push({ x, y, label, key, cls });
+    };
+    const blocked = Boolean(passage || vault || !ui.book.hidden || !ui.drawer.hidden || chart);
+    if (!blocked) {
+      if (outside) {
+        const ws = world.state, col = ws[0], row = ws[1], foot = world.renderer.stage.footing(col, row);
+        if (ws[12] > 0) project([col, foot + 1.05, row], "Reflect", "E", "echo");
+        else if (ws[9] === 1 && world.star >= 0) project([col, foot + 1.08, row], titles[world.world.stars[world.star].room] ?? "Enter", "↵");
+        else if (ws[9] === 2) project([col, foot + 1.05, row], "Turn bridge", "F", "fold");
+        else if (world.vault) project([col, foot + 1.25, row], nameOfVault(world.vault), "↵");
+      } else if (state && state[5] !== 1) {
+        const shores = play.readShores(), asking = shores[6], { island } = play.renderer.stage;
+        if (asking > 0 && asking <= 3 && island) {
+          const at = 34 + shores[7] * 6, mcol = state[at + 1], mrow = state[at + 2];
+          project([mcol - island.half[0], 0.96, mrow - island.half[1]], ASKING[asking], "E", "echo");
+        }
+        if (play.room?.foldMode && island && !save.best[current] && state[3] < 4) {
+          project([island.hinge, 0.72, 0], state[1] ? "Unfold" : "Fold", "F", "fold");
+        }
+      }
+    }
+    const nextKey = items.map((b) => `${b.label}:${b.key}:${b.x.toFixed(0)}:${b.y.toFixed(0)}`).join("|");
+    if (nextKey === badgeKey) return;
+    badgeKey = nextKey;
+    ui.badges.replaceChildren(...items.map(({ x, y, label, key, cls }) => {
+      const el = document.createElement("div");
+      el.className = `badge ${cls}`.trim();
+      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+      const k = document.createElement("kbd");
+      k.textContent = key;
+      el.append(k, document.createTextNode(label));
+      return el;
+    }));
+  }
   // Six rooms to a line in the Atlas itself, and a chapter for each constellation.
   const buttons = new Map();
   const openFrom = (id) => () => { foley.unlock(); openDrawer(false); enter(id); };
@@ -351,7 +416,7 @@ async function start() {
   const nameOfVault = ({ col, row }) => VAULTS[`${col},${row}`] ?? `Sanctuary of the ${LANDS[world.world.biome[world.world.at(col, row)]]}`;
   function openVault(which) {
     if (vault === which) return;
-    if (which) { openBook(false); openDrawer(false); world.halt(); world.held = []; ui.whisper.hidden = true; foley.unlock(); foley.play(DEEDS.ARRIVE); }
+    if (which) { openBook(false); openDrawer(false); world.halt(); world.held = []; ui.whisper.hidden = true; foley.unlock(); foley.play(DEEDS.ARRIVE); ui.crest.classList.remove("show"); }
     vault = which;
     ui.sanctum.hidden = !which;
     place = "";
@@ -547,6 +612,9 @@ async function start() {
       if (stood >= 0 && world.vault && !chart) openVault(world.vault);
       stood = state[8];
     }
+    const hereLand = world.here;
+    if (lastLand >= 0 && hereLand !== lastLand && !chart && !passage && !vault) showCrest(hereLand, LANDS[hereLand]);
+    lastLand = hereLand;
     if (!ui.whisper.hidden && performance.now() > hushed) ui.whisper.hidden = true;
     // Kept as soon as everything has come to rest, and at once if something was found.
     if (events || state[5]) stirred = true;
@@ -797,6 +865,7 @@ async function start() {
     if (passage) travelOn(ms);
     if (!calm.matches) clock += Math.min(ms, 100) / 1000;
     if (outside) {
+      document.body.classList.remove("solving");
       const covered = !passage && (Boolean(vault) || !ui.book.hidden || !ui.drawer.hidden);
       if (covered) {
         const key = `${canvas.clientWidth}x${canvas.clientHeight}:${save.crisp}:${Boolean(vault)}:${!ui.book.hidden}:${!ui.drawer.hidden}`;
@@ -806,6 +875,7 @@ async function start() {
         showWorld(world.tick(ms * glimpse.rate, true));
         world.draw(Math.min(ms, 100), clock, canvas.width / canvas.height, calm.matches);
         showPins();
+        updateBadges(null);
         overlayKey = key;
         return void requestAnimationFrame(frame);
       }
@@ -815,15 +885,19 @@ async function start() {
       showWorld(world.tick(ms * glimpse.rate, Boolean(passage) || chart));
       world.draw(Math.min(ms, 100), clock, canvas.width / canvas.height, calm.matches);
       showPins();
+      updateBadges(null);
       return void requestAnimationFrame(frame);
     }
     overlayKey = "";
     pace.wide = false;
     pace.tick(ms);
     const state = play.tick(ms * glimpse.rate);
+    play.renderer.stage.obeliskClaimed = Boolean(save.secrets[current]);
+    document.body.classList.toggle("solving", !won && !passage && !vault && ui.book.hidden && ui.drawer.hidden);
     showState(state);
     if (state[5] === 1 && !state[10] && !won) celebrate(state);
     play.draw(ms, clock, calm.matches, state);
+    updateBadges(state);
     requestAnimationFrame(frame);
   }
 

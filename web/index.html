@@ -87,7 +87,33 @@
     @keyframes news { 50% { box-shadow: 0 0 0 6px rgb(240 165 50 / 0.42), 0 2px 8px rgb(35 52 79 / 0.14); } }
     @keyframes settle { from { opacity: 0; transform: translateY(8px); } }
     [aria-pressed="true"]:is(#map, #view) { background: #23344f; color: #ffe7ae; }
-    #mist { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(circle at 50% 48%, #fffdf2 0%, #ffedc4 38%, #f3d9b4 70%, #bcd4ee 100%); }
+    #mist { position: absolute; inset: 0; opacity: 0; pointer-events: none;
+      background:
+        radial-gradient(ellipse 68% 62% at 50% 50%, rgb(255 251 240 / 0.08) 0%, rgb(246 234 210 / 0.58) 54%, rgb(216 230 246 / 0.94) 84%, rgb(250 245 234 / 0.98) 100%),
+        radial-gradient(circle at 12% 18%, rgb(255 250 238 / 0.92), transparent 46%),
+        radial-gradient(circle at 88% 20%, rgb(235 244 252 / 0.90), transparent 44%),
+        radial-gradient(circle at 16% 86%, rgb(244 234 216 / 0.92), transparent 48%),
+        radial-gradient(circle at 86% 84%, rgb(224 238 250 / 0.92), transparent 48%);
+    }
+    /* Diegetic 3D-anchored contextual micro-badges (unboxed, non-blocking). */
+    #badges { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+    .badge { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; background: rgb(255 251 240 / 0.86); border: 1px solid rgb(168 124 44 / 0.48); color: #243652; font: 600 12px/1.25 "Segoe UI", system-ui, sans-serif; letter-spacing: 0.01em; box-shadow: 0 2px 10px rgb(20 34 56 / 0.22); transform: translate(-50%, -100%); white-space: nowrap; text-shadow: none; }
+    .badge kbd { padding: 0 4px; border: 1px solid rgb(150 116 58 / 0.45); border-radius: 4px; background: rgb(255 255 255 / 0.72); color: #5b421a; font: 700 11px/1.35 "Segoe UI", system-ui, sans-serif; }
+    .badge.echo { border-color: rgb(122 70 200 / 0.52); color: #3b2266; }
+    .badge.fold { border-color: rgb(184 126 24 / 0.58); color: #533606; }
+    /* Unboxed Land Crest + Serif Title flourish when crossing lands or entering a Sanctuary. */
+    #crest { position: absolute; left: 50%; top: clamp(68px, 12vh, 108px); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; opacity: 0; transition: opacity 0.45s ease; z-index: 1; text-align: center; }
+    #crest.show { opacity: 1; }
+    #crest svg { width: 42px; height: 42px; fill: none; stroke: #fff8e6; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 2px 6px rgb(22 36 58 / 0.55)); }
+    #crest span { font: 600 22px/1.2 Georgia, serif; letter-spacing: 0.06em; color: #fffaf0; text-shadow: 0 2px 10px rgb(22 36 58 / 0.65), 0 0 2px rgb(22 36 58 / 0.75); white-space: nowrap; }
+    /* Peripheral HUD auto-softening while actively solving a room (restores to 1.0 on hover/focus/active). */
+    body.solving #settings, body.solving #tools, body.solving #view { opacity: 0.48; transition: opacity 0.25s ease; }
+    body.solving :is(#settings, #tools, #view):hover,
+    body.solving :is(#settings, #tools, #view):focus-within,
+    body.solving :is(#settings, #tools, #view):active { opacity: 1; }
+    @media (hover: none), (max-width: 560px) {
+      body.solving #settings, body.solving #tools, body.solving #view { opacity: 0.72; }
+    }
     #act { position: absolute; left: 50%; bottom: calc(var(--bar, 60px) + 26px); transform: translateX(-50%); max-width: calc(100% - 20px); min-height: 50px; padding: 6px 20px 6px 15px; border: 1px solid #c8922e; border-radius: 25px; background: linear-gradient(180deg, #fffaf0, #ffe9bd); color: #4a3207; font: 600 17px/1.2 Georgia, serif; box-shadow: 0 0 0 3px rgb(255 226 160 / 0.6), 0 4px 18px rgb(35 52 79 / 0.3); animation: arrive 0.2s ease-out; }
     #act:hover:not(:disabled) { background: #fff; }
     #act svg { fill: #f0a637; stroke: #b9761a; stroke-width: 1; }
@@ -243,12 +269,14 @@
     }
     @media (max-width: 400px) { :is(#tools, #charts) svg { display: none; } #plaque p { gap: 2px 8px; } #biome { padding-inline: 7px; font-size: 12px; } }
     @media (max-height: 480px) { #won { top: 6px; } #hint { display: none; } }
-    @media (prefers-reduced-motion: reduce) { #won, #reflect, #act, #whisper, #book, #drawer, #journal.news, #shared, #notice, #sanctum, #sky :is(.speck, em), #ribbon .mystery::before, .web .insight.fresh { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { #won, #reflect, #act, #whisper, #book, #drawer, #journal.news, #shared, #notice, #sanctum, #sky :is(.speck, em), #ribbon .mystery::before, .web .insight.fresh, #crest, body.solving #settings, body.solving #tools, body.solving #view { animation: none; transition: none; } }
   </style>
 </head>
 <body>
   <canvas id="island" tabindex="0" aria-label="The world. Walk with the arrow keys, or press a cell to go there."></canvas>
   <div id="pins" hidden></div>
+  <div id="badges" aria-hidden="true"></div>
+  <div id="crest" aria-hidden="true"><svg viewBox="0 0 48 48"></svg><span></span></div>
   <div id="mist" aria-hidden="true"></div>
   <header id="top">
     <div id="plaque">
@@ -321,23 +349,24 @@
   <p id="aloud" class="aloud" role="status"></p>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=33",
-    "./fold_file.js": "./fold_file.js?v=33",
-    "./gl_camera.js": "./gl_camera.js?v=33",
-    "./gl_folded.js": "./gl_folded.js?v=33",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=33",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=33",
-    "./gl_gltf.js": "./gl_gltf.js?v=33",
-    "./gl_math.js": "./gl_math.js?v=33",
-    "./gl_meshes.js": "./gl_meshes.js?v=33",
-    "./gl_shaders.js": "./gl_shaders.js?v=33",
-    "./gl_torus.js": "./gl_torus.js?v=33",
-    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=33",
-    "./journal_folded.js": "./journal_folded.js?v=33",
-    "./overworld.js": "./overworld.js?v=33",
-    "./room_play.js": "./room_play.js?v=33",
-    "./sanctuary.js": "./sanctuary.js?v=33"
+    "./audio.js": "./audio.js?v=34",
+    "./fold_file.js": "./fold_file.js?v=34",
+    "./gl_animator.js": "./gl_animator.js?v=34",
+    "./gl_camera.js": "./gl_camera.js?v=34",
+    "./gl_folded.js": "./gl_folded.js?v=34",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=34",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=34",
+    "./gl_gltf.js": "./gl_gltf.js?v=34",
+    "./gl_math.js": "./gl_math.js?v=34",
+    "./gl_meshes.js": "./gl_meshes.js?v=34",
+    "./gl_shaders.js": "./gl_shaders.js?v=34",
+    "./gl_torus.js": "./gl_torus.js?v=34",
+    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=34",
+    "./journal_folded.js": "./journal_folded.js?v=34",
+    "./overworld.js": "./overworld.js?v=34",
+    "./room_play.js": "./room_play.js?v=34",
+    "./sanctuary.js": "./sanctuary.js?v=34"
   } }</script>
-  <script type="module" src="./folded.js?v=33" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./folded.js?v=34" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

@@ -43,7 +43,7 @@ uniform sampler2D uChart;        // For each cell: 0 void, 0.25 land, 0.5 still 
 uniform sampler2D uWaterField;   // Precomputed shore (R), brink (G), flow.x (B), flow.y (A).
 #endif
 uniform sampler2D uCells;
-uniform vec3 uEye, uToLight;
+uniform vec3 uEye, uToLight, uWaterMood;
 uniform vec2 uHalf;
 uniform int uSide;               // 0 for the chart of the open island, 1 for that of the folded one.
 uniform float uTime;
@@ -150,6 +150,7 @@ void main() {
   body = mix(body, vec3(0.018, 0.20, 0.46), smoothstep(0.38, 1.0, deep));
   // Sand that shows through right at the edge.
   body = mix(vec3(0.62, 0.66, 0.42), body, smoothstep(-0.02, 0.2, shore + wobble * 0.05));
+  body *= uWaterMood;
   body = mix(body, body * vec3(0.72, 0.90, 0.94) + vec3(0.0, 0.03, 0.05), runs * 0.55);
 
   #ifdef CRISP
@@ -209,6 +210,12 @@ void main() {
   #endif
   foam = max(foam, smoothstep(0.07, 0.02, brink + wobble * 0.08) * 0.8);
   foam = max(foam, wake * (0.55 + 0.6 * noise(p * 12.0 + uTime)));
+  // Subtle depth-attenuated submerged stone tile grid (pure ALU, compatible with WATER_FIELD = 7 Crisp fast-path).
+  vec2 tileEdge = abs(fract(spot + 0.5) - 0.5);
+  float edgeDist = 0.5 - max(tileEdge.x, tileEdge.y);
+  float grout = 1.0 - smoothstep(0.015, 0.046, edgeDist);
+  float gridAlpha = grout * (1.0 - clamp(foam, 0.0, 1.0)) * smoothstep(4.2, 0.05, shore) * (0.38 + 0.52 * sun) * (1.0 - 0.35 * swept) * 0.38;
+  colour = mix(colour, colour * vec3(0.48, 0.56, 0.68), gridAlpha);
   colour = mix(colour, white * (0.72 + 0.32 * sun), clamp(foam, 0.0, 0.96));
 
   vec4 light = texture(uCells, (spot + 0.5) / vec2(textureSize(uCells, 0)));

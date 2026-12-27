@@ -6,7 +6,8 @@
 // jump at. What has a pattern of its own, such as the swell, the clouds and the haze, follows the endless place; what belongs to a cell is
 // looked up in charts that repeat.
 
-import { BEAM_HIGH, CELLS, CHART, CRIMSON_GATE, EXIT, GILDED_GATE, LIP, PILLAR, PLATE, PREFIXES, SHADOW_SIZE, SIDES, SILVER, SUNK, TILE, TO_SUN, VOID, WALL, WATER, block, chance, fromAbove, stitch } from "./gl_folded.js";
+import { createFigure, poseHeroNodes, stepFigure } from "./gl_animator.js";
+import { BEAM_HIGH, BIOME_SKY, BIOME_WATER, CELLS, CHART, CRIMSON_GATE, EXIT, GILDED_GATE, LIP, PILLAR, PLATE, PREFIXES, SHADOW_SIZE, SIDES, SILVER, SUNK, TILE, TO_SUN, VOID, WALL, WATER, block, chance, fromAbove, stitch } from "./gl_folded.js";
 import { DAY_SOLID, PATCH, RIBBON, SEAM, SKY, onTorus } from "./gl_folded_shaders.js";
 import { GLASS, LEVEL, RAFTS, ROCKS, SEA } from "./gl_folded_water.js";
 import { toCorners } from "./gl_gltf.js";
@@ -511,7 +512,12 @@ class TorusStage {
   #afloat = [];
   #splashes = [];
   #bloom = [];
-  #figure = { at: null, facing: Math.PI, wanted: Math.PI, stride: 0 };
+  #figure = createFigure();
+  #prevProps = [];
+  #pushHold = 0;
+  #dust = [];
+  waterMood = [1, 1, 1];
+  skyMood = [1, 1, 1];
 
   constructor(globe, parts) {
     const area = globe.world.width * globe.world.height;
@@ -557,7 +563,7 @@ class TorusStage {
     this.glints = [];
     this.panes = [];
     this.rocks.fill(0);
-    const add = (mesh, model, { tint = WHITE, glow = 0, alpha = 1, walls = 0, shadow = true, tinted = 1, big = 1 } = {}) => items.push({ mesh, model, tint, glow, alpha, walls, shadow, tinted, big });
+    const add = (mesh, model, { tint = WHITE, glow = 0, alpha = 1, walls = 0, shadow = true, tinted = 1, big = 1, first = 0, count = mesh?.count ?? 0 } = {}) => items.push({ mesh, model, tint, glow, alpha, walls, shadow, tinted, big, first, count });
 
     this.fresh = false;
     for (let i = 0; i < cells.length; i++) {
@@ -676,9 +682,17 @@ class TorusStage {
       if (clear > 0.5) this.glints.push({ at: [conch.col, y + 0.52, conch.row - 0.24], size: heard ? 0.42 : 0.7, look: [0.78, 0.95, 1.1, (heard ? 0.28 : 0.62) * clear], seed: i + 20 });
     });
 
+    const hereBiome = world.biome[state[8]] ?? 0;
+    const moodEase = this.still ? 1 : 1 - Math.exp(-ms / 420);
+    for (let k = 0; k < 3; k++) {
+      this.waterMood[k] += (BIOME_WATER[hereBiome][k] - this.waterMood[k]) * moodEase;
+      this.skyMood[k] += (BIOME_SKY[hereBiome][k] - this.skyMood[k]) * moodEase;
+    }
+
     for (let i = 0; i < shafts.length; i += 5) {
       const [col, row, dir, cellsLong, ending] = shafts.subarray(i, i + 5), long = cellsLong + (ending === 1 ? 0.5 : 0), [x, z] = SIDES[dir], y = BEAM_HIGH + globe.highAt(col, row);
       this.beams.push({ from: [col, y, row], to: [col + x * long, y, row + z * long], wide: 0.2, kind: 3, bright: 1, start: 0 });
+      this.patches.push({ at: [col + x * long, y + 0.01, row + z * long], size: 0.28, kind: 6, seed: i, look: [1.3, 0.25, 0.25, 0.85] });
     }
     for (const splash of this.#splashes) {
       splash.age += ms / 620;
@@ -729,22 +743,63 @@ class TorusStage {
   }
 
   #cartographer(state, ms, time, ease, add, things) {
-    const { parts, globe } = this, { world } = globe, own = this.#figure, [col, row, lift, leanX, leanZ] = state, [dx, dz] = own.at ? [col + leanX - own.at[0], row + leanZ - own.at[1]] : [0, 0];
-    if (Math.hypot(dx, dz) > 0.004 && Math.hypot(dx, dz) < 0.9) {
-      own.wanted = Math.hypot(leanX, leanZ) < 0.001 ? Math.atan2(dx, -dz) : Math.atan2(leanX, -leanZ);
-      own.stride += Math.hypot(dx, dz);
+    const { parts, globe } = this, { world } = globe, own = this.#figure, [col, row, lift, leanX, leanZ] = state;
+    const count = state[22];
+    let isPushing = false;
+    const curProps = [];
+    for (let i = 0; i < count; i++) {
+      const [pcol, prow] = things.subarray(i * 6 + 1, i * 6 + 3);
+      curProps.push([pcol, prow]);
+      const prev = this.#prevProps[i];
+      if (prev) {
+        const pdx = pcol - prev[0], pdz = prow - prev[1], pdist = Math.hypot(pdx, pdz);
+        if (pdist > 0.002 && pdist < 0.85) {
+          const vx = pcol - col, vz = prow - row;
+          if (Math.hypot(vx, vz) < 1.55 && vx * pdx + vz * pdz > 0) isPushing = true;
+        }
+      }
     }
-    own.at = [col + leanX, row + leanZ];
-    own.facing += Math.atan2(Math.sin(own.wanted - own.facing), Math.cos(own.wanted - own.facing)) * ease(55);
-    const foot = this.footing(col, row), y = foot + lift + Math.abs(Math.sin(own.stride * Math.PI)) * 0.045;
-    add(parts.cartographer, multiply(translate(col + leanX, y, row + leanZ), turn(own.facing), scale(1.18)), { tinted: 0.3 });
+    this.#prevProps = curProps;
+    if (isPushing) this.#pushHold = 0.24;
+    else if (this.#pushHold > 0) this.#pushHold = Math.max(0, this.#pushHold - ms / 1000);
+
+    stepFigure(own, {
+      col, row, leanX, leanZ, ms,
+      pushing: this.#pushHold > 0 && lift < 0.02,
+      celebrating: false,
+      aboard: false,
+      still: this.still,
+      easeFn: ease,
+    });
+
+    const foot = this.footing(col, row), y = foot + lift;
+    const baseModel = multiply(translate(col + leanX, y, row + leanZ), turn(own.facing), scale(1.18));
+    const mesh = parts.cartographer, ranges = mesh.ranges ?? {};
+    for (const { node, model } of poseHeroNodes(0, own, baseModel, time)) {
+      const range = ranges[node];
+      if (range) add(mesh, model, { tinted: 0.3, walls: -1, first: range.first, count: range.count });
+    }
+    // Grounded contact shadow beneath plinth-free boots.
+    this.patches.push({ at: [col + leanX, foot + 0.012, row + leanZ], size: 0.36, kind: 5, look: [0.08, 0.09, 0.16, Math.max(0.14, 0.40 - lift * 0.6)] });
+    if ((own.footstep || (isPushing && Math.random() < 0.12)) && !this.still && !wet(world.floorAt(Math.round(col), Math.round(row))) && this.#dust.length < 10) {
+      this.#dust.push({ x: col + Math.sin(own.facing) * 0.08 * own.stepFoot, y: foot + 0.03, z: row + Math.cos(own.facing) * 0.08 * own.stepFoot, age: 0, size: own.pushBlend > 0.3 ? 0.24 : 0.16 });
+    }
+    for (const puff of this.#dust) {
+      puff.age += ms / 420;
+      if (puff.age < 1) this.patches.push({ at: [puff.x, puff.y + puff.age * 0.14, puff.z], size: puff.size * (0.65 + puff.age * 0.95), kind: 2, seed: puff.x + puff.z, look: [0.92, 0.88, 0.80, (1 - puff.age) * 0.42] });
+    }
+    this.#dust = this.#dust.filter(({ age }) => age < 1);
     this.patches.push({ at: [col, foot + 0.03, row], size: this.still ? 0.66 : 0.66 + 0.015 * Math.sin(time * 3), kind: 0, look: [1.25, 0.6, 0.02, 0.95] });
     this.foot = [col, foot, row];
 
     this.ghost = null;
     if (!state[12] || state[5]) return;
     const mirror = things.subarray(state[15] * 6, state[15] * 6 + 6), to = [col + state[13], row + state[14]], pulse = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 2.4), high = this.footing(...to);
-    add(parts.cartographer, multiply(translate(to[0], high, to[1]), turn(mirror[0] === MIRROR_VERT ? -own.facing : Math.PI - own.facing), scale(1.18)), { alpha: 0.78 + 0.12 * pulse, shadow: false, walls: 3, glow: 0.08 * pulse, tinted: 0 });
+    const ghostBase = multiply(translate(to[0], high, to[1]), turn(mirror[0] === MIRROR_VERT ? -own.facing : Math.PI - own.facing), scale(1.18));
+    for (const { node, model } of poseHeroNodes(0, own, ghostBase, time)) {
+      const range = ranges[node];
+      if (range) add(mesh, model, { alpha: 0.78 + 0.12 * pulse, shadow: false, walls: 3, glow: 0.08 * pulse, tinted: 0, first: range.first, count: range.count });
+    }
     this.patches.push({ at: [to[0], high + 0.028, to[1]], size: 0.56, kind: 3, look: [0.36, 0.68, 1.16, 0.95] });
     for (const drop of [0, 0.11]) this.beams.push({ from: [col, 0.5 + foot - drop, row], to: [to[0], high + 0.5 - drop, to[1]], wide: 0.1, kind: 5, bright: 0.75, start: drop });
     this.ghost = { col: to[0], row: to[1], mirror: { col: mirror[1], row: mirror[2] } };
@@ -889,12 +944,18 @@ export class TorusRenderer {
       gl.uniformMatrix4fv(at.uLight, false, this.#light);
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1.2, 2);
-      const cast = (mesh, model) => { gl.uniformMatrix4fv(at.uModel, false, model); drawMesh(gl, mesh); };
+      let lastCastVao = null;
+      const cast = (mesh, model, first = 0, count = mesh.count) => {
+        gl.uniformMatrix4fv(at.uModel, false, model);
+        if (mesh.vao !== lastCastVao) { gl.bindVertexArray(mesh.vao); lastCastVao = mesh.vao; }
+        if (mesh.indices) gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+        else gl.drawArrays(gl.TRIANGLES, first, count);
+      };
       for (const { cast: mesh, x, z, wide, long } of globe.squares) if (mesh) for (const [dx, dz] of this.#spots(this.#light, stood, sun * 1.5, [x - 0.6, x + wide + 0.6], [-0.2, 3], [z - 0.6, z + long + 0.6])) cast(mesh, translate(dx, 0, dz));
-      for (const { mesh, model, shadow: is, big } of stage.items) {
+      for (const { mesh, model, shadow: is, big, first = 0, count = mesh.count } of stage.items) {
         if (!is) continue;
         const [x, y, z] = model.subarray(12, 15);
-        for (const [dx, dz] of this.#spots(this.#light, stood, sun * 1.5, [x - big, x + big], [y - big, y + big], [z - big, z + big])) { const at_ = model.slice(); at_[12] += dx; at_[14] += dz; cast(mesh, at_); }
+        for (const [dx, dz] of this.#spots(this.#light, stood, sun * 1.5, [x - big, x + big], [y - big, y + big], [z - big, z + big])) { const at_ = model.slice(); at_[12] += dx; at_[14] += dz; cast(mesh, at_, first, count); }
       }
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }
@@ -924,11 +985,14 @@ export class TorusRenderer {
       if (own.at.uHaze) gl.uniform2fv(own.at.uHaze, camera.haze);
       return own.at;
     };
-    const paint = ({ mesh, model, tint = WHITE, glow = 0, alpha = 1, walls = 0, tinted = 1 }) => {
+    let lastVao = null;
+    const paint = ({ mesh, model, tint = WHITE, glow = 0, alpha = 1, walls = 0, tinted = 1, first = 0, count = mesh.count }) => {
       gl.uniformMatrix4fv(solid.at.uModel, false, model);
       gl.uniform3fv(solid.at.uTint, tint);
       gl.uniform4f(solid.at.uFade, glow, alpha, walls, tinted);
-      drawMesh(gl, mesh);
+      if (mesh.vao !== lastVao) { gl.bindVertexArray(mesh.vao); lastVao = mesh.vao; }
+      if (mesh.indices) gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+      else gl.drawArrays(gl.TRIANGLES, first, count);
     };
     use(solid);
     for (const item of items) if (item.alpha === 1) paint(item);
@@ -944,6 +1008,7 @@ export class TorusRenderer {
     if (list.some(({ square }) => square.sea)) {
       const at = use(program("sea torus", this.sea, crisp));
       gl.uniform1i(at.uSide, 0);
+      if (at.uWaterMood) gl.uniform3fv(at.uWaterMood, stage.waterMood);
       gl.uniform4fv(at["uRocks[0]"], stage.rocks);
       gl.uniform4fv(at["uRafts[0]"], new Float32Array(RAFTS * 4).fill(99));
       for (const { square, model } of list) {
@@ -953,7 +1018,9 @@ export class TorusRenderer {
       }
     }
 
-    gl.uniformMatrix4fv(use(program("sky torus", this.sky, crisp)).uBack, false, invert(view));
+    const skyAt = use(program("sky torus", this.sky, crisp));
+    gl.uniformMatrix4fv(skyAt.uBack, false, invert(view));
+    if (skyAt.uSkyMood) gl.uniform3fv(skyAt.uSkyMood, stage.skyMood);
     gl.bindVertexArray(kit.blank);
     gl.depthMask(false);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -964,6 +1031,7 @@ export class TorusRenderer {
       for (const one of each) for (const [dx, dz] of this.#spots(view, middle, reach, [one.at[0] - size(one), one.at[0] + size(one)], [one.at[1] - size(one), one.at[1] + size(one)], [one.at[2] - size(one), one.at[2] + size(one)])) draw(one, [one.at[0] + dx, one.at[1], one.at[2] + dz]);
     };
     use(solid);
+    lastVao = null;
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     for (let i = items.length - 1; i >= 0; i--) {
       if (items[i].alpha === 1) continue;

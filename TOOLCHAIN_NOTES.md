@@ -905,6 +905,27 @@ Side-by-side GPU frame times (Intel UHD 620, ms):
 | Room XXX | `1920×1080` Crisp (`1632×918`) | 6.5–10.9 | **7.67** |
 | Room XXX | `1280×800` High (`1280×800`) | 9.5–9.7 | **8.47** |
 
+## Living Craft & Articulated Locomotion (Grand Phase 6B)
+
+- **Continuous multi-tile `.Glide` velocity smoothing (`core/folded_motion.blood`, `core/torus_game.blood`):** visual-only C1-continuous cubic Hermite blend across consecutive same-direction `.Glide` steps (`t` middle, `t²(2-t)` entry, `t(1+t-t²)` exit, `smoothstep` single step) with `WALK_MS` / `STROLL_MS` tuned to `142.0 ms` and a `28 ms` grace window between queued inputs. Zero rule, move-count, Par, Secret Par, or event-flag changes; **533/533** Blood tests pass with `0` lint findings.
+- **Procedural articulation (`web/gl_animator.js`):** removed the hardcoded `0.045` / `0.02` chess-piece sine hops from both `gl_folded.js` and `gl_torus.js`. Each hero packs into **one shared VBO/VAO** with per-node `{ first, count }` ranges (`cartographer` 8 nodes, `mason` 7 nodes, `wraith` 4 nodes). Drives alternating mod-2 bipedal strides (`±28°` Cartographer, `±20°` Mason stomp with `±4°` shoulder roll, weightless Wraith lean + orbiting ribbons), two-handed `+55°` pushing with `~18°` torso lean, bump recoil, win/reflect celebrations, raft-balancing idle, wrist-pivoted lantern pendulum, velocity-trailing cloak billow, grounded contact shadows (`PATCH` kind 5), and lightweight dust puffs. Mirror Preview Ghosts and Mirror-Echoes inherit the exact articulated pose and walk stride.
+- **Classic compatibility (`web/gl_renderer.js`):** `MODEL_PARTS` merges all articulated nodes of `cartographer.glb` and `wraith.glb` into rest-pose buffers so `classic.html` (`?v=28`) renders the plinth-free heroes cleanly with zero errors.
+- **Character shading, seabed grid, biome palettes & flares (`web/gl_folded_shaders.js`, `web/gl_folded_water.js`):** lean `uFade.z < -0.5` character branch in `DAY_SOLID` (wrapped key-light + grazing-angle silhouette edge computed only for hero limbs, working identically in Crisp `TO_DISPLAY` and High), pure-ALU depth-attenuated submerged stone tile grid compatible with `WATER_FIELD = 7`, per-biome `uWaterMood` / `uSkyMood` tints (plus subtle amethyst-twilight tint for unclaimed Obelisk rooms), and crisp 4-point beam impact/bounce/launch flares (`PATCH` kind 6).
+- **Diegetic UI, HUD restraint & crests (`web/index.html`, `web/folded.js`):** `#badges` 3D-anchored contextual micro-badges (`E · Reflect` / `Call Echo` / `Release Echo`, `F · Fold`, active Torus landmarks) clamped clear of bars on `390×844` / `360×740`, `body.solving` peripheral HUD auto-softening (`0.48` desktop / `0.72` touch → `1.0` on hover/focus/active), unboxed Land Crest + serif title flourish (`#crest`, suppressed behind open Sanctuary dialogs), and soft perimeter cloud-bank dive framing (`#mist`). Cache versions bumped to `?v=34` (`index.html`, `studio.html`) and `?v=28` (`classic.html`).
+
+Side-by-side GPU frame times (Intel UHD 620, `EXT_disjoint_timer_query_webgl2`, median ms; `p10` in parentheses for Phase 6B):
+
+| Scene | Resolution / Quality | Phase 6 (`c5b45e6`) | Phase 6B |
+| --- | --- | --- | --- |
+| Torus | `1280×800` Crisp (`1280×800`) | 9.23 | **10.30** (`9.01`) |
+| Torus | `1920×1080` Crisp (`80%`, `1536×864`) | 9.74 | **11.41** (`9.67`) |
+| Open Sanctuary | `1280×800` & `1920×1080` Crisp | ~0 (frozen) | **~0 (`0` redraws / 900 ms)** |
+| Room VI | `1280×800` Crisp (`1280×800`) | — | **7.15** (`6.93`) |
+| Room XI | `1280×800` Crisp (`1280×800`) | — | **8.13** (`7.44`) |
+| Room XXX | `1280×800` Crisp (`1280×800`) | 5.38 | **6.12** (`5.96`) |
+| Room XXX | `1920×1080` Crisp (`85%`, `1632×918`) | 7.67 | **8.70** (`7.41`) |
+| Room XXX | `1280×800` High (`1280×800`) | 8.47 | **10.29** (`10.12`) |
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.

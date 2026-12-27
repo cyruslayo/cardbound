@@ -15,7 +15,7 @@ import { inspect } from "./verify.mjs";
 
 const VERSION = "0.7.5", ASSETS = ["cartographer", "skiff", "lantern_prop", "moon_prop", "wraith", "key_prop", "arch_kit", "observatory_props", "atlas_props", "mason", "citadel_kit", "canyon_kit", "archipelago_kit", "shoals_kit", "torus_props", "sanctuary_pavilion", "secret_obelisk"], MOST_TRIANGLES = 4000;
 /** Tighter limits for what is new since the first four. Each piece of the arch kit is repeated all over a card, so it has a limit of its own, as have the island kits. */
-const LIMITS = { cartographer: 3000, wraith: 3500, key_prop: 450, observatory_props: 2000, atlas_props: 2800, mason: 3200, citadel_kit: 2400, canyon_kit: 2400, archipelago_kit: 2400, shoals_kit: 2400, torus_props: 2200, sanctuary_pavilion: 650, secret_obelisk: 380 };
+const LIMITS = { cartographer: 3000, wraith: 3000, key_prop: 450, observatory_props: 2000, atlas_props: 2800, mason: 3000, citadel_kit: 2400, canyon_kit: 2400, archipelago_kit: 2400, shoals_kit: 2400, torus_props: 2200, sanctuary_pavilion: 650, secret_obelisk: 380 };
 /** The most triangles in one piece of a kit. */
 const MOST_IN_A_PIECE = { arch_kit: 320, citadel_kit: 280, canyon_kit: 280, archipelago_kit: 280, shoals_kit: 280 };
 const here = dirname(fileURLToPath(import.meta.url)), web = join(here, "../../web/assets"), run = promisify(execFile);

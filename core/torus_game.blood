@@ -15,7 +15,7 @@ pub const UNSEAL: u32 = 33554432
 /// An Ancient Obelisk was claimed, out in the world.
 pub const CLAIM: u32 = 67108864
 
-pub const STROLL_MS: f32 = 128.0
+pub const STROLL_MS: f32 = 142.0
 pub const BRIDGE_MS: f32 = 1150.0
 /// How far one sees over the clouds, squared, from where one stands, round a star that has woken, and along a beam.
 priv const SIGHT: i32 = 58
@@ -65,6 +65,10 @@ pub struct Journey {
     lifted: Hop = Hop {}
     scenes: Vec<Scene> = []
     elapsed: f32 = 0.0
+    /// Visual-only continuity state for multi-tile `.Glide` velocity smoothing.
+    prev_was_glide: bool = false
+    prev_glide_dir: u8 = NORTH
+    glide_grace: f32 = 0.0
 }
 
 priv fn some_false(count: u64) -> Vec<bool> {
@@ -199,7 +203,11 @@ priv fn Journey.hop_to(j: Journey, cell: u64) -> Hop {
 }
 
 /// Plays everything that is still to be shown at once.
-pub fn Journey.hurry(mut j: Journey) { while j.scenes.len() > 0 { j.finish_scene() } }
+pub fn Journey.hurry(mut j: Journey) {
+    while j.scenes.len() > 0 { j.finish_scene() }
+    j.prev_was_glide = false
+    j.glide_grace = 0.0
+}
 
 pub fn Journey.undo(mut j: Journey) {
     if j.past.len() == 0 { return }
@@ -346,10 +354,19 @@ pub fn Journey.lands_awake(j: Journey) -> u8 {
 // ---- What the player sees ----
 
 priv fn Journey.finish_scene(mut j: Journey) {
-    let scene = j.scenes[0].place.clone()
-    let gone = j.scenes[0].gone
+    let head = j.scenes[0].clone()
+    let scene = head.place
+    let gone = head.gone
     j.shown = scene
     j.lifted = Hop { x: j.lifted.x + gone.x, y: j.lifted.y + gone.y }
+    if head.kind == .Glide && head.pushed == NONE && head.ms == STROLL_MS {
+        j.prev_was_glide = true
+        j.prev_glide_dir = head.dir
+        j.glide_grace = 28.0
+    } else {
+        j.prev_was_glide = false
+        j.glide_grace = 0.0
+    }
     let rest: Vec<Scene> = []
     let first = true
     for scene in move std.mem.take(mut j.scenes) {
@@ -362,6 +379,16 @@ priv fn Journey.finish_scene(mut j: Journey) {
 
 pub fn Journey.tick(mut j: Journey, dt_ms: f32) {
     let left = if std.f32.is_finite(dt_ms) { std.f32.clamp(dt_ms, 0.0, MAX_TICK_MS) } else { 0.0f32 }
+    if j.scenes.len() == 0 {
+        if j.glide_grace > 0.0 {
+            j.glide_grace -= left
+            if j.glide_grace <= 0.0 {
+                j.glide_grace = 0.0
+                j.prev_was_glide = false
+            }
+        }
+        return
+    }
     while j.scenes.len() > 0 {
         // With a backlog, everything plays faster.
         let ms = j.scenes[0].ms / (1.0 + 0.4 * std.num.max(j.scenes.len(), 2).to_f32() - 0.8)
@@ -409,6 +436,17 @@ pub fn Journey.walker(j: Journey) -> (Seen, f32, f32) {
         .Cross => if t >= 0.5 { 1.0f32 } else { 0.0f32 }
         // Whoever pushed a boulder takes one step at the usual pace.
         .Skip => std.f32.clamp(t * j.scenes[0].ms / HEAVE_MS, 0.0, 1.0)
+        // Continuous multi-tile velocity smoothing across consecutive same-direction `.Glide` steps (visual only).
+        .Glide => if j.scenes[0].pushed == NONE && j.scenes[0].ms == STROLL_MS {
+            let entering = j.prev_was_glide && j.prev_glide_dir == j.scenes[0].dir
+            let continuing = j.scenes.len() > 1 && j.scenes[1].kind == .Glide && j.scenes[1].dir == j.scenes[0].dir && j.scenes[1].pushed == NONE && j.scenes[1].ms == STROLL_MS
+            if entering && continuing { t }
+            else if !entering && continuing { t * t * (2.0 - t) }
+            else if entering && !continuing { t * (1.0 + t - t * t) }
+            else { ease(t) }
+        } else {
+            ease(t)
+        }
         _ => t
     }
     seen.col += gone.x.to_f32() * share

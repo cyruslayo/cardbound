@@ -235,10 +235,24 @@ export function finish(name, pieces) {
   return whole;
 }
 
-/** Paints how open each corner is to the sky, by casting rays at every part of the model, and at the table if it stands on one. */
-export function occlude(objects, { reach = 0.22, strength = 0.85, rays = draft ? 6 : 20, table = true } = {}) {
+/** Paints how open each corner is to the sky, by casting rays at every part of the model, and at the table if it stands on one.
+ *  When `gradient` is true, also bakes a subtle top-to-bottom value and warmth gradient into COLOR_0 at zero runtime GPU cost. */
+export function occlude(objects, { reach = 0.22, strength = 0.85, rays = draft ? 6 : 20, table = true, gradient = true } = {}) {
   C.view_layer.update();
   const view = C.evaluated_depsgraph_get(), scene = C.scene;
+  // Compute vertical bounds across all objects for consistent top-to-bottom grounding gradient.
+  let minZ = Infinity, maxZ = -Infinity;
+  if (gradient) {
+    for (const ob of objects) {
+      const pts = new Float32Array(ob.data.vertices.length * 3);
+      ob.data.vertices.foreach_get("co", pts);
+      for (let i = 2; i < pts.length; i += 3) {
+        if (pts[i] < minZ) minZ = pts[i];
+        if (pts[i] > maxZ) maxZ = pts[i];
+      }
+    }
+  }
+  const zSpan = maxZ - minZ;
   // An even spread of directions over a hemisphere, more of them near the pole.
   const spread = Array.from({ length: rays }, (_, i) => {
     const up = Math.sqrt(1 - (i + 0.5) / rays), flat = Math.sqrt(1 - up * up), angle = i * 2.399963;
@@ -279,8 +293,16 @@ export function occlude(objects, { reach = 0.22, strength = 0.85, rays = draft ?
           open = 1 - (hidden / rays) * strength;
           known.set(key, open);
         }
-        // Shadowed corners keep a little warmth.
-        colours.set([Math.min(open * 1.02, 1), open, open * 0.98], corner * 4);
+        if (gradient && zSpan > 0.001) {
+          // Grounded top-to-bottom value & warmth gradient: feet ~27% darker/cooler, crown/shoulders ~11% warmer.
+          const h = clamp((p[2] - minZ) / zSpan, 0, 1);
+          const vLift = mix(0.73, 1.11, h ** 0.85);
+          const wr = mix(0.95, 1.03, h), wg = mix(0.98, 1.00, h), wb = mix(1.05, 0.94, h);
+          colours.set([clamp(open * vLift * wr, 0, 1), clamp(open * vLift * wg, 0, 1), clamp(open * vLift * wb, 0, 1)], corner * 4);
+        } else {
+          // Shadowed corners keep a little warmth.
+          colours.set([Math.min(open * 1.02, 1), open, open * 0.98], corner * 4);
+        }
       }
     }
     const layer = data.color_attributes.new({ name: "Occlusion", type: "FLOAT_COLOR", domain: "CORNER" });
@@ -293,7 +315,7 @@ export function occlude(objects, { reach = 0.22, strength = 0.85, rays = draft ?
 export function occludeApart(objects, settings) {
   const shift = (ob, x) => ob.data.transform(Matrix([[1, 0, 0, x], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]));
   objects.forEach((ob, i) => shift(ob, i * 4));
-  occlude(objects, settings);
+  occlude(objects, { gradient: false, ...settings });
   objects.forEach((ob, i) => shift(ob, i * -4));
 }
 
