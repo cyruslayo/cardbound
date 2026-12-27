@@ -1,0 +1,574 @@
+/// The proofs of Phase 2: mirrors, Echoes, boulders, rafts and currents. **This file gives the puzzles away.**
+namespace cardbound.folded
+
+// ---- The six rooms ----
+
+fn solved(id: u32, moves: str, count: u32) -> u32 {
+    author(id, moves, count)
+    1
+}
+
+fn is_proven(id: u32, par: u32, states: u64) -> bool {
+    judge(id, par, states)
+    true
+}
+
+test "VII: par, no dead end, steady" { assert is_proven(6, 17, 51) }
+test "VIII: par, no dead end, steady" { assert is_proven(7, 12, 253) }
+test "IX: par, no dead end, steady" { assert is_proven(8, 26, 96) }
+test "X: par, no dead end, steady" { assert is_proven(9, 27, 76) }
+test "XI: par, no dead end, steady" { assert is_proven(10, 14, 159) }
+test "XII: par, no dead end, steady" { assert is_proven(11, 24, 624) }
+
+test "the author's own way through each room of Phase 2 works" {
+    let count: u32 = 0
+    count += solved(6, "C>>> <<<< ^^ >>>>> E < E", 17)
+    count += solved(7, "C> E v < ^^ >> ^^ <<", 12)
+    count += solved(8, "C> v > < ^^ > v < v > < vv > ^ < ^ >>>>>>> v", 26)
+    count += solved(9, "C> v >>>> ^ v <<<< ^ < ^^ > ^ < ^ > vvvv < v", 27)
+    count += solved(10, "C>>> ^ < E >>> vv < E v", 14)
+    count += solved(11, "C<< M> C< F < v < v > < vv >>>> vv >> v < > E", 25)
+    assert count == 6
+}
+
+test "VII needs its mirror, and the mirror to be moved" {
+    assert !without(6, Laws { reflecting: false })
+    assert !with_stuck(6, MIRROR_HORIZ, MIRROR_HORIZ)
+}
+
+test "VIII needs the Echo" { assert !without(7, Laws { echoing: false }) }
+
+test "IX needs boulders to skip, to be stood on, and to be more than one" {
+    assert !without(8, Laws { skipping: false })
+    assert !without(8, Laws { stepping: false })
+    for i in 0..3u64 {
+        // Any one of the three left where it is.
+        let room = room_of(8)
+        let k: u64 = 0
+        for j in 0..room.count {
+            if room.props[j].fixed { continue }
+            if k == i { room.props[j].fixed = true }
+            k += 1
+        }
+        assert !room.can_win()
+    }
+}
+
+test "X needs the raft, the current, the reef and the weight" {
+    assert !without(9, Laws { sailing: false })
+    assert !without(9, Laws { currents: false })
+    assert !without(9, Laws { skipping: false })
+    assert !with_stuck(9, BOULDER, BOULDER)
+}
+
+test "XI needs the mirror aboard, the raft and the current" {
+    assert !without(10, Laws { reflecting: false })
+    assert !without(10, Laws { sailing: false })
+    assert !without(10, Laws { currents: false })
+    assert !with_stuck(10, MIRROR_VERT, MIRROR_VERT)
+}
+
+test "XII needs something of all four worlds" {
+    assert !without(11, Laws { folding: false })
+    assert !without(11, Laws { chain: 1 })
+    assert !without_companion(11, MASON)
+    assert !without(11, Laws { colours: all_but(EMERALD) })
+    assert !without(11, Laws { phasing: false })
+    assert !without(11, Laws { reflecting: false })
+    assert !without(11, Laws { skipping: false })
+    assert !without(11, Laws { sailing: false })
+    assert !with_stuck(11, MIRROR_VERT, MIRROR_VERT)
+}
+
+fn lands_of(id: u32) -> [bool; 4] {
+    let room = room_of(id)
+    let seen: [bool; 4] = [false; 4]
+    for row in 0..room.height {
+        for col in 0..room.width {
+            let cell = cell_of(col, row)
+            if room.floor_at(cell, false) != VOID { seen[room.biome_at(cell, false).to_u64()] = true }
+        }
+    }
+    seen
+}
+
+test "each room lies in the worlds that it should" {
+    for id in 6..8u32 { assert lands_of(id) == [false, false, true, false] }
+    for id in 8..10u32 { assert lands_of(id) == [false, false, false, true] }
+    assert lands_of(10) == [false, false, true, true]
+    assert lands_of(11) == [true, true, true, true]
+}
+
+test "one tap wins none of the rooms of Phase 2" {
+    let exits: u64 = 0
+    for id in ROOMS..ALL_ROOMS {
+        let room = room_of(id)
+        for cell in 0..192u8 {
+            if !room.holds(cell) || room.floor_at(cell, false) != EXIT { continue }
+            exits += 1
+            assert room.find_route(room.start(), cell).steps.is_empty()
+        }
+    }
+    assert exits == 6
+}
+
+// ---- The file ----
+
+test "every room of Phase 2 comes back from its file as it was, at its known size" {
+    let sizes: [u64; 6] = [88, 96, 96, 108, 109, 156]
+    for id in ROOMS..ALL_ROOMS {
+        let file = room_file(id)
+        assert file.len() == sizes[(id - ROOMS).to_u64()]
+        assert file[4] == VERSION_TIDES
+        assert same_room(room_of(id), drawn(id))
+        assert room_of(id).encode() == file
+    }
+    for id in 0..ROOMS { assert room_file(id)[4] == VERSION }
+}
+
+test "a room has one version only: the oldest that can hold it" {
+    // What needs v2 is refused as v1, and what does not is refused as v2.
+    for id in 0..ALL_ROOMS {
+        let file = room_file(id)
+        file[4] = 3 - file[4]
+        seal_up(mut file)
+        assert decode(file) is .None
+        file[4] = 3
+        seal_up(mut file)
+        assert decode(file) is .None
+    }
+}
+
+test "a file of Phase 2 that is cut short or too long is refused" {
+    for id in ROOMS..ALL_ROOMS {
+        let file = room_file(id)
+        for length in 2..file.len() {
+            let short = file.slice(0, length)
+            assert decode(short) is .None
+            seal_up(mut short)
+            assert decode(short) is .None
+        }
+        file.push(0)
+        seal_up(mut file)
+        assert decode(file) is .None
+    }
+}
+
+/// Like `spoil`, but also asks the mirrors.
+fn spoil_shore(id: u32) {
+    spoil(id)
+    let file = room_file(id)
+    let played: u64 = 0
+    for i in 0..file.len() - 2 {
+        for value in 0..16u8 {
+            let bad = file.clone()
+            bad[i] = value * 16 + (value + 11) % 16
+            seal_up(mut bad)
+            let .Some(room) = decode(bad) else { continue }
+            let game = Game.new(move room)
+            for round in 0..3u64 {
+                game.consult()
+                for dir in [EAST, NORTH, WEST, SOUTH] { game.walk(dir) }
+                game.cycle()
+                game.motion.tick(50.0)
+            }
+            played += 1
+        }
+    }
+    assert played > 0
+}
+
+test "spoiled files of VII never trap" { spoil_shore(6) }
+test "spoiled files of VIII never trap" { spoil_shore(7) }
+test "spoiled files of IX never trap" { spoil_shore(8) }
+test "spoiled files of X never trap" { spoil_shore(9) }
+test "spoiled files of XI never trap" { spoil_shore(10) }
+test "spoiled files of XII never trap" { spoil_shore(11) }
+
+test "rafts begin on water only, and only what floats or sinks does" {
+    let wet = draw("Sketch", 0, ["C.~~X", ".....", ".....", ".....", "....."])
+    for kind in PUSH_BLOCK..=LAST_KIND {
+        for cell in 1..3u8 {
+            let room = wet.clone()
+            room.add(Prop { kind, at: cell })
+            let good = if cell == 1 { kind != RAFT } else { kind == RAFT || kind == BOULDER }
+            assert (decode(room.encode()) is .Some(_)) == good
+        }
+    }
+}
+
+// ---- Mirrors ----
+
+test "a mirror carries whoever looks into it as far behind it, over void, water and low things" {
+    let room = sketch(["C__|~~.", ".......", ".......", "......X", "......."])
+    let done = room.play("CE")
+    assert done.refused == 0 && done.state.cast[0] == cell_of(6, 0) && done.state.moves == 1
+    // And back again.
+    assert room.play("CEE").state.cast[0] == 0
+    // From above and below too.
+    let tall = sketch(["C...X", "B....", "-....", "~....", "....."])
+    assert tall.play("CE").state.cast[0] == cell_of(0, 4)
+    // It does nothing for one who looks at its edge.
+    assert sketch(["C.-....", ".......", ".......", "......X", "......."]).play("CE").refused == 1
+}
+
+test "a wall, a pillar or a shut gate hides a mirror, and a bathed wall does not" {
+    for front in [["C#|...X", ".......", ".......", ".......", "......."], ["C@|...X", ".......", ".......", ".......", "......."], ["C=|...X", ".......", ".......", ".......", "......."]] {
+        assert sketch(front).play("CE").refused == 1
+    }
+    let green = with_lamps(["C#|...X", ".......", ".......", ".......", "......."], [Lamp { col: 1, row: 4, colour: EMERALD, dir: NORTH }])
+    assert green.play("CE").state.cast[0] == cell_of(4, 0)
+}
+
+test "nobody is carried into something, off the island or where they could not stand, and the nearest mirror wins" {
+    for front in [["C.|.B.X", ".......", ".......", ".......", "......."], ["C.|.~.X", ".......", ".......", ".......", "......."], ["C...|.X", ".......", ".......", ".......", "......."]] {
+        assert sketch(front).play("CE").refused == 1
+    }
+    // The Wraith may stand where the Cartographer may not.
+    assert sketch(["W.|.~.X", "C......", ".......", ".......", "......."]).play("WE").state.cast[2] == cell_of(4, 0)
+    let two = sketch(["C.|..X", "......", "......", "-.....", "......", "......", "......"])
+    let light = two.shine(two.start())
+    assert two.glimpse(two.start(), light, CARTOGRAPHER) is .Some(seen) && seen.to == cell_of(4, 0)
+    // A nearer one that offers nothing leaves it to one further off.
+    let blocked = sketch(["C.|.~X", "......", "......", "-.....", "......", "......", "......"])
+    assert blocked.play("CE").state.cast[0] == cell_of(0, 6)
+    // The Exit is a place like any other for the Cartographer, and closed to the rest.
+    assert sketch(["C.|.X", ".....", ".....", ".....", "....."]).play("CE").state.won
+    assert sketch(["M.|.X", "C....", ".....", ".....", "....."]).play("ME").refused == 1
+}
+
+test "a Standing Mirror sends every colour straight back, and stops it edge on" {
+    for colour in 0..4u8 {
+        let room = with_lamps(["...|...", ".......", ".......", "C......", "......X"], [Lamp { col: 0, row: 0, colour, dir: EAST }])
+        let light = room.shine(room.start())
+        assert light.count == 2 && light.rays[0].ending == 2 && light.rays[1].dir == WEST && light.rays[1].ending == 1
+        assert !light.shows(cell_of(4, 0), colour)
+        let edge = with_lamps(["...-...", ".......", ".......", "C......", "......X"], [Lamp { col: 0, row: 0, colour, dir: EAST }])
+        assert !edge.shine(edge.start()).shows(cell_of(3, 0), colour)
+        // Two that face each other do not hang.
+        let hall = with_lamps(["|./.|..", ".......", "..-....", "C......", "......X"], [Lamp { col: 2, row: 1, colour, dir: NORTH }])
+        assert hall.shine(hall.start()).count < MAX_RAYS
+    }
+}
+
+test "violet light that comes straight back throws nobody" {
+    let room = with_lamps(["..._.|..", ".......X", "C.......", "........", "........"], [Lamp { col: 0, row: 0, colour: VIOLET, dir: EAST }])
+    let done = room.play("C>^^")
+    assert done.refused == 0 && done.unsteady == 0 && done.state.cast[0] == cell_of(1, 0)
+}
+
+// ---- Echoes ----
+
+test "an Echo comes where a mirror would have carried its companion, copies its steps, and is let go for nothing" {
+    let room = sketch(["....I....", "C........", ".........", ".........", "........X"])
+    let come = room.play("C>^E")
+    assert come.refused == 0 && come.state.echo == cell_of(7, 0) && come.state.cast[0] == cell_of(1, 0) && come.state.moves == 3
+    let on = room.play("C>^E v>v<")
+    assert on.state.echo == cell_of(7, 2) && on.state.cast[0] == cell_of(1, 2)
+    let gone = room.play("C>^E v E")
+    assert gone.state.echo == NOWHERE && gone.state.moves == 4
+    let flat = sketch(["C....", ".....", "H....", ".....", "....X"])
+    assert flat.play("CE v").state.echo == cell_of(0, 3) && flat.play("CE >").state.echo == cell_of(1, 4)
+}
+
+test "an Echo holds still where it can not go, and its companion walks on" {
+    let room = sketch([".C..I....", "......_#.", ".........", ".........", "........X"])
+    let held = room.play("CE v")
+    assert held.refused == 0 && held.state.cast[0] == cell_of(1, 1) && held.state.echo == cell_of(7, 0)
+    // It neither boards rafts nor stands on the Exit, and nobody walks through it.
+    let shore = sketch([".C..I..R.", "......X..", ".........", ".........", "........."])
+    assert shore.play("CE").refused == 1
+    let exit = sketch(["..C.I...X", ".........", ".........", ".........", "........."])
+    assert exit.play("CE <<").state.echo == cell_of(7, 0) && !exit.play("CE <<").state.won
+}
+
+test "an Echo weighs, whoever it is of, pushes as its companion does and keeps off gold" {
+    let room = sketch(["C...I...p", "M........", "W........", "....I....", "...X....="])
+    assert room.shine(room.play("CE").state).gilded
+    assert !room.shine(room.start()).gilded
+    let ghost = sketch(["W...I...p", "C........", ".........", ".........", "...X....="])
+    assert ghost.shine(ghost.play("WE").state).gilded
+    let shove = sketch(["C...I.B..", "M........", ".........", ".........", "........X"])
+    let pushed = shove.play("CE >")
+    assert pushed.state.echo == cell_of(7, 0) && pushed.state.props[1] == cell_of(6, 0)
+    assert shove.play("CE >>").state.props[1] == cell_of(5, 0)
+    // Two are too much for the Cartographer's Echo, and not for the Mason's.
+    let two = sketch(["M...I.BB.", "C........", ".........", ".........", "........X"])
+    assert two.play("ME >").state.echo == cell_of(7, 0)
+    let weak = sketch(["C...I.BB.", "M........", ".........", ".........", "........X"])
+    assert weak.play("CE >").state.echo == cell_of(8, 0)
+    let shade = with_lamps(["C...I....", ".........", ".........", ".........", "........s", "X........"], [Lamp { col: 8, row: 5, colour: GOLD, dir: NORTH }])
+    assert !shade.shine(shade.start()).shows(cell_of(8, 0), VIOLET) && shade.shine(shade.start()).shows(cell_of(8, 0), GOLD)
+    assert !shade.shine(shade.play("CE").state).shows(cell_of(8, 0), GOLD)
+}
+
+test "handing over the move, folding and undoing deal with the Echo safely" {
+    let game = Game.new(sketch(["C...I....", "M........", ".........", ".........", "........X"]))
+    game.consult()
+    assert game.state.echo == cell_of(8, 0) && game.take_events() == ECHO
+    game.choose(MASON)
+    assert game.state.echo == NOWHERE && game.state.active == MASON && game.state.moves == 1
+    assert game.take_events() == SWAP | ECHO_GONE
+    game.undo()
+    assert game.state.echo == cell_of(8, 0) && game.state.active == CARTOGRAPHER
+    game.undo()
+    assert game.state.echo == NOWHERE && game.state.moves == 0
+    let hinge = draw("Hinge", 0, ["......I..", ".....C..X", ".........", ".........", "........."])
+    hinge.hinge(LEFT_FLAP, CITADEL, ["..", "..", "..", "..", ".."])
+    let folded = through_file(hinge).play("C^ E F")
+    assert folded.refused == 0 && folded.state.folded && folded.state.echo == NOWHERE
+}
+
+test "the solver counts letting an Echo go as free" {
+    // Three moves with the Echo gone: calling it up can only lengthen the way.
+    let room = sketch(["C.I.X", "@@@..", ".....", ".....", "....."])
+    let report = room.explore(true, 1000)
+    assert !report.solvable && report.dead_ends == report.states
+    let open = sketch(["C...I..", ".......", ".......", "..X....", "......."])
+    assert open.explore(true, 100000).min_moves == 5
+}
+
+// ---- Boulders ----
+
+test "a boulder is a stone on land, and skips across water to the last that is open" {
+    let room = sketch(["CO.~~~~.X", "..=......", "..p......", ".........", "........."])
+    assert room.play("C>").state.props[0] == cell_of(2, 0)
+    let done = room.play("C>>")
+    assert done.state.props[0] == cell_of(6, 0) && done.state.cast[0] == cell_of(2, 0)
+    let chain = sketch(["CO.O~~~.X", ".........", ".........", ".........", "........."])
+    // The second one is caught by the first.
+    let two = sketch(["CO~~~.X", "O......", "......." , ".......", "......."])
+    assert two.play("C>").state.props[0] == cell_of(4, 0) && chain.play("C>>").refused == 1
+    let weighs = sketch(["C..=X", "Op...", ".....", ".....", "....."])
+    assert !weighs.shine(weighs.start()).gilded
+    let on = weighs.start()
+    on.props[0] = cell_of(1, 1)
+    assert weighs.shine(on).gilded
+    let shade = with_lamps([".O....s", "C......", ".......", ".......", "......X"], [Lamp { col: 0, row: 0, colour: GOLD, dir: EAST }])
+    assert shade.shine(shade.start()).umbra
+}
+
+test "boulders catch against one another into a causeway that can be walked" {
+    let lane = sketch(["MOOO~~~.X", ".........", ".........", ".........", "C........"])
+    let far = lane.play("M>>>")
+    assert far.refused == 0 && far.state.cast[1] == cell_of(3, 0)
+    let sunk = [far.state.props[0], far.state.props[1], far.state.props[2]]
+    assert sunk == [cell_of(4, 0), cell_of(5, 0), cell_of(6, 0)]
+    let walk = lane.play("M>>>vv C^^^^ >>>>>>>>")
+    assert walk.refused == 0 && walk.state.won
+}
+
+test "only the Mason shifts a sunken boulder, from where he stands, and nothing pushed rests on one" {
+    let light = sketch(["Co~~.X", "M.....", "......", "......", "......"])
+    light.props[0].fixed = false
+    assert light.play("C>").state.cast[0] == 1 && light.play("C>").state.props[0] == 1
+    let heavy = sketch(["Mo~~.X", "C.....", "......", "......", "......"])
+    heavy.props[0].fixed = false
+    let shifted = heavy.play("M>")
+    assert shifted.state.props[0] == cell_of(3, 0) && shifted.state.cast[1] == 0
+    // Then onto the land, where it is a stone again.
+    let near = sketch(["Mo..X", "C....", ".....", ".....", "....."])
+    near.props[0].fixed = false
+    assert near.play("M>").state.props[0] == cell_of(2, 0) && near.play("M>>").refused == 1
+    // A stepping stone that is part of the island stays, and he walks onto it.
+    assert sketch(["Mo..X", "C....", ".....", ".....", "....."]).play("M>").state.cast[1] == 1
+    for front in [["CBo.X", ".....", ".....", ".....", "....."], ["COo.X", ".....", ".....", ".....", "....."], ["C|o.X", ".....", ".....", ".....", "....."]] {
+        assert sketch(front).play("C>").refused == 1
+    }
+    assert sketch(["C~.X.", ".....", ".....", ".....", "....."]).play("C>").refused == 1
+}
+
+test "a boulder skips through a wall bathed in emerald, and violet light throws one into the water" {
+    let front = ["CO~#~~.X", "........", "........", "........", "........"]
+    assert sketch(front).play("C>").state.props[0] == cell_of(2, 0)
+    let green = with_lamps(front, [Lamp { col: 3, row: 4, colour: EMERALD, dir: NORTH }])
+    assert green.play("C>").state.props[0] == cell_of(5, 0)
+    let violet = with_lamps(["..__~~#X", ".O......", ".C......", "........", "........"], [Lamp { col: 0, row: 0, colour: VIOLET, dir: EAST }])
+    let thrown = violet.play("C^")
+    assert thrown.state.props[0] == cell_of(5, 0) && thrown.unsteady == 0
+    // Once sunk it lies too low to be thrown.
+    assert violet.play("C^ v").state.props[0] == cell_of(5, 0)
+}
+
+// ---- Rafts ----
+
+test "a raft is boarded, shoved off from aboard, and left on the far shore" {
+    let room = sketch(["CR~~.X", "......", "......", "......", "......"])
+    let aboard = room.play("C>")
+    assert aboard.state.cast[0] == 1 && aboard.state.props[0] == 1
+    let over = room.play("C>>")
+    assert over.state.cast[0] == 3 && over.state.props[0] == 3 && over.state.moves == 2
+    assert room.play("C>>>").state.cast[0] == 4 && room.play("C>>>").state.props[0] == 3
+    // One at a time, and none for the Wraith or a stone.
+    let full = sketch(["CR~~.X", "M.....", "......", "......", "......"])
+    assert full.play("C> Mv").state.cast[0] == 1
+    assert full.play("C> M^>").state.cast[1] == 0
+    assert sketch(["WR~~.X", "C.....", "......", "......", "......"]).play("W>").refused == 1
+    assert sketch(["CBR~.X", "......", "......", "......", "......"]).play("C>").refused == 1
+}
+
+test "a mirror goes aboard from the shore, sails when it is shoved, and comes off where the raft is stuck" {
+    let room = sketch(["C|R~~.X", ".......", ".......", ".......", "......."])
+    let loaded = room.play("C>")
+    assert loaded.state.props[0] == 2 && loaded.state.props[1] == 2 && loaded.state.cast[0] == 1
+    let gone = room.play("C>>")
+    assert gone.state.props[0] == 4 && gone.state.props[1] == 4 && gone.state.cast[0] == 1
+    let dock = sketch(["C|R..X", "......", "......", "......", "......"])
+    let off = dock.play("C>>")
+    assert off.state.props[0] == 3 && off.state.props[1] == 2 && off.state.cast[0] == 2
+    // The mirror still works out at sea.
+    let sea = sketch(["C|R~~....X", "..........", "..........", "..........", ".........."])
+    assert sea.play("C>> E").state.cast[0] == cell_of(7, 0)
+}
+
+test "a current carries a raft round its bends to still water, and a sunken boulder stops it" {
+    let front = ["CR>>v..", "...~v~.", "...~~~.", "...~~~.", "......X"]
+    let room = sketch(front)
+    let ride = room.play("C>>")
+    assert ride.unsteady == 0 && ride.state.cast[0] == cell_of(4, 2) && ride.state.props[0] == cell_of(4, 2)
+    let reef = sketch(["CR>>o..", "...~~~.", "...~~~.", "...~~~.", "......X"])
+    assert reef.play("C>>").state.props[0] == cell_of(3, 0)
+    // From there it can still be shoved off sideways, and then it goes on to the shore.
+    assert reef.play("C>> v").state.props[0] == cell_of(3, 3)
+}
+
+test "a boulder shoves the raft that it runs up against" {
+    let room = sketch(["CO~~R~~.X", ".........", ".........", ".........", "........."])
+    let done = room.play("C>")
+    assert done.state.props[0] == cell_of(3, 0) && done.state.props[1] == cell_of(6, 0)
+}
+
+test "a raft sails through a bathed wall, and violet light throws somebody aboard" {
+    let front = ["CR~#~~.X", "........", "........", "........", "........"]
+    assert sketch(front).play("C>>").state.props[0] == cell_of(2, 0)
+    let green = with_lamps(front, [Lamp { col: 3, row: 4, colour: EMERALD, dir: NORTH }])
+    let done = green.play("C>>")
+    assert done.state.props[0] == cell_of(5, 0) && done.state.cast[0] == cell_of(5, 0)
+    let violet = with_lamps(["..__R#.X", "........", ".C......", "........", "........"], [Lamp { col: 0, row: 0, colour: VIOLET, dir: EAST }])
+    assert violet.play("C^^").state.cast[0] == cell_of(4, 0)
+}
+
+test "currents that never rest are found out, and trap nothing" {
+    let ring = sketch(["CR>v...", "..^<...", ".......", ".......", "......X"])
+    assert ring.play("C>>").unsteady == 1
+    let clash = sketch(["CR>~<..", "...~...", ".......", ".......", "......X"])
+    assert clash.play("C>>").unsteady == 0
+}
+
+test "a flap carries a mirror and a boulder over" {
+    let room = draw("Hinge", 0, ["......X", ".......", ".....C.", ".......", "......."])
+    room.hinge(LEFT_FLAP, CITADEL, [".|", ".O", "..", "~R", ".."])
+    let done = through_file(room).play("F")
+    assert done.refused == 0 && done.state.asleep == 0
+    let read = through_file(room)
+    let light = read.shine(done.state)
+    assert read.kind_of(done.state, light.who[cell_of(3, 0).to_u64()]) == MIRROR_VERT
+    assert read.kind_of(done.state, light.who[cell_of(3, 1).to_u64()]) == BOULDER
+    assert read.is_raft(done.state, light, cell_of(3, 3))
+}
+
+// ---- Ways, play and exports ----
+
+test "every way in Phase 2 can be walked, and does no more than walk" {
+    let found: u64 = 0
+    for id in ROOMS..ALL_ROOMS {
+        let room = room_of(id)
+        let begun = room.start()
+        let ghostly = room.play(if id == 7 { "C>E" } else { "" }).state
+        for s in [begun, ghostly] {
+            for goal in 0..192u8 {
+                if !room.holds(goal) { continue }
+                let route = room.find_route(s, goal)
+                if route.steps.is_empty() { continue }
+                found += 1
+                let at = s
+                for i in 0..route.steps.len() {
+                    let .Some(done) = room.stride(at, room.shine(at), CARTOGRAPHER, route.steps[i] - 1) else {
+                        assert false
+                        return
+                    }
+                    if i + 1 < route.steps.len() { assert done.pushed == 0 && done.count == 0 && !done.state.won }
+                    else { assert done.stepped.cast[0] == goal || done.stayed }
+                    at = done.state
+                }
+            }
+        }
+    }
+    assert found > 80
+}
+
+test "water in line with a raft shoves it off that way" {
+    let room = sketch(["CR~~.X", "......", "......", "......", "......"])
+    let aboard = room.play("C>").state
+    assert room.find_route(aboard, 3).steps == [2] && room.find_route(aboard, 2).steps == [2]
+    assert room.find_route(room.start(), 3).steps.is_empty()
+}
+
+test "whatever is pressed in Phase 2, nothing jumps off the island, and all comes to rest and can be undone" (seed: u64) {
+    for id in ROOMS..ALL_ROOMS {
+        let game = Game.new(room_of(id))
+        let n = seed * 104729 + 5
+        for i in 0..150u64 {
+            n = (n * 48271 + i) % 2147483647
+            match n / 64 % 9 {
+                0 => game.cycle()
+                1 => game.turn_flap()
+                2 => game.consult()
+                _ => game.walk((n / 1024 % 4).to_u8())
+            }
+            game.motion.tick((n % 60).to_f32())
+            for k in 0..game.room.count {
+                let place = game.motion.prop(k)
+                assert place.col >= 0.0 && place.col <= 11.0 && place.row >= 0.0 && place.row <= 8.0 && place.lift >= 0.0
+            }
+            let echo = game.motion.echo()
+            assert echo.1 >= 0.0 && echo.1 <= 1.0 && echo.0.col <= 11.0
+        }
+        for i in 0..600u64 { game.motion.tick(50.0) }
+        assert game.motion.count == 0 && game.motion.flash().0 == 0.0
+        for k in 0..game.room.count { assert game.motion.prop(k).col == col_of(game.state.props[k]).to_f32() }
+        while game.count > 0 { game.undo() }
+        let begin = game.room.start()
+        assert game.state.cast == begin.cast && game.state.props == begin.props && game.state.echo == NOWHERE
+    }
+}
+
+test "events of Phase 2 tell what happened" {
+    let splash = Game.new(sketch(["CO~~.X", "......", "......", "......", "......"]))
+    splash.walk(EAST)
+    assert splash.take_events() == STEP | PUSH | SPLASH
+    let sail = Game.new(sketch(["CR~~.X", "......", "......", "......", "......"]))
+    sail.walk(EAST)
+    sail.take_events()
+    sail.walk(EAST)
+    assert sail.take_events() == SAIL
+    let glass = Game.new(sketch(["C.|..X", "......", "......", "......", "......"]))
+    glass.consult()
+    assert glass.take_events() == REFLECT
+    glass.walk(SOUTH)
+    glass.take_events()
+    glass.consult()
+    assert glass.take_events() == DULL && glass.state.moves == 2
+}
+
+test "the exports of Phase 2 deal all twelve rooms, and tell of mirrors and Echoes" {
+    let handle = folded_init(0)
+    assert folded_atlas_count() == 12
+    let shores: [f32; 16] = [0.0; 16]
+    let state: [f32; 706] = [0.0; 706]
+    for id in 0..ALL_ROOMS {
+        assert folded_open_room(handle, id) == 1
+        assert folded_read_state(handle, mut state) == 706 && state[12] == id.to_f32()
+        assert folded_read_shores(handle, mut shores) == 16 && shores[0] == 0.0
+    }
+    assert folded_open_room(handle, 12) == 0 && folded_open_room(1234, 0) == 0
+    assert folded_open_room(handle, 7) == 1 && folded_input(handle, 2)
+    assert folded_read_shores(handle, mut shores) == 16 && shores[6] == 2.0 && shores[8] == 7.0 && shores[9] == 3.0
+    assert folded_input(handle, 8)
+    for i in 0..60u64 { assert folded_tick(handle, 40.0) }
+    assert folded_read_shores(handle, mut shores) == 16 && shores[0] == 1.0 && shores[1] == 7.0 && shores[6] == 3.0 && shores[5] == 1.0
+    let small: [f32; 4] = [0.0; 4]
+    assert folded_read_shores(handle, mut small) == 0 && folded_read_shores(99, mut shores) == 0
+    let file: [u8; 200] = [0; 200]
+    assert folded_room_file(11, mut file) == 156 && folded_room_file(12, mut file) == 0
+}

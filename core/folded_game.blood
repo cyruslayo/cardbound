@@ -26,6 +26,17 @@ pub const CRIMSON_TURN: u32 = 8192
 pub const UMBRAL: u32 = 16384
 /// Gold light reached mist that was dark, or left it.
 pub const MIST_TURN: u32 = 32768
+/// A boulder skipped into the water.
+pub const SPLASH: u32 = 65536
+/// A raft went somewhere.
+pub const SAIL: u32 = 131072
+/// Somebody went across by a mirror.
+pub const REFLECT: u32 = 262144
+/// An Echo came, or went.
+pub const ECHO: u32 = 524288
+pub const ECHO_GONE: u32 = 1048576
+/// Asked for a reflection where no mirror offers one.
+pub const DULL: u32 = 2097152
 
 pub struct Game {
     room: Room
@@ -77,15 +88,22 @@ priv fn Game.accept(mut g: Game, done: Stride) {
     g.count += 1
     let from = g.state
     g.compare(from, done.state)
-    if done.count > 0 { g.events |= LAUNCH }
+    if from.echo == NOWHERE && done.state.echo != NOWHERE { g.events |= ECHO }
+    if from.echo != NOWHERE && done.state.echo == NOWHERE { g.events |= ECHO_GONE }
     if done.state.won { g.events |= WIN }
     let at = done.stepped
     for i in 0..done.count {
         let flight = done.flights[i]
         let begin = if flight.who < 3 { at.cast[flight.who.to_u64()] } else { at.props[flight.who.to_u64() - 3] }
-        at.put(flight)
-        let far = std.num.max(col_of(begin), col_of(flight.to)) - std.num.min(col_of(begin), col_of(flight.to))
-            + std.num.max(row_of(begin), row_of(flight.to)) - std.num.min(row_of(begin), row_of(flight.to))
+        at = g.room.after(at, flight)
+        let far = distance(begin, flight.to)
+        if flight.sails {
+            g.events |= SAIL
+            g.motion.push(Stage { kind: .Sail, state: at, ms: SAIL_MS + SAIL_CELL_MS * far.to_f32(), who: flight.who, last: i + 1 == done.count })
+            continue
+        }
+        g.events |= LAUNCH
+        if flight.who >= 3 && is_wet(g.room.floor_at(flight.to, at.folded)) && g.room.props[flight.who.to_u64() - 3].kind == BOULDER { g.events |= SPLASH }
         g.motion.push(Stage { kind: .Flight, state: at, ms: FLIGHT_MS + FLIGHT_CELL_MS * far.to_f32(), who: flight.who })
     }
     g.state = done.state
@@ -102,11 +120,41 @@ pub fn Game.walk(mut g: Game, dir: u8) {
         g.motion.push(Stage { kind: .Bump, state: still, ms: BUMP_MS, who, dir })
         return
     }
-    g.events |= STEP
+    if !done.stayed { g.events |= STEP }
     if done.pushed > 0 { g.events |= PUSH }
     if done.pushed > 1 { g.events |= HEAVE }
     if done.phased { g.events |= PHASE }
-    g.motion.push(Stage { kind: .Glide, state: done.stepped, ms: if done.pushed > 0 { HEAVE_MS } else { WALK_MS }, who, dir })
+    let skipped = done.splashes[0] != NOBODY || done.splashes[1] != NOBODY
+    if skipped {
+        g.events |= SPLASH
+        let far: u8 = 0
+        for boulder in done.splashes { if boulder != NOBODY {
+            let i = boulder.to_u64() - 3
+            far = std.num.max(far, distance(g.state.props[i], done.stepped.props[i]))
+        } }
+        g.motion.push(Stage { kind: .Skip, state: done.stepped, ms: SKIP_MS + SKIP_CELL_MS * far.to_f32(), who, dir, stones: done.splashes })
+    } else if done.stayed {
+        g.motion.push(Stage { kind: .Bump, state: done.stepped, ms: BUMP_MS, who, dir })
+    } else {
+        g.motion.push(Stage { kind: .Glide, state: done.stepped, ms: if done.pushed > 0 { HEAVE_MS } else { WALK_MS }, who, dir })
+    }
+    g.accept(done)
+}
+
+priv fn distance(from: u8, to: u8) -> u8 {
+    std.num.max(col_of(from), col_of(to)) - std.num.min(col_of(from), col_of(to)) + std.num.max(row_of(from), row_of(to)) - std.num.min(row_of(from), row_of(to))
+}
+
+/// Asks the mirror that the companion with the move is looking into.
+pub fn Game.consult(mut g: Game) {
+    if g.state.won { return }
+    let light = g.room.shine(g.state)
+    let .Some(done) = g.room.consult(g.state, light, g.state.active) else {
+        g.events |= DULL
+        return
+    }
+    if done.crossed { g.events |= REFLECT }
+    g.motion.push(Stage { kind: .Cross, state: done.stepped, ms: CROSS_MS, who: g.state.active })
     g.accept(done)
 }
 
@@ -123,9 +171,16 @@ pub fn Game.turn_flap(mut g: Game) {
     g.accept(done)
 }
 
-/// Gives the next move to a companion. It is no move itself, so it can not be undone.
+/// Gives the next move to a companion. It is no move itself, so it can not be undone, unless it lets an Echo go.
 pub fn Game.choose(mut g: Game, who: u8) {
     if who > WRAITH || g.state.won || g.state.cast[who.to_u64()] == NOWHERE || g.state.active == who { return }
+    if g.state.echo != NOWHERE {
+        let done = g.room.let_go(g.state)
+        done.state.active = who
+        done.stepped.active = who
+        g.motion.push(Stage { kind: .Cross, state: done.stepped, ms: CROSS_MS * 0.6, who: NOBODY })
+        g.accept(done)
+    }
     g.state.active = who
     g.events |= SWAP
 }

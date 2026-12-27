@@ -6,6 +6,14 @@ pub const HEAVE_MS: f32 = 170.0
 /// A flight takes this long, and a little more for every cell crossed.
 pub const FLIGHT_MS: f32 = 130.0
 pub const FLIGHT_CELL_MS: f32 = 45.0
+/// A boulder that skips across water, for each cell too.
+pub const SKIP_MS: f32 = 240.0
+pub const SKIP_CELL_MS: f32 = 95.0
+pub const SAIL_MS: f32 = 170.0
+pub const SAIL_CELL_MS: f32 = 95.0
+pub const CROSS_MS: f32 = 340.0
+/// How high a boulder bounces off the water at first.
+pub const SKIP_HIGH: f32 = 0.42
 pub const TURN_MS: f32 = 620.0
 pub const BUMP_MS: f32 = 130.0
 pub const UNDO_MS: f32 = 110.0
@@ -19,7 +27,7 @@ pub const BEAM_MS: f32 = 160.0
 pub const STAGES: u64 = 48
 
 @derive(Copy, Eq)
-pub enum StageKind { Glide, Flight, Bump, Turn, Strain }
+pub enum StageKind { Glide, Flight, Bump, Turn, Strain, Skip, Sail, Cross }
 
 /// One thing that happens, and the state that it leads to.
 @derive(Copy)
@@ -29,6 +37,10 @@ pub struct Stage {
     ms: f32 = 0.0
     who: u8 = NOBODY
     dir: u8 = NORTH
+    /// The boulders that skip, as in `Stride.splashes`.
+    stones: [u8; 2] = [NOBODY; 2]
+    /// Whether a raft comes to rest at the end of a stretch.
+    last: bool = false
 }
 
 pub struct Motion {
@@ -109,29 +121,59 @@ priv fn Motion.along(m: Motion) -> f32 {
 
 priv fn ease(t: f32) -> f32 { t * t * (3.0 - 2.0 * t) }
 
-priv fn Motion.between(m: Motion, from: u8, to: u8) -> Seen {
+priv fn Motion.between(m: Motion, from: u8, to: u8, stone: bool) -> Seen {
     let col = col_of(from).to_f32()
     let row = row_of(from).to_f32()
     if from == to || m.count == 0 { return Seen { col, row } }
+    if m.stages[m.first].kind == .Cross && m.along() >= 0.5 { return Seen { col: col_of(to).to_f32(), row: row_of(to).to_f32() } }
+    if m.stages[m.first].kind == .Cross { return Seen { col, row } }
     let stage = m.stages[m.first]
     let t = m.along()
     let far_col = col_of(to).to_f32() - col
     let far_row = row_of(to).to_f32() - row
     let far = std.f32.abs(far_col) + std.f32.abs(far_row)
     // A flight starts with a jolt and lands softly.
-    let share = if stage.kind == .Flight { 1.0 - (1.0 - t) * (1.0 - t) } else { ease(t) }
-    let lift = if stage.kind == .Flight { std.f32.sin(share * std.f32.PI) * std.f32.clamp(0.13 * far, 0.12, 0.6) } else { 0.0f32 }
+    let share = match stage.kind {
+        .Flight => 1.0 - (1.0 - t) * (1.0 - t)
+        // A boulder slows down as it skips. Whoever pushed it takes one step at the usual pace.
+        .Skip => if stone { t * (1.55 - 0.55 * t) } else { ease(std.f32.clamp(t * stage.ms / HEAVE_MS, 0.0, 1.0)) }
+        // A raft gathers way, and only slows down where it stops.
+        .Sail => if stage.last { ease(t) } else { t * (0.4 + 0.6 * t) }
+        _ => ease(t)
+    }
+    let lift = match stage.kind {
+        .Flight => std.f32.sin(share * std.f32.PI) * std.f32.clamp(0.13 * far, 0.12, 0.6)
+        // One bounce for each cell, each lower than the one before.
+        .Skip => if stone { std.f32.abs(std.f32.sin(share * far * std.f32.PI)) * SKIP_HIGH * (1.0 - 0.72 * share) } else { 0.0f32 }
+        _ => 0.0f32
+    }
     Seen { col: col + far_col * share, row: row + far_row * share, lift }
 }
 
 pub fn Motion.companion(m: Motion, who: u64) -> Seen {
     let to = if m.count > 0 { m.stages[m.first].state.cast[who] } else { m.from.cast[who] }
-    m.between(m.from.cast[who], to)
+    m.between(m.from.cast[who], to, false)
 }
 
 pub fn Motion.prop(m: Motion, i: u64) -> Seen {
     let to = if m.count > 0 { m.stages[m.first].state.props[i] } else { m.from.props[i] }
-    m.between(m.from.props[i], to)
+    m.between(m.from.props[i], to, m.count > 0 && (m.stages[m.first].stones[0] == i.to_u8() + 3 || m.stages[m.first].stones[1] == i.to_u8() + 3))
+}
+
+/// A Mirror-Echo, and how much of it is to be seen, from 0 to 1.
+pub fn Motion.echo(m: Motion) -> (Seen, f32) {
+    let from = m.from.echo
+    let to = if m.count > 0 { m.stages[m.first].state.echo } else { from }
+    if from == NOWHERE && to == NOWHERE { return (Seen {}, 0.0) }
+    if from == NOWHERE { return (Seen { col: col_of(to).to_f32(), row: row_of(to).to_f32() }, ease(m.along())) }
+    if to == NOWHERE { return (Seen { col: col_of(from).to_f32(), row: row_of(from).to_f32() }, 1.0 - ease(m.along())) }
+    (m.between(from, to, false), 1.0)
+}
+
+/// How bright a mirror flashes as somebody goes across, from 0 to 1, and who that is, or `NOBODY`.
+pub fn Motion.flash(m: Motion) -> (f32, u8) {
+    if m.count == 0 || m.stages[m.first].kind != .Cross { return (0.0, NOBODY) }
+    (std.f32.sin(m.along() * std.f32.PI), m.stages[m.first].who)
 }
 
 /// How far a companion leans into something that will not give.

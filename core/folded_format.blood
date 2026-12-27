@@ -1,4 +1,4 @@
-/// The Folded Atlas: rooms of any size, as data. This file holds what a room is and the `FOLD` v1 file that carries one.
+/// The Folded Atlas: rooms of any size, as data. This file holds what a room is and the `FOLD` file that carries one.
 ///
 /// A cell is numbered `row * 16 + col` whatever the size of its room, so that no number ever depends on the width.
 namespace cardbound.folded
@@ -25,11 +25,20 @@ pub const MIST: u8 = 8
 pub const SEAL: u8 = 9
 pub const UMBRAL_DOOR: u8 = 10
 pub const WATER: u8 = 11
-pub const LAST_FLOOR: u8 = 11
+/// Water that runs one way. The four are in the order of the directions, and only a v2 file has them.
+pub const CURRENT_N: u8 = 12
+pub const CURRENT_E: u8 = 13
+pub const CURRENT_S: u8 = 14
+pub const CURRENT_W: u8 = 15
+/// The last floor and the last thing that a v1 file knows.
+priv const LAST_FLOOR_V1: u8 = 11
+priv const LAST_KIND_V1: u8 = 6
 
-// Biomes. The last two are kept for Phase 2, so that a file from then is not refused now.
+// Biomes.
 pub const CITADEL: u8 = 0
 pub const CANYON: u8 = 1
+pub const ARCHIPELAGO: u8 = 2
+pub const SHOALS: u8 = 3
 pub const LAST_BIOME: u8 = 3
 
 // Which flap folds over.
@@ -45,6 +54,15 @@ pub const PUSH_BLOCK: u8 = 3
 pub const MIRROR_SLASH: u8 = 4
 pub const MIRROR_BACK: u8 = 5
 pub const EMITTER: u8 = 6
+/// Standing Mirrors: a pane that runs up and down the screen and shows what is to its left and right, and one that runs across.
+pub const MIRROR_VERT: u8 = 7
+pub const MIRROR_HORIZ: u8 = 8
+/// The same two in amethyst. They do not carry whoever looks into them across, but call up an Echo there.
+pub const ECHO_VERT: u8 = 9
+pub const ECHO_HORIZ: u8 = 10
+pub const BOULDER: u8 = 11
+pub const RAFT: u8 = 12
+pub const LAST_KIND: u8 = 12
 
 // Beams.
 pub const GOLD: u8 = 0
@@ -61,7 +79,7 @@ pub const WEST: u8 = 3
 pub const MAX_PROPS: u64 = 16
 pub const MAX_TITLE: u64 = 40
 
-/// A thing that is no companion: a stone, a mirror or an emitter.
+/// A thing that is no companion: a stone, a mirror, an emitter, a boulder or a raft.
 @derive(Copy, Eq)
 pub struct Prop {
     kind: u8 = PUSH_BLOCK
@@ -111,6 +129,14 @@ pub struct Laws {
     throws_cast: bool = true
     throws_stone: bool = true
     folding: bool = true
+    reflecting: bool = true
+    echoing: bool = true
+    /// Whether boulders can go into water, and whether anybody can stand on one there.
+    skipping: bool = true
+    stepping: bool = true
+    /// Whether rafts can be moved, by hand or by a boulder, and whether currents take them along.
+    sailing: bool = true
+    currents: bool = true
     /// Which colours shine at all, a bit for each.
     colours: u8 = 15
 }
@@ -168,7 +194,7 @@ pub fn Room.biome_at(room: Room, cell: u8, folded: bool) -> u8 {
 
 // ---- The file ----
 //
-//   "FOLD", version, width, height, fold mode, flap width, length of the title, number of things      11 bytes
+//   "FOLD", version (1, or 2 if anything in the room needs it), width, height, fold mode, flap width, length of the title, number of things      11 bytes
 //   the front, row by row: a byte for each cell, its floor in the low half and its biome in the high    width * height
 //   the back of the flap in the same way, as it lies once folded                                       flap width * height
 //   each thing: kind + 16 if fixed + 32 if on the back, then col + 16 * row, and for an emitter
@@ -178,6 +204,7 @@ pub fn Room.biome_at(room: Room, cell: u8, folded: bool) -> u8 {
 
 pub const HEADER: u64 = 11
 pub const VERSION: u8 = 1
+pub const VERSION_TIDES: u8 = 2
 priv const MAGIC: [u8; 4] = [70, 79, 76, 68]
 priv const FIXED_BIT: u8 = 16
 priv const BACK_BIT: u8 = 32
@@ -197,10 +224,18 @@ pub fn Room.landing(room: Room) -> u8 {
     if room.fold_mode == LEFT_FLAP { room.flap } else { room.width - room.flap * 2 }
 }
 
+/// The oldest version that can hold a room. A room has only one file: what fits into v1 is always written as v1, byte for byte as
+/// in Phase 1, and refused as anything newer.
+pub fn Room.version(room: Room) -> u8 {
+    for i in 0..CELLS { if room.floor[i] > LAST_FLOOR_V1 || room.back_floor[i] > LAST_FLOOR_V1 { return VERSION_TIDES } }
+    for i in 0..room.count { if room.props[i].kind > LAST_KIND_V1 { return VERSION_TIDES } }
+    VERSION
+}
+
 pub fn Room.encode(room: Room) -> Vec<u8> {
     let out: Vec<u8> = []
     for byte in MAGIC { out.push(byte) }
-    out.push(VERSION)
+    out.push(room.version())
     out.push(room.width)
     out.push(room.height)
     out.push(room.fold_mode)
@@ -246,16 +281,21 @@ pub fn Room.encode(room: Room) -> Vec<u8> {
 priv fn can_begin(kind: u8, floor: u8) -> bool {
     match floor {
         FLOOR | PLATE | SEAL => true
-        MIST | WATER => kind == WRAITH
-        _ => false
-    }
+        MIST => kind == WRAITH
+        // A boulder in water has sunk there, and is a stepping stone.
+        _ => is_wet(floor) && (kind == WRAITH || kind == BOULDER || kind == RAFT)
+    } && (kind != RAFT || is_wet(floor))
 }
+
+/// Whether a floor is water, still or running.
+pub fn is_wet(floor: u8) -> bool { floor >= WATER }
 
 /// Reads a room, or `.None` if anything at all is wrong with it. No bytes, however bad, can make it trap.
 pub fn decode(data: [u8]) -> Option<Room> {
     if data.len() < HEADER + 2 { return .None }
     for i in 0..4u64 { if data[i] != MAGIC[i] { return .None } }
-    if data[4] != VERSION { return .None }
+    let version = data[4]
+    if version != VERSION && version != VERSION_TIDES { return .None }
     let body = data.len() - 2
     if checksum(data, body) != data[body].to_u32() + data[body + 1].to_u32() * 256 { return .None }
     let width = data[5]
@@ -276,7 +316,7 @@ pub fn decode(data: [u8]) -> Option<Room> {
             let cell = cell_of(col, row).to_u64()
             room.floor[cell] = data[at] % 16
             room.biome[cell] = data[at] / 16
-            if room.floor[cell] > LAST_FLOOR || room.biome[cell] > LAST_BIOME { return .None }
+            if room.biome[cell] > LAST_BIOME { return .None }
             if room.floor[cell] == EXIT { exits += 1 }
             at += 1
         }
@@ -288,7 +328,7 @@ pub fn decode(data: [u8]) -> Option<Room> {
                 let cell = cell_of(col, row).to_u64()
                 room.back_floor[cell] = data[at] % 16
                 room.back_biome[cell] = data[at] / 16
-                if room.back_floor[cell] > LAST_FLOOR || room.back_biome[cell] > LAST_BIOME { return .None }
+                if room.back_biome[cell] > LAST_BIOME { return .None }
                 if room.back_floor[cell] == EXIT { exits += 1 }
                 at += 1
             }
@@ -303,7 +343,7 @@ pub fn decode(data: [u8]) -> Option<Room> {
         let flags = data[at] - kind
         let cell = data[at + 1]
         at += 2
-        if kind > EMITTER || flags > FIXED_BIT + BACK_BIT || !room.holds(cell) { return .None }
+        if kind > LAST_KIND || flags > FIXED_BIT + BACK_BIT || !room.holds(cell) { return .None }
         let back = flags >= BACK_BIT
         let fixed = flags % BACK_BIT == FIXED_BIT
         let side: u64 = if back { 1 } else { 0 }
@@ -338,6 +378,7 @@ pub fn decode(data: [u8]) -> Option<Room> {
     }
     let title = try { std.text.from_utf8(letters)? } catch { std.Malformed { .. } => return .None }
     room.title = title
+    if room.version() != version { return .None }
     for row in 0..height {
         for col in 0..width {
             let cell = cell_of(col, row)

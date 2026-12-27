@@ -1,0 +1,129 @@
+/// The six rooms of Phase 2, drawn by hand like those of Phase 1. The letters are explained in `folded_rooms.blood`.
+///
+/// A stepping stone `o` at the end of a lane is what keeps a room fair: somebody can stand there to push, but nothing that is pushed
+/// can go there, so nothing is ever stuck against the end.
+///
+/// **This file gives the puzzles away.**
+namespace cardbound.folded
+
+/// How many rooms there are in both phases.
+pub const ALL_ROOMS: u32 = 12
+
+/// Paints the biomes of a room, a digit for each cell.
+pub fn Room.paint(mut room: Room, lands: [str]) {
+    for row in 0..room.height {
+        for col in 0..room.width { room.biome[cell_of(col, row).to_u64()] = lands[row.to_u64()].byte(col.to_u64()) - 48 }
+    }
+}
+
+priv fn Room.settle_in(mut room: Room, land: u8) { for i in 0..CELLS { if col_of(i.to_u8()) < room.width && row_of(i.to_u8()) < room.height { room.biome[i] = land } } }
+
+pub fn drawn_shore(id: u32) -> Room {
+    match id {
+        6 => {
+            let room = draw("Silver Crossing", 0, [
+                "......~~~",
+                ".~~~~~~~~",
+                ".C-...~~~",
+                ".~~~~~~~~",
+                "~~~~..|~X",
+                "~~~~~~~~~",
+            ])
+            room.settle_in(ARCHIPELAGO)
+            room
+        }
+        7 => {
+            let room = draw("Two Steps as One", 0, [
+                "X=.__#..#",
+                "##.__p#..",
+                "...__....",
+                "C..~I~...",
+                "...__...#",
+                "...___...",
+                "_._____._",
+            ])
+            room.settle_in(ARCHIPELAGO)
+            room
+        }
+        8 => {
+            let room = draw("Skipping Stones", 0, [
+                "_________",
+                "..o______",
+                "C.O@~~...",
+                "_oO~~~...",
+                "_.O@~~..X",
+                "_.o______",
+            ])
+            room.settle_in(SHOALS)
+            room
+        }
+        9 => {
+            let room = draw("Current and Shoal", 0, [
+                "____.Op___",
+                "____..@___",
+                "___>>>>>~_",
+                "_~>^~~~~~_",
+                "_R<<<<<<~_",
+                "=C.___O_._",
+                "X_......._",
+            ])
+            room.settle_in(SHOALS)
+            room
+        }
+        10 => {
+            let room = draw("The Sailing Mirror", 0, [
+                "__________",
+                "o|.~>v<~__",
+                "...~~v<~_.",
+                "...~~~<~_.",
+                "C..R~~<~_X",
+                "...~~~<~__",
+                "__________",
+            ])
+            room.paint([
+                "2222233333",
+                "2222233333",
+                "2222233333",
+                "2222233333",
+                "2222233333",
+                "2222233333",
+                "2222233333",
+            ])
+            room
+        }
+        _ => {
+            let room = draw("Four-Wind Confluence", 0, [
+                "...._M.Bp__",
+                "...._______",
+                "....=..C___",
+                "...#@._____",
+                "...#~~~#~~@",
+                "...#v_^_.__",
+                "....R~^_...",
+                "_..._@X~.|o",
+            ])
+            room.paint([
+                "00000111111",
+                "00000111111",
+                "00000111111",
+                "00000111111",
+                "00003333222",
+                "00003333222",
+                "00003333222",
+                "00003333222",
+            ])
+            room.hinge(LEFT_FLAP, CITADEL, [
+                "_.",
+                "..",
+                "..",
+                "..",
+                "oO",
+                "._",
+                "..",
+                "_.",
+            ])
+            room.light_up(Lamp { col: 6, row: 0, colour: EMERALD, dir: SOUTH, loose: true })
+            room
+        }
+    }
+}

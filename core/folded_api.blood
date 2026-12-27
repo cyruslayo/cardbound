@@ -4,6 +4,7 @@ namespace cardbound.folded
 /// What `Session.id` holds for a room that came from outside.
 pub const NO_ROOM: u32 = 4294967295
 pub const ROOM_HEAD: u64 = 4
+pub const SHORES_LEN: u64 = 16
 pub const STATE_LEN: u64 = 706
 priv const CAST_AT: u64 = 16
 priv const PROPS_AT: u64 = 34
@@ -27,13 +28,23 @@ pub fn folded_init(handle: u64) -> u64 {
     handle
 }
 
+/// How many rooms Phase 1 has. `folded_atlas_count` counts all of them.
 @export("folded_room_count")
 pub fn folded_room_count() -> u32 { ROOMS }
 
-/// Deals a built-in room, read from its own `FOLD` file. Returns 1, or 0 for a bad handle or id, which changes nothing.
+@export("folded_atlas_count")
+pub fn folded_atlas_count() -> u32 { ALL_ROOMS }
+
+/// Deals a room of Phase 1. `folded_open_room` deals any.
 @export("folded_load_room")
-pub fn folded_load_room(handle: u64, room_id: u32) -> u32 {
-    if room_id >= ROOMS { return 0 }
+pub fn folded_load_room(handle: u64, room_id: u32) -> u32 { if room_id < ROOMS { open_room(handle, room_id) } else { 0 } }
+
+@export("folded_open_room")
+pub fn folded_open_room(handle: u64, room_id: u32) -> u32 { open_room(handle, room_id) }
+
+/// Deals a built-in room, read from its own `FOLD` file. Returns 1, or 0 for a bad handle or id, which changes nothing.
+priv fn open_room(handle: u64, room_id: u32) -> u32 {
+    if room_id >= ALL_ROOMS { return 0 }
     let .Some(room) = decode(room_file(room_id)) else { return 0 }
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
     defer { std.hot.box_put<Session>(handle, move session) }
@@ -42,7 +53,7 @@ pub fn folded_load_room(handle: u64, room_id: u32) -> u32 {
     1
 }
 
-/// Deals a room from any `FOLD` v1 file. Returns 1, or 0 for a bad handle or a file with anything wrong in it, which changes
+/// Deals a room from any `FOLD` file. Returns 1, or 0 for a bad handle or a file with anything wrong in it, which changes
 /// nothing.
 @export("folded_load_binary")
 pub fn folded_load_binary(handle: u64, data: [u8]) -> u32 {
@@ -57,7 +68,7 @@ pub fn folded_load_binary(handle: u64, data: [u8]) -> u32 {
 /// Writes a built-in room as its `FOLD` file. Returns its length in bytes, or 0 for a bad id or a short buffer.
 @export("folded_room_file")
 pub fn folded_room_file(room_id: u32, mut out: [u8]) -> u32 {
-    if room_id >= ROOMS { return 0 }
+    if room_id >= ALL_ROOMS { return 0 }
     let file = room_file(room_id)
     if out.len() < file.len() { return 0 }
     for i in 0..file.len() { out[i] = file[i] }
@@ -74,7 +85,7 @@ pub fn folded_read_title(handle: u64, mut out: [u8]) -> u32 {
     session.game.room.title.len().to_u32()
 }
 
-/// 1 up, 2 right, 3 down, 4 left, 5 undo, 6 reset, 7 fold or unfold, 9 the next companion, 10 the Cartographer, 11 the Iron
+/// 1 up, 2 right, 3 down, 4 left, 5 undo, 6 reset, 7 fold or unfold, 8 ask the mirror, 9 the next companion, 10 the Cartographer, 11 the Iron
 /// Mason, 12 the Glass Wraith. Other codes do nothing. Returns false for a bad handle.
 @export("folded_input")
 pub fn folded_input(handle: u64, action: i32) -> bool {
@@ -85,6 +96,7 @@ pub fn folded_input(handle: u64, action: i32) -> bool {
         5 => session.game.undo()
         6 => session.game.reset()
         7 => session.game.turn_flap()
+        8 => session.game.consult()
         9 => session.game.cycle()
         10 | 11 | 12 => session.game.choose((action - 10).to_u8())
         _ => {}
@@ -228,6 +240,53 @@ pub fn folded_read_state(handle: u64, mut out: [f32]) -> u32 {
         }
     }
     STATE_LEN.to_u32()
+}
+
+/// What mirrors, Echoes and rafts look like on screen. All that Phase 1 knew is still in `folded_read_state`.
+///
+///   0 how much of an Echo is to be seen, 1 its col, 2 row and 3 lift, 4 whose it is, 5 whether it swaps left and right (or else up
+///     and down)
+///   6 what asking the mirror would do: 0 nothing, 1 go across, 2 call up an Echo, 3 let the Echo go. 7 which prop that mirror is,
+///     8 and 9 the col and row that it shows
+///   10 how bright a mirror flashes, 11 who is going across, or -1
+///   12 a boulder is skipping, 13 which prop is a raft under sail, or -1, 14 whoever has the move is aboard a raft
+///
+/// Returns 16, or 0 for a bad handle or a short buffer.
+@export("folded_read_shores")
+pub fn folded_read_shores(handle: u64, mut out: [f32]) -> u32 {
+    if out.len() < SHORES_LEN { return 0 }
+    let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
+    defer { std.hot.box_put<Session>(handle, move session) }
+    for i in 0..SHORES_LEN { out[i] = 0.0 }
+    let echo = session.game.motion.echo()
+    out[0] = echo.1
+    out[1] = echo.0.col
+    out[2] = echo.0.row
+    out[3] = echo.0.lift
+    let s = session.game.state
+    let shown = if s.echo != NOWHERE { s } else { session.game.motion.from }
+    out[4] = shown.echo_of.to_f32()
+    out[5] = flag(shown.echo_sideways)
+    let light = session.game.room.shine(s)
+    if s.echo != NOWHERE {
+        out[6] = 3.0
+    } else if session.game.room.glimpse(s, light, s.active) is .Some(seen) {
+        out[6] = if seen.echo { 2.0 } else { 1.0 }
+        out[7] = seen.mirror.to_f32()
+        out[8] = col_of(seen.to).to_f32()
+        out[9] = row_of(seen.to).to_f32()
+    }
+    let flash = session.game.motion.flash()
+    out[10] = flash.0
+    out[11] = if flash.1 == NOBODY { -1.0f32 } else { flash.1.to_f32() }
+    out[13] = -1.0
+    if session.game.motion.count > 0 {
+        let stage = session.game.motion.stages[session.game.motion.first]
+        out[12] = flag(stage.kind == .Skip)
+        if stage.kind == .Sail { out[13] = stage.who.to_f32() - 3.0 }
+    }
+    out[14] = flag(session.game.room.is_raft(s, light, s.cast[s.active.to_u64()]))
+    SHORES_LEN.to_u32()
 }
 
 priv fn flag(on: bool) -> f32 { if on { 1.0 } else { 0.0 } }

@@ -1,8 +1,10 @@
-/// The six showcase rooms of Phase 1, drawn by hand. The solver judges them in `folded_tests.blood`, and never made one up.
+/// The six showcase rooms of Phase 1, drawn by hand, and how a drawing is read. Those of Phase 2 are in `folded_shores.blood`. The solver judges them in `folded_tests.blood`, and never made one up.
 ///
 /// In a drawing, `_` is void, `.` floor, `#` wall, `@` pillar, `X` the Exit, `p` plate, `=` Gilded Gate, `!` Crimson Gate,
 /// `m` mist, `s` Shadow Seal, `u` Umbral Door and `~` water. `C`, `M` and `W` are the companions, `B` a stone, `/` and `N` the
 /// mirrors that lean like / and \. All of those stand on floor, but `w` is the Wraith over water. Emitters are listed beside it.
+/// `^ > v <` are currents, `|` and `-` Standing Mirrors, `I` and `H` the amethyst ones that stand the same ways, `O` a boulder, `P` one
+/// on a plate, `R` a raft, and `o` a stepping stone: a boulder that sank long ago and stays where it is.
 ///
 /// **This file gives the puzzles away.**
 namespace cardbound.folded
@@ -39,6 +41,18 @@ priv fn read_letter(letter: u8) -> (u8, u8) {
         66 => (FLOOR, PUSH_BLOCK)
         47 => (FLOOR, MIRROR_SLASH)
         78 => (FLOOR, MIRROR_BACK)
+        94 => (CURRENT_N, NOBODY)
+        62 => (CURRENT_E, NOBODY)
+        118 => (CURRENT_S, NOBODY)
+        60 => (CURRENT_W, NOBODY)
+        124 => (FLOOR, MIRROR_VERT)
+        45 => (FLOOR, MIRROR_HORIZ)
+        73 => (FLOOR, ECHO_VERT)
+        72 => (FLOOR, ECHO_HORIZ)
+        79 => (FLOOR, BOULDER)
+        80 => (PLATE, BOULDER)
+        111 => (WATER, BOULDER)
+        82 => (WATER, RAFT)
         _ => (VOID, NOBODY)
     }
 }
@@ -52,7 +66,7 @@ pub fn draw(title: str, canyon_from: u8, front: [str]) -> Room {
             room.floor[cell.to_u64()] = seen.0
             room.biome[cell.to_u64()] = if col < canyon_from { CITADEL } else { CANYON }
             if seen.1 <= WRAITH { room.cast[seen.1.to_u64()] = cell }
-            else if seen.1 != NOBODY { room.add(Prop { kind: seen.1, at: cell }) }
+            else if seen.1 != NOBODY { room.add(Prop { kind: seen.1, at: cell, fixed: seen.1 == BOULDER && seen.0 == WATER }) }
         }
     }
     room
@@ -78,7 +92,7 @@ pub fn Room.hinge(mut room: Room, mode: u8, biome: u8, back: [str]) {
             let seen = read_letter(back[row.to_u64()].byte(i.to_u64()))
             room.back_floor[cell.to_u64()] = seen.0
             room.back_biome[cell.to_u64()] = biome
-            if seen.1 != NOBODY { room.add(Prop { kind: seen.1, at: cell, back: true }) }
+            if seen.1 != NOBODY { room.add(Prop { kind: seen.1, at: cell, back: true, fixed: seen.1 == BOULDER && seen.0 == WATER }) }
         }
     }
 }
@@ -156,7 +170,7 @@ pub fn drawn(id: u32) -> Room {
             room.light_up(Lamp { col: 8, row: 6, colour: CRIMSON, dir: WEST })
             room
         }
-        _ => {
+        5 => {
             let room = draw("The Stitched Border", 5, [
                 "__..___.=X",
                 "....._@u__",
@@ -180,8 +194,9 @@ pub fn drawn(id: u32) -> Room {
             room.light_up(Lamp { col: 9, row: 6, colour: EMERALD, dir: WEST })
             room
         }
+        _ => drawn_shore(id)
     }
 }
 
-/// A room of Phase 1 as its file.
+/// A room as its file.
 pub fn room_file(id: u32) -> Vec<u8> { drawn(id).encode() }

@@ -6,6 +6,8 @@ namespace cardbound.folded
 pub struct Key {
     a: u64 = 0
     b: u64 = 0
+    /// The Echo, or 0.
+    c: u64 = 0
 }
 
 pub struct Report {
@@ -27,9 +29,11 @@ pub struct Report {
 /// The most things that can be pushed about in a room that is to be proven.
 pub const MOST_LOOSE: u64 = 12
 
-/// Moves: four ways for each companion, and the flap.
+/// Moves: four ways for each companion, the flap, and what each companion can ask of a mirror.
 priv const CHOICES: u8 = 13
+priv const CHOICES_WITH_MIRRORS: u8 = 16
 priv const TURN: u8 = 12
+priv const CONSULT: u8 = 13
 priv const NO_LINK: u64 = 4294967295
 
 pub fn Room.loose(room: Room) -> u64 {
@@ -44,12 +48,13 @@ pub fn Room.key(room: Room, s: State) -> Key {
     for i in 0..room.count {
         if room.props[i].fixed { continue }
         places[count] = if s.sleeps(i) { NOWHERE } else { s.props[i] }
-        // Stones are all alike, so those that are awake are put in the order of their places. Everything else keeps its own.
-        if room.is_stone(s, i) {
+        // Stones are all alike, so those that are awake are put in the order of their places, and so are boulders and rafts.
+        // Everything else keeps its own.
+        if room.is_alike(s, i, room.props[i].kind) {
             let k: u64 = 0
             for j in 0..i {
                 if room.props[j].fixed { continue }
-                if room.is_stone(s, j) && places[k] > places[count] {
+                if room.is_alike(s, j, room.props[i].kind) && places[k] > places[count] {
                     let held = places[k]
                     places[k] = places[count]
                     places[count] = held
@@ -63,15 +68,17 @@ pub fn Room.key(room: Room, s: State) -> Key {
     for at in s.cast { key.a = key.a * 256 + at.to_u64() }
     for i in 0..4u64 { key.a = key.a * 256 + places[i].to_u64() }
     for i in 4..12u64 { key.b = key.b * 256 + places[i].to_u64() }
+    if s.echo != NOWHERE { key.c = 1 + s.echo.to_u64() * 8 + s.echo_of.to_u64() * 2 + (if s.echo_sideways { 1 } else { 0 }) }
     key
 }
 
-priv fn Room.is_stone(room: Room, s: State, i: u64) -> bool {
-    room.props[i].kind == PUSH_BLOCK && !room.props[i].fixed && !s.sleeps(i)
+priv fn Room.is_alike(room: Room, s: State, i: u64, kind: u8) -> bool {
+    room.props[i].kind == kind && (kind == PUSH_BLOCK || kind == BOULDER || kind == RAFT) && !room.props[i].fixed && !s.sleeps(i)
 }
 
 priv fn Room.attempt(room: Room, s: State, light: Light, choice: u8) -> Option<Stride> {
     if choice == TURN { return room.turn_flap(s) }
+    if choice >= CONSULT { return room.consult(s, light, choice - CONSULT) }
     room.stride(s, light, choice / 4, choice % 4)
 }
 
@@ -88,6 +95,7 @@ pub fn Room.explore(room: Room, fully: bool, most: u64) -> Report {
     let last_into: Vec<u64> = [NO_LINK]
     let before: Vec<u64> = []
     let source: Vec<u64> = []
+    let choices = if room.has_mirrors() { CHOICES_WITH_MIRRORS } else { CHOICES }
     let here: u64 = 0
     while here < queue.len() {
         let at = queue[here]
@@ -103,7 +111,7 @@ pub fn Room.explore(room: Room, fully: bool, most: u64) -> Report {
         }
         let light = room.shine(at)
         if light.flickers { report.unsteady += 1 }
-        for choice in 0..CHOICES {
+        for choice in 0..choices {
             let .Some(done) = room.attempt(at, light, choice) else { continue }
             if done.restless { report.unsteady += 1 }
             let key = room.key(done.state)
@@ -117,6 +125,17 @@ pub fn Room.explore(room: Room, fully: bool, most: u64) -> Report {
                 queue.push(done.state)
                 came.push((here, choice))
                 last_into.push(NO_LINK)
+                // Letting an Echo go is free, so the state without it is as near as this one, and has to be looked at as soon.
+                if done.state.echo != NOWHERE && queue.len() < most {
+                    let alone = room.let_go(done.state).state
+                    let other = room.key(alone)
+                    if known.lookup(other) is .None {
+                        known.insert(other, queue.len())
+                        queue.push(alone)
+                        came.push((there, CONSULT + done.state.echo_of))
+                        last_into.push(NO_LINK)
+                    }
+                }
             }
             before.push(last_into[there])
             last_into[there] = source.len()
@@ -172,13 +191,18 @@ priv fn trace_back(came: Vec<(u64, u8)>, last: u64) -> str {
             out.push("F")
             continue
         }
-        if choice / 4 != who {
-            who = choice / 4
+        let whose = if choice >= CONSULT { choice - CONSULT } else { choice / 4 }
+        if whose != who {
+            who = whose
             out.push(match who {
                 CARTOGRAPHER => "C"
                 MASON => "M"
                 _ => "W"
             })
+        }
+        if choice >= CONSULT {
+            out.push("E")
+            continue
         }
         out.push(match choice % 4 {
             NORTH => "^"
@@ -198,7 +222,8 @@ pub struct Played {
     unsteady: u32 = 0
 }
 
-/// Plays written moves: C, M and W give the move to a companion, `^ > v <` walk, F turns the flap, and spaces are free.
+/// Plays written moves: C, M and W give the move to a companion, `^ > v <` walk, F turns the flap, E asks the mirror, and spaces
+/// are free.
 pub fn Room.play(room: Room, moves: str) -> Played {
     let s = room.start()
     let played = Played { state: s }
@@ -217,10 +242,10 @@ pub fn Room.play(room: Room, moves: str) -> Played {
             87 => { s.active = WRAITH }
             _ => {}
         }
-        if dir == 4 && letter != 70 { continue }
+        if dir == 4 && letter != 70 && letter != 69 { continue }
         let light = room.shine(s)
         if light.flickers { played.unsteady += 1 }
-        let done = if letter == 70 { room.turn_flap(s) } else { room.stride(s, light, s.active, dir) }
+        let done = if letter == 70 { room.turn_flap(s) } else if letter == 69 { room.consult(s, light, s.active) } else { room.stride(s, light, s.active, dir) }
         match done {
             .Some(stride) => {
                 if stride.restless { played.unsteady += 1 }

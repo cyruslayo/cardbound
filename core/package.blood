@@ -16,6 +16,7 @@ Package {
             "folded_init", "folded_room_count", "folded_load_room", "folded_load_binary", "folded_room_file",
             "folded_read_title", "folded_input", "folded_tick", "folded_take_events", "folded_find_walk_path",
             "folded_read_room", "folded_read_state",
+            "folded_atlas_count", "folded_open_room", "folded_read_shores",
         ]
     }
 }

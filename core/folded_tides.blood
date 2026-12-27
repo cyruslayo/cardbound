@@ -1,0 +1,150 @@
+/// Water: boulders that skip across it and sink, rafts that float on it, and currents that carry them.
+///
+/// A boulder that is pushed into water skips straight on to the last open water, and is a stepping stone there. The Cartographer
+/// only ever steps onto a sunken one. The Mason pushes it on if it can go anywhere, from where he stands, and else steps onto it.
+///
+/// Walking against a raft boards it if nobody is aboard. If a mirror is, the raft is shoved off instead, and if it will not budge the
+/// mirror is pushed off its far side. Aboard, walking towards open water shoves the raft off that way. A raft that was shoved goes on
+/// to the first thing in its way, but once a current has it, only to the first still water.
+namespace cardbound.folded
+
+/// Water with nothing on it, in it or under it.
+pub fn Room.is_open_water(room: Room, s: State, light: Light, cell: u8) -> bool {
+    is_wet(room.floor_at(cell, s.folded)) && light.deck[cell.to_u64()] == NOBODY && light.who[cell.to_u64()] == NOBODY && room.laws.skipping
+}
+
+/// The next open water in line, if there is any right there, or behind walls that are all bathed in emerald.
+priv fn Room.water_beyond(room: Room, s: State, light: Light, cell: u8, dir: u8) -> Option<u8> {
+    let .Some(at) = room.beside(cell, dir) else { return .None }
+    while room.floor_at(at, s.folded) == WALL && room.laws.phasing && light.shows(at, EMERALD) && light.who[at.to_u64()] == NOBODY {
+        let .Some(next) = room.beside(at, dir) else { return .None }
+        at = next
+    }
+    let free = is_wet(room.floor_at(at, s.folded)) && light.deck[at.to_u64()] == NOBODY && light.who[at.to_u64()] == NOBODY
+    if free { .Some(at) } else { .None }
+}
+
+/// Where a boulder sinks that first touches the water at a cell.
+pub fn Room.skip_from(room: Room, s: State, light: Light, first: u8, dir: u8) -> u8 {
+    let at = first
+    while room.water_beyond(s, light, at, dir) is .Some(next) { at = next }
+    at
+}
+
+pub fn Room.is_raft(room: Room, s: State, light: Light, cell: u8) -> bool { room.kind_of(s, light.deck[cell.to_u64()]) == RAFT }
+
+pub fn Room.has_rafts(room: Room, s: State) -> bool {
+    for i in 0..room.count { if room.props[i].kind == RAFT && room.is_awake(s, i) { return true } }
+    false
+}
+
+/// The way that the water runs at a cell, or `.None` where it is still.
+priv fn Room.current_at(room: Room, s: State, cell: u8) -> Option<u8> {
+    let floor = room.floor_at(cell, s.folded)
+    if floor >= CURRENT_N && room.laws.currents { .Some(floor - CURRENT_N) } else { .None }
+}
+
+/// A raft that lies in a current with nothing in the way, and which way it goes.
+pub fn Room.adrift(room: Room, s: State, light: Light) -> Option<(u64, u8)> {
+    if !room.laws.sailing { return .None }
+    for i in 0..room.count {
+        if room.props[i].kind != RAFT || !room.is_awake(s, i) { continue }
+        let .Some(dir) = room.current_at(s, s.props[i]) else { continue }
+        if room.water_beyond(s, light, s.props[i], dir) is .Some(_) { return .Some((i, dir)) }
+    }
+    .None
+}
+
+/// Takes a raft along, one straight stretch at a time, to where it comes to rest.
+pub fn Room.sail(room: Room, mut done: Stride, raft: u64, dir: u8, shoved: bool) {
+    if !room.laws.sailing { return }
+    let way = dir
+    let swept = !shoved
+    let crossed: u64 = 0
+    loop {
+        let light = room.shine(done.state)
+        let at = done.state.props[raft]
+        let begin = at
+        let turns = false
+        while room.water_beyond(done.state, light, at, way) is .Some(next) {
+            at = next
+            crossed += 1
+            if room.current_at(done.state, at) is .Some(flow) {
+                swept = true
+                turns = flow != way
+                way = flow
+            } else if swept {
+                break
+            }
+            if turns || crossed > CELLS { break }
+        }
+        if at != begin {
+            if done.count == MAX_FLIGHTS || crossed > CELLS {
+                // A current that runs in a ring, or two that run against each other. No room has them.
+                done.restless = true
+                return
+            }
+            let flight = Flight { who: raft.to_u8() + 3, to: at, sails: true }
+            done.flights[done.count] = flight
+            done.count += 1
+            done.state = room.after(done.state, flight)
+        }
+        if !turns { return }
+    }
+}
+
+/// Lets a boulder that has just sunk run up against a raft behind it.
+pub fn Room.nudge(room: Room, mut done: Stride, boulder: u8, dir: u8) {
+    let .Some(next) = room.beside(done.state.props[boulder.to_u64() - 3], dir) else { return }
+    let light = room.shine(done.state)
+    if room.is_raft(done.state, light, next) { room.sail(mut done, light.deck[next.to_u64()].to_u64() - 3, dir, true) }
+}
+
+/// Everything that a companion can push without taking a step: a raft with a mirror aboard, the raft that it stands on, and for
+/// the Mason a sunken boulder. `.None` if there is no such thing there, or it does not budge.
+pub fn Room.shove(room: Room, s: State, light: Light, who: u8, goal: u8, dir: u8) -> Option<Stride> {
+    let done = Stride { state: s, stepped: s, stayed: true }
+    done.state.active = who
+    let here = s.cast[who.to_u64()]
+    let under = light.deck[goal.to_u64()]
+    let there = light.who[goal.to_u64()]
+    if there >= 3 && there < TWIN && room.is_raft(s, light, goal) {
+        done.pushed = 1
+        room.sail(mut done, under.to_u64() - 3, dir, true)
+        if done.count == 0 { return .None }
+    } else if room.is_raft(s, light, here) && under == NOBODY && there == NOBODY && (is_wet(room.floor_at(goal, s.folded)) || room.floor_at(goal, s.folded) == WALL) {
+        room.sail(mut done, light.deck[here.to_u64()].to_u64() - 3, dir, true)
+        if done.count == 0 { return .None }
+    } else if who == MASON && there == NOBODY && room.kind_of(s, under) == BOULDER && !room.props[under.to_u64() - 3].fixed {
+        let .Some(next) = room.beside(goal, dir) else { return .None }
+        let i = under.to_u64() - 3
+        if room.water_beyond(s, light, goal, dir) is .Some(first) {
+            done.state.props[i] = room.skip_from(s, light, first, dir)
+            done.splashes[0] = under
+        } else if light.who[next.to_u64()] == NOBODY && room.admits(s, light, BOULDER, next) {
+            done.state.props[i] = next
+        } else {
+            return .None
+        }
+        done.pushed = 1
+    } else {
+        return .None
+    }
+    // What was under sail already is part of the same move.
+    room.finish_shove(s, move done, dir)
+}
+
+/// Like `finish`, but keeps the stretches that a raft has already covered.
+priv fn Room.finish_shove(room: Room, from: State, move done: Stride, dir: u8) -> Option<Stride> {
+    if done.count == 0 { return room.finish(from, move done, dir) }
+    let moves = if from.moves < std.u32.MAX { from.moves + 1 } else { from.moves }
+    done.state.moves = moves
+    done.stepped.moves = moves
+    done.stepped.active = done.state.active
+    room.settle(mut done)
+    let plain = done.state
+    plain.moves = from.moves
+    plain.active = from.active
+    if plain == from { return .None }
+    .Some(done)
+}

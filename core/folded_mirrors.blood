@@ -1,0 +1,131 @@
+/// Standing Mirrors. A companion that looks straight into one can change places with its image: as far behind the pane as it stands
+/// before it. Water, currents and void are seen across, and so is everything low; walls, pillars and shut gates are not, but a wall
+/// bathed in emerald is clear. Only the nearest pane in each direction counts, and of several that work the nearest of all.
+///
+/// An amethyst pane calls up a Mirror-Echo there instead. It copies each step in mirror image, with the strength of its companion,
+/// and holds still when something is in its way. It is of silver, so it weighs down a plate whoever it is an image of. It never
+/// boards a raft or stands on the Exit. Letting it go is free, by asking the mirror again or by handing the move to another.
+namespace cardbound.folded
+
+/// What a mirror offers a companion.
+@derive(Copy, Eq)
+pub struct Glimpse {
+    /// Which prop the mirror is.
+    mirror: u64 = 0
+    to: u8 = NOWHERE
+    /// Whether it calls up an Echo.
+    echo: bool = false
+}
+
+pub fn State.drop_echo(mut s: State) {
+    s.echo = NOWHERE
+    s.echo_of = 0
+    s.echo_sideways = false
+}
+
+/// The way that an Echo goes when its companion goes one way.
+pub fn State.mirrored(s: State, dir: u8) -> u8 {
+    let across = dir == EAST || dir == WEST
+    if across == s.echo_sideways { (dir + 2) % 4 } else { dir }
+}
+
+/// Whether nobody can see through a cell.
+priv fn Room.is_opaque(room: Room, s: State, light: Light, cell: u8) -> bool {
+    let held = light.who[cell.to_u64()] != NOBODY
+    match room.floor_at(cell, s.folded) {
+        PILLAR => true
+        WALL => !(room.laws.phasing && light.shows(cell, EMERALD))
+        GILDED_GATE => !(light.gilded || held)
+        CRIMSON_GATE => !(light.shows(cell, CRIMSON) || held)
+        UMBRAL_DOOR => !(light.umbra || held)
+        _ => false
+    }
+}
+
+/// Whether an Echo of a companion can stand in a cell, if nobody else does.
+priv fn Room.admits_echo(room: Room, s: State, light: Light, of: u8, cell: u8) -> bool {
+    room.floor_at(cell, s.folded) != EXIT && !room.is_raft(s, light, cell) && room.admits(s, light, of, cell)
+}
+
+pub fn Room.has_mirrors(room: Room) -> bool {
+    for i in 0..room.count { if is_standing_mirror(room.props[i].kind) { return true } }
+    false
+}
+
+/// What the nearest mirror offers a companion where it stands, if any does.
+pub fn Room.glimpse(room: Room, s: State, light: Light, who: u8) -> Option<Glimpse> {
+    let here = s.cast[who.to_u64()]
+    if s.won || here == NOWHERE { return .None }
+    let best: Option<Glimpse> = .None
+    let nearest = PITCH
+    for dir in 0..4u8 {
+        let at = here
+        let far: u8 = 0
+        while room.beside(at, dir) is .Some(next) {
+            at = next
+            far += 1
+            if room.is_opaque(s, light, at) { break }
+            let there = light.who[at.to_u64()]
+            if there < 3 || there >= TWIN || !faces(room.kind_of(s, there), dir) { continue }
+            // As far again behind it.
+            let image: Option<u8> = .Some(at)
+            for i in 0..far { if image is .Some(cell) { image = room.beside(cell, dir) } }
+            let .Some(to) = image else { break }
+            let kind = room.kind_of(s, there)
+            let echo = kind == ECHO_VERT || kind == ECHO_HORIZ
+            let lawful = if echo { room.laws.echoing } else { room.laws.reflecting }
+            let free = light.who[to.to_u64()] == NOBODY && (if echo { room.admits_echo(s, light, who, to) } else { room.admits(s, light, who, to) })
+            if lawful && free && far < nearest {
+                nearest = far
+                best = .Some(Glimpse { mirror: there.to_u64() - 3, to, echo })
+            }
+            break
+        }
+    }
+    best
+}
+
+/// Lets an Echo go. It costs no move.
+pub fn Room.let_go(room: Room, s: State) -> Stride {
+    let to = s
+    to.drop_echo()
+    let done = Stride { state: to, stepped: to }
+    room.settle(mut done)
+    done
+}
+
+/// Asks the mirror: goes across, calls up an Echo, or lets go of the one there is. `.None` if no mirror offers anything.
+pub fn Room.consult(room: Room, s: State, light: Light, who: u8) -> Option<Stride> {
+    if s.won || s.cast[who.to_u64()] == NOWHERE { return .None }
+    if s.echo != NOWHERE {
+        let done = room.let_go(s)
+        if s.echo_of == who { return .Some(done) }
+        return room.consult(done.state, room.shine(done.state), who)
+    }
+    let .Some(seen) = room.glimpse(s, light, who) else { return .None }
+    let to = s
+    to.active = who
+    if seen.echo {
+        to.echo = seen.to
+        to.echo_of = who
+        to.echo_sideways = room.props[seen.mirror].kind == ECHO_VERT
+    } else {
+        to.cast[who.to_u64()] = seen.to
+    }
+    room.finish(s, Stride { state: to, stepped: to, crossed: !seen.echo }, NORTH)
+}
+
+/// Moves the Echo after its companion has taken a step, if nothing is in its way. Both step in the same light.
+pub fn Room.echo_steps(room: Room, s: State, light: Light, dir: u8, mut done: Stride) {
+    let way = s.mirrored(dir)
+    let .Some(goal) = room.beside(s.echo, way) else { return }
+    let now = light.clone()
+    room.census(done.state, mut now)
+    if !room.admits_echo(done.state, now, s.echo_of, goal) { return }
+    let to = done.state
+    let .Some(moved) = room.push_on(done.state, now, room.strength(s.echo_of), goal, way, mut to) else { return }
+    to.echo = goal
+    done.state = to
+    done.pushed = std.num.max(done.pushed, moved.0)
+    done.splashes[1] = moved.1
+}
