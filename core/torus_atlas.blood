@@ -1,0 +1,128 @@
+/// The overworld of the Folded Atlas, 32 by 24, drawn by hand. Nothing searched for it: `torus_tests.blood` only judges it.
+///
+/// Its middle is the Compass Spire. Its four corners are one place, the Antipode, half the world away from it whichever way one goes.
+/// In the drawing `*` is a Star-Blossom, `&` a conch, `g` the glyph of a hinge and `S` the Spire. The rest is as in `folded_rooms.blood`.
+///
+/// Each thing that can be pushed runs in a lane that it can not leave, so that none is ever lost:
+///
+/// * the crimson lamp has void and rock on every side but the one it is to go to;
+/// * the boulders come to the strait one from beside it and one from the south, with a sea wall behind, and a stepping stone at the end where
+///   only somebody can stand. In one lane, the second could be pushed up against the first, and neither would ever move again;
+/// * the mirror has water on both sides of its pier, and a stepping stone past its other end;
+/// * the citadel's stone lies in a slot.
+///
+/// **This file gives the puzzles away.**
+namespace cardbound.folded
+
+//          0         1         2         3
+//          01234567890123456789012345678901
+priv const LAND: [str; 24] = [
+    "*...____._____________________..",
+    ".@&.____.________###___________@",
+    ".__._##..______#..*.#___________",
+    ".........___#g.#....____________",
+    "____.....___...=..##____________",
+    "____@.*.#___####..B.p___________",
+    "_____&#_______*...##____________",
+    "_______________#.&______________",
+    "________.*._____.______~~.*.#~__",
+    "_____._#..#_____._____~~#...!.__",
+    "___#_.....____@...@_~~.o~.*.#.__",
+    ".........#____..S..~~...~~~~~...",
+    "____#...................~~~~____",
+    "_____.#.._____....._~~~.~~~_____",
+    "____..&..*____@...&__~~-~~______",
+    "____*#__________.____~~.~~~_____",
+    "______________~~.~~__~~.~~~~____",
+    "_________*_~~###...~_~~~~~~~____",
+    "_______....~~O.....~~_~~@&~~~___",
+    "______...~~~#......~~_~...~~~___",
+    ".......__~~~#O.~..~~___~#..*~___",
+    ".________~~~~o.~~*~_____~~..~___",
+    "._______...&~~~~~_________~...._",
+    ".@______.~~~~_________________.@",
+]
+
+/// 0 the Paper Citadel in the north, 1 the Prism Canyons in the west, 2 the Mirror Archipelago in the east, 3 the Tiderunner Shoals in the
+/// south. All four meet twice: round the Spire, and round the Antipode.
+priv const LANDS: [str; 24] = [
+    "01110000000000000000000000000022",
+    "00110000000000000000000000000022",
+    "00011100000000000000000000000022",
+    "00011100000000000000000000000022",
+    "00001100000000000000000000000022",
+    "00001100000000000000000000000022",
+    "00001100000000000000000000000022",
+    "11111111111110000000222222222222",
+    "11111111111110000000222222222222",
+    "11111111111110000000222222222222",
+    "11111111111111000002222222222222",
+    "11111111111111100022222222222222",
+    "11111111111111110222222222222222",
+    "11111111111111133322222222222222",
+    "11111111111111333332222222222222",
+    "11111111111113333333222222222222",
+    "33333333333333333333322222222222",
+    "33333333333333333333322222222222",
+    "33333333333333333333332222333333",
+    "33333333333333333333332222333333",
+    "33333333333333333333332222333333",
+    "33333333333333333333332222333333",
+    "33333333333333333333332222333322",
+    "31333333333333333333333333333323",
+]
+
+/// A drawing of any world. Stars, conches, lamps and bridges are listed beside it.
+pub fn chart(land: [str], lands: [str]) -> World {
+    let w = World { width: land[0].len(), height: land.len() }
+    for row in 0..w.height {
+        for col in 0..w.width {
+            let letter = land[row].byte(col)
+            w.biome.push(if lands.len() == 0 { 0u8 } else { lands[row].byte(col) - 48 })
+            let seen = read_letter(letter)
+            w.ground.push(match letter {
+                42 => EXIT
+                38 => CONCH
+                103 => GLYPH
+                83 => SPIRE
+                _ => seen.0
+            })
+            if seen.1 != NOBODY && seen.1 > WRAITH { w.things.push(Thing { kind: seen.1, at: w.cell(col, row), fixed: seen.1 == BOULDER && seen.0 == WATER }) }
+            if letter == 67 { w.home = w.cell(col, row) }
+        }
+    }
+    w.index()
+    w
+}
+
+priv fn World.star(mut w: World, room: u32, col: u64, row: u64, land: u8) { w.stars.push(Star { at: w.cell(col, row), room, land }) }
+
+pub fn folded_world() -> World {
+    let w = chart(LAND, LANDS)
+    w.home = w.cell(16, 12)
+    w.star(0, 14, 6, CITADEL)
+    w.star(1, 18, 2, CITADEL)
+    w.star(2, 9, 8, CANYON)
+    w.star(3, 4, 15, CANYON)
+    w.star(4, 9, 14, CANYON)
+    w.star(5, 6, 5, NO_LAND)
+    w.star(6, 26, 8, ARCHIPELAGO)
+    w.star(7, 26, 10, ARCHIPELAGO)
+    w.star(8, 17, 21, SHOALS)
+    w.star(9, 9, 17, SHOALS)
+    w.star(10, 27, 20, NO_LAND)
+    w.stars.push(Star { at: w.cell(0, 0), room: 11, land: NO_LAND, sealed: true })
+    let voice: u32 = 0
+    // The Spire, the Citadel, the Canyons, the Archipelago, the Shoals, a seam, and the Antipode.
+    for at in [w.cell(18, 14), w.cell(17, 7), w.cell(6, 14), w.cell(25, 18), w.cell(11, 22), w.cell(5, 6), w.cell(2, 1)] {
+        w.conches.push(Conch { at, voice })
+        voice += 1
+    }
+    w.things.push(Thing { kind: EMITTER, at: w.cell(5, 10), colour: CRIMSON, dir: WEST })
+    w.bridges.push(Bridge { hinge: w.cell(11, 4), dir: WEST, long: 3, glyph: w.cell(13, 3) })
+    w.index()
+    w
+}
+
+/// The overworld as its file, which is what a play is dealt from.
+pub fn world_file() -> Vec<u8> { folded_world().encode() }

@@ -1,0 +1,107 @@
+/// The referee of the overworld. It never makes a world up: it only tries everything that can be done in one.
+///
+/// Walking about changes nothing, so all cells that can be walked to from one another count as one state. What is left are the few ways that
+/// the things can stand, and which side of them the Cartographer is on.
+namespace cardbound.folded
+
+pub struct Survey {
+    /// Which stars and conches can be come to, by their places in the world.
+    stars: Vec<bool>
+    conches: Vec<bool>
+    /// Which cells can be stood on at one time or another.
+    cells: Vec<bool>
+    states: u64 = 0
+    /// States from which some star can no longer be come to, without undo or reset, that could be at first.
+    dead_ends: u64 = 0
+    cut_short: bool = false
+    /// The first dead end found, for whoever has to draw it out of the world.
+    lost: Option<Place> = .None
+}
+
+priv struct Node {
+    place: Place
+    met: Vec<bool>
+    /// The states that one move leads to.
+    leads: Vec<u64>
+}
+
+priv fn World.node(w: World, move s: Place) -> Node {
+    let light = w.glow(s)
+    let met = some_false(w.area())
+    let least = NONE
+    for cell in w.flood(s, light) {
+        met[cell] = true
+        least = std.num.min(least, cell)
+    }
+    s.at = least
+    Node { place: s, met, leads: [] }
+}
+
+/// Everything that one can do from anywhere in a state, other than walking.
+priv fn World.deeds(w: World, node: Node) -> Vec<Place> {
+    let found: Vec<Place> = []
+    let light = w.glow(node.place)
+    for cell in 0..w.area() {
+        if !node.met[cell] { continue }
+        let s = node.place.clone()
+        s.at = cell
+        // A gate that somebody holds open would tell on the light, but walking never shuts one.
+        for dir in 0..4u8 { if light.who[w.next(cell, dir)] != NONE { if w.step(s, light, dir) is .Some(deed) { found.push(deed.place) } } }
+        if w.cross(s, light) is .Some(deed) { found.push(deed.place) }
+        if w.turn_bridge(s, light) is .Some(deed) { found.push(deed.place) }
+    }
+    found
+}
+
+pub fn World.survey(w: World, begin: Place, most: u64) -> Survey {
+    let nodes: Vec<Node> = [w.node(begin.clone())]
+    let report = Survey { stars: some_false(w.stars.len()), conches: some_false(w.conches.len()), cells: some_false(w.area()) }
+    let next: u64 = 0
+    while next < nodes.len() {
+        if nodes.len() > most {
+            report.cut_short = true
+            break
+        }
+        let leads: Vec<u64> = []
+        for place in move w.deeds(nodes[next]) {
+            let made = w.node(move place)
+            let known = NONE
+            for i in 0..nodes.len() { if nodes[i].place == made.place { known = i } }
+            if known == NONE {
+                known = nodes.len()
+                nodes.push(move made)
+            }
+            leads.push(known)
+        }
+        nodes[next].leads = move leads
+        next += 1
+    }
+    report.states = nodes.len()
+    let lost = some_false(nodes.len())
+    for i in 0..nodes.len() {
+        for cell in 0..w.area() { if nodes[i].met[cell] { report.cells[cell] = true } }
+        for k in 0..w.conches.len() { for cell in 0..w.area() { if nodes[i].met[cell] && w.touches(cell, w.conches[k].at) { report.conches[k] = true } } }
+    }
+    for k in 0..w.stars.len() {
+        // Backwards from every state that has the star, until nothing is added.
+        let good = some_false(nodes.len())
+        for i in 0..nodes.len() { if nodes[i].met[w.stars[k].at] { good[i] = true } }
+        loop {
+            let more = false
+            for i in 0..nodes.len() {
+                if good[i] { continue }
+                for to in nodes[i].leads { if good[to] { good[i] = true } }
+                if good[i] { more = true }
+            }
+            if !more { break }
+        }
+        report.stars[k] = good[0]
+        if good[0] { for i in 0..nodes.len() { if !good[i] { lost[i] = true } } }
+    }
+    for i in 0..nodes.len() {
+        if !lost[i] { continue }
+        if report.dead_ends == 0 { report.lost = .Some(nodes[i].place.clone()) }
+        report.dead_ends += 1
+    }
+    report
+}

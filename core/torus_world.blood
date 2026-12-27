@@ -1,0 +1,291 @@
+/// The overworld: a world of any size that closes on itself. Whoever walks off one edge comes back over the other, and so does
+/// everything that is pushed, thrown or shone. This file holds what such a world is, how it wraps, and the `TORS` file that carries one.
+///
+/// A cell is numbered `row * width + col`. Floors, kinds and directions are those of the rooms, so the rules can be the same ones.
+namespace cardbound.folded
+
+pub const LEAST_SIDE: u64 = 8
+pub const MOST_SIDE: u64 = 128
+/// Nothing and nobody, where a number of a cell or a thing is asked for.
+pub const NONE: u64 = 4294967295
+
+// Floors that only the overworld has. `EXIT` is a Star-Blossom here: only the Cartographer may stand on it.
+/// A Resonant Conch and its stone. Nobody walks over it, but it is heard from every cell round it.
+pub const CONCH: u8 = 16
+/// The brass glyph of a hinge. Whoever stands there can turn its flap.
+pub const GLYPH: u8 = 17
+/// The Compass Spire.
+pub const SPIRE: u8 = 18
+priv const LAST_GROUND: u8 = 18
+
+/// The land of a star that lies where lands meet, and counts for none of them.
+pub const NO_LAND: u8 = 4
+
+/// A way down into a room.
+@derive(Copy, Eq)
+pub struct Star {
+    at: u64 = 0
+    room: u32 = 0
+    land: u8 = NO_LAND
+    /// Shut until a star is awake in each of the four lands.
+    sealed: bool = false
+}
+
+@derive(Copy, Eq)
+pub struct Conch { at: u64 = 0, voice: u32 = 0 }
+
+/// A thing that can be pushed about, or that is part of the land.
+@derive(Copy, Eq)
+pub struct Thing {
+    kind: u8 = PUSH_BLOCK
+    at: u64 = 0
+    fixed: bool = false
+    colour: u8 = 0
+    dir: u8 = 0
+}
+
+/// A bridge that lies folded back over the land before its hinge. `hinge` is the first cell that it reaches over once turned.
+@derive(Copy, Eq)
+pub struct Bridge { hinge: u64 = 0, dir: u8 = 0, long: u64 = 1, glyph: u64 = 0 }
+
+pub struct World {
+    width: u64 = LEAST_SIDE
+    height: u64 = LEAST_SIDE
+    ground: Vec<u8> = []
+    biome: Vec<u8> = []
+    /// Where a play begins.
+    home: u64 = 0
+    stars: Vec<Star> = []
+    conches: Vec<Conch> = []
+    things: Vec<Thing> = []
+    bridges: Vec<Bridge> = []
+    /// For each cell, which bridge reaches over it once turned, and which lies on it until then, or `NONE`. `index` finds them.
+    span: Vec<u64> = []
+    stow: Vec<u64> = []
+    laws: Laws = Laws {}
+}
+
+pub fn World.area(w: World) -> u64 { w.width * w.height }
+pub fn World.cell(w: World, col: u64, row: u64) -> u64 { row % w.height * w.width + col % w.width }
+pub fn World.col(w: World, cell: u64) -> u64 { cell % w.width }
+pub fn World.row(w: World, cell: u64) -> u64 { cell / w.width }
+
+/// The cell next to one. There always is one: the world has no edge.
+pub fn World.next(w: World, cell: u64, dir: u8) -> u64 {
+    let col = cell % w.width
+    let row = cell / w.width
+    match dir {
+        NORTH => (row + w.height - 1) % w.height * w.width + col
+        EAST => row * w.width + (col + 1) % w.width
+        SOUTH => (row + 1) % w.height * w.width + col
+        _ => row * w.width + (col + w.width - 1) % w.width
+    }
+}
+
+/// How many cells there are before a straight line comes back to where it began.
+pub fn World.round(w: World, dir: u8) -> u64 { if dir == EAST || dir == WEST { w.width } else { w.height } }
+
+/// The shortest way from one place on a ring to another, from `-size / 2` to `size / 2`.
+pub fn shortest(from: u64, to: u64, size: u64) -> i32 {
+    let ahead = (to + size - from) % size
+    if ahead * 2 <= size { ahead.to_i32() } else { ahead.to_i32() - size.to_i32() }
+}
+
+/// The square of how far apart two cells are, the short way round.
+pub fn World.apart(w: World, a: u64, b: u64) -> i32 {
+    let x = shortest(w.col(a), w.col(b), w.width)
+    let y = shortest(w.row(a), w.row(b), w.height)
+    x * x + y * y
+}
+
+/// Whether one cell is another, or touches it, by a corner too.
+pub fn World.touches(w: World, a: u64, b: u64) -> bool { w.apart(a, b) <= 2 }
+
+/// The place that is furthest from home, where all four corners of the map are one.
+pub fn World.antipode(w: World) -> u64 { w.cell(w.col(w.home) + w.width / 2, w.row(w.home) + w.height / 2) }
+
+/// How far something goes, across and down.
+@derive(Copy, Eq)
+pub struct Hop { x: i32 = 0, y: i32 = 0 }
+
+pub fn away(dir: u8, far: i32) -> Hop {
+    match dir {
+        NORTH => Hop { y: -far }
+        EAST => Hop { x: far }
+        SOUTH => Hop { y: far }
+        _ => Hop { x: -far }
+    }
+}
+
+/// Finds which cells belong to which bridge.
+pub fn World.index(mut w: World) {
+    w.span = []
+    w.stow = []
+    for i in 0..w.area() {
+        w.span.push(NONE)
+        w.stow.push(NONE)
+    }
+    for i in 0..w.bridges.len() {
+        let bridge = w.bridges[i]
+        let out = bridge.hinge
+        let back = w.next(bridge.hinge, (bridge.dir + 2) % 4)
+        for k in 0..bridge.long {
+            w.span[out] = i
+            w.stow[back] = i
+            out = w.next(out, bridge.dir)
+            back = w.next(back, (bridge.dir + 2) % 4)
+        }
+    }
+}
+
+// ---- The file ----
+//
+//   "TORS", version 1, width, height, then home, and how many stars, conches, things and bridges, each in 2 bytes    17 bytes
+//   the land, row by row: ground + 32 * biome                                                                       width * height
+//   each star: cell, room, land + 8 if sealed                                                                       5 bytes
+//   each conch: cell, voice                                                                                         3 bytes
+//   each thing: kind + 16 if fixed, cell, colour + 4 * direction                                                    4 bytes
+//   each bridge: hinge, glyph, direction, length                                                                    6 bytes
+//   Fletcher's checksum of all that                                                                                 2 bytes
+//
+// Every number of 2 bytes has its low byte first.
+
+priv const TORUS_MAGIC: [u8; 4] = [84, 79, 82, 83]
+priv const TORUS_HEAD: u64 = 17
+
+priv fn put(mut out: Vec<u8>, n: u64) {
+    out.push((n % 256).to_u8())
+    out.push((n / 256 % 256).to_u8())
+}
+
+priv fn take(data: [u8], at: u64) -> u64 { data[at].to_u64() + data[at + 1].to_u64() * 256 }
+
+pub fn World.encode(w: World) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for byte in TORUS_MAGIC { out.push(byte) }
+    out.push(1)
+    out.push(w.width.to_u8())
+    out.push(w.height.to_u8())
+    put(mut out, w.home)
+    put(mut out, w.stars.len())
+    put(mut out, w.conches.len())
+    put(mut out, w.things.len())
+    put(mut out, w.bridges.len())
+    for i in 0..w.area() { out.push(w.ground[i] + w.biome[i] * 32) }
+    for star in w.stars {
+        put(mut out, star.at)
+        put(mut out, star.room.to_u64())
+        out.push(star.land + (if star.sealed { 8u8 } else { 0u8 }))
+    }
+    for conch in w.conches {
+        put(mut out, conch.at)
+        out.push(conch.voice.to_u8())
+    }
+    for thing in w.things {
+        out.push(thing.kind + (if thing.fixed { 16u8 } else { 0u8 }))
+        put(mut out, thing.at)
+        out.push(thing.colour + thing.dir * 4)
+    }
+    for bridge in w.bridges {
+        put(mut out, bridge.hinge)
+        put(mut out, bridge.glyph)
+        out.push(bridge.dir)
+        out.push(bridge.long.to_u8())
+    }
+    let sum = checksum(out, out.len())
+    out.push((sum % 256).to_u8())
+    out.push((sum / 256).to_u8())
+    out
+}
+
+/// Which things the overworld knows. A wraith, a raft, an Echo Mirror or another colour of light would each need rules that it does not have.
+priv fn is_known(kind: u8) -> bool {
+    match kind {
+        PUSH_BLOCK | MIRROR_SLASH | MIRROR_BACK | EMITTER | MIRROR_VERT | MIRROR_HORIZ | BOULDER => true
+        _ => false
+    }
+}
+
+/// Reads a world, or `.None` if anything at all is wrong with it. No bytes, however bad, can make it trap.
+pub fn decode_world(data: [u8]) -> Option<World> {
+    if data.len() < TORUS_HEAD + 2 { return .None }
+    for i in 0..4u64 { if data[i] != TORUS_MAGIC[i] { return .None } }
+    if data[4] != 1 { return .None }
+    let body = data.len() - 2
+    if checksum(data, body) != take(data, body).to_u32() { return .None }
+    let w = World { width: data[5].to_u64(), height: data[6].to_u64(), home: take(data, 7) }
+    if w.width < LEAST_SIDE || w.width > MOST_SIDE || w.height < LEAST_SIDE || w.height > MOST_SIDE { return .None }
+    // Opposite places only exist on rings with an even number of cells.
+    if w.width % 2 == 1 || w.height % 2 == 1 { return .None }
+    let area = w.area()
+    let stars = take(data, 9)
+    let conches = take(data, 11)
+    let things = take(data, 13)
+    let bridges = take(data, 15)
+    if TORUS_HEAD + area + stars * 5 + conches * 3 + things * 4 + bridges * 6 != body { return .None }
+    let at = TORUS_HEAD
+    let marks: u64 = 0
+    for i in 0..area {
+        let ground = data[at + i] % 32
+        let biome = data[at + i] / 32
+        // It has no mist, seals or running water yet.
+        if biome > LAST_BIOME || ground > LAST_GROUND || (ground >= MIST && ground < WATER) || (ground > WATER && ground < CONCH) { return .None }
+        if ground == EXIT || ground == CONCH || ground == GLYPH { marks += 1 }
+        w.ground.push(ground)
+        w.biome.push(biome)
+    }
+    at += area
+    if w.home >= area || w.ground[w.home] != FLOOR { return .None }
+    let taken: Vec<bool> = []
+    for i in 0..area { taken.push(false) }
+    taken[w.home] = true
+    for i in 0..stars {
+        let star = Star { at: take(data, at), room: take(data, at + 2).to_u32(), land: data[at + 4] % 8, sealed: data[at + 4] / 8 == 1 }
+        if star.at >= area || w.ground[star.at] != EXIT || taken[star.at] || data[at + 4] > 15 || star.land > NO_LAND { return .None }
+        taken[star.at] = true
+        w.stars.push(star)
+        at += 5
+    }
+    for i in 0..conches {
+        let conch = Conch { at: take(data, at), voice: data[at + 2].to_u32() }
+        if conch.at >= area || w.ground[conch.at] != CONCH || taken[conch.at] { return .None }
+        taken[conch.at] = true
+        w.conches.push(conch)
+        at += 3
+    }
+    for i in 0..things {
+        let thing = Thing { kind: data[at] % 16, fixed: data[at] / 16 == 1, at: take(data, at + 1), colour: data[at + 3] % 4, dir: data[at + 3] / 4 }
+        if data[at] > 31 || data[at + 3] > 15 || !is_known(thing.kind) || thing.at >= area || taken[thing.at] { return .None }
+        let ground = w.ground[thing.at]
+        if ground != FLOOR && ground != PLATE && !(ground == WATER && thing.kind == BOULDER) { return .None }
+        if thing.kind == EMITTER && thing.colour != CRIMSON { return .None }
+        if thing.kind != EMITTER && data[at + 3] != 0 { return .None }
+        taken[thing.at] = true
+        w.things.push(thing)
+        at += 4
+    }
+    let over: Vec<bool> = []
+    for i in 0..area { over.push(false) }
+    for i in 0..bridges {
+        let bridge = Bridge { hinge: take(data, at), glyph: take(data, at + 2), dir: data[at + 4], long: data[at + 5].to_u64() }
+        if bridge.hinge >= area || bridge.glyph >= area || bridge.dir > WEST || bridge.long == 0 || w.ground[bridge.glyph] != GLYPH || taken[bridge.glyph] { return .None }
+        if bridge.long * 2 >= w.round(bridge.dir) { return .None }
+        taken[bridge.glyph] = true
+        let out = bridge.hinge
+        let back = w.next(bridge.hinge, (bridge.dir + 2) % 4)
+        for k in 0..bridge.long {
+            // It reaches over nothing, and lies on open floor.
+            if w.ground[out] != VOID || w.ground[back] != FLOOR || over[out] || over[back] { return .None }
+            over[out] = true
+            over[back] = true
+            out = w.next(out, bridge.dir)
+            back = w.next(back, (bridge.dir + 2) % 4)
+        }
+        w.bridges.push(bridge)
+        at += 6
+    }
+    // Every star, conch and glyph that is drawn has its entry.
+    if marks != stars + conches + bridges { return .None }
+    w.index()
+    .Some(w)
+}

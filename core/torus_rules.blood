@@ -1,0 +1,312 @@
+/// What a move does in the overworld. These are the rules of the rooms, on ground without an edge, for the Cartographer alone:
+///
+///             floor, plate   star, glyph   gate    wall, pillar, conch   water             void
+///   Cartographer  yes        yes *         open    no                    on a stone        no
+///   stone, lamp,  yes        no            open    no                    no                no
+///   mirror
+///   boulder       yes        no            open    no                    skips             no
+///
+///   * but a sealed star only once a star is awake in each of the four lands.
+///
+/// Crimson light stops at walls, pillars, conches, stones and lamps, passes the Cartographer, water and void, and opens the Crimson Gate that it falls on.
+/// A plate opens the Gilded Gates of its own land once every plate there bears something. Rooms have one land each, so there it is the same thing.
+///
+/// Nothing goes on for ever, though the ground does: a beam that comes round to its lamp stops at it, a boulder stops when it has been all
+/// the way round, and nobody sees further into a mirror than what would be half the world away.
+namespace cardbound.folded
+
+/// Where everything stands.
+@derive(Eq)
+pub struct Place {
+    at: u64 = 0
+    things: Vec<u64> = []
+    /// Which bridges are turned over.
+    turned: Vec<bool> = []
+    /// Whether the seals are off the stars.
+    unsealed: bool = false
+}
+
+pub fn World.start(w: World) -> Place {
+    let s = Place { at: w.home }
+    for thing in w.things { s.things.push(thing.at) }
+    for i in 0..w.bridges.len() { s.turned.push(false) }
+    s
+}
+
+/// A straight stretch of beam from the middle of a cell. It is told by its way and its length, as its two ends alone would not say which
+/// way round the world it went.
+@derive(Copy, Eq)
+pub struct Shaft {
+    from: u64 = 0
+    dir: u8 = 0
+    long: u64 = 0
+    /// 1 it is stopped by something in the next cell, 2 it goes on from a mirror, 0 it met itself.
+    ending: u8 = 0
+}
+
+pub struct Shine {
+    lit: Vec<bool>
+    who: Vec<u64>
+    /// Boulders that have sunk.
+    deck: Vec<u64>
+    shafts: Vec<Shaft> = []
+    /// Which lands have their Gilded Gates open.
+    gilded: [bool; 4] = [false; 4]
+}
+
+pub fn World.ground_at(w: World, s: Place, cell: u64) -> u8 {
+    let over = w.span[cell]
+    if over != NONE && s.turned[over] { FLOOR } else { w.ground[cell] }
+}
+
+/// All the light there is, and who and what is where. A pure function of the world and the place, so undo needs nothing extra.
+pub fn World.glow(w: World, s: Place) -> Shine {
+    let area = w.area()
+    let light = Shine { lit: Vec.with_capacity<bool>(area), who: Vec.with_capacity<u64>(area), deck: Vec.with_capacity<u64>(area) }
+    for i in 0..area {
+        light.lit.push(false)
+        light.who.push(NONE)
+        light.deck.push(NONE)
+    }
+    for i in 0..w.things.len() {
+        let at = s.things[i]
+        if w.things[i].kind == BOULDER && w.ground_at(s, at) == WATER { light.deck[at] = i } else { light.who[at] = i }
+    }
+    let plates: [u64; 4] = [0; 4]
+    let borne: [u64; 4] = [0; 4]
+    for i in 0..area {
+        if w.ground[i] != PLATE { continue }
+        plates[w.biome[i].to_u64()] += 1
+        if light.who[i] != NONE { borne[w.biome[i].to_u64()] += 1 }
+    }
+    for land in 0..4u64 { light.gilded[land] = plates[land] > 0 && plates[land] == borne[land] }
+    if w.laws.colours / bit(CRIMSON) % 2 == 1 {
+        for i in 0..w.things.len() { if w.things[i].kind == EMITTER { w.trace(s, mut light, i) } }
+    }
+    light
+}
+
+priv fn World.trace(w: World, s: Place, mut light: Shine, lamp: u64) {
+    let dir = w.things[lamp].dir
+    let from = s.things[lamp]
+    let at = from
+    let long: u64 = 0
+    // Four ways through each cell: after that many it has been everywhere it can go.
+    for i in 0..w.area() * 4 {
+        let cell = w.next(at, dir)
+        let there = light.who[cell]
+        let held = there != NONE || s.at == cell
+        let passes = match w.ground_at(s, cell) {
+            WALL | PILLAR | CONCH | SPIRE => false
+            GILDED_GATE => light.gilded[w.biome[cell].to_u64()] || held
+            _ => true
+        }
+        let kind = if there == NONE { NOBODY } else { w.things[there].kind }
+        let stopped = !passes || match kind {
+            EMITTER | PUSH_BLOCK | BOULDER => true
+            MIRROR_VERT | MIRROR_HORIZ => !faces(kind, dir)
+            _ => false
+        }
+        if stopped {
+            light.shafts.push(Shaft { from, dir, long, ending: 1 })
+            return
+        }
+        light.lit[cell] = true
+        at = cell
+        long += 1
+        if kind == NOBODY { continue }
+        light.shafts.push(Shaft { from, dir, long, ending: 2 })
+        dir = if is_standing_mirror(kind) { (dir + 2) % 4 } else { reflect(kind, dir) }
+        from = at
+        long = 0
+    }
+    if long > 0 { light.shafts.push(Shaft { from, dir, long }) }
+}
+
+/// Whether somebody or something can stand in a cell, if nobody else does.
+pub fn World.allows(w: World, s: Place, light: Shine, kind: u8, cell: u64) -> bool {
+    let held = light.who[cell] != NONE || s.at == cell
+    match w.ground_at(s, cell) {
+        FLOOR | PLATE => true
+        EXIT => kind == CARTOGRAPHER && (s.unsealed || !w.is_sealed(cell))
+        GLYPH => kind == CARTOGRAPHER
+        GILDED_GATE => light.gilded[w.biome[cell].to_u64()] || held
+        CRIMSON_GATE => light.lit[cell] || held
+        WATER => kind == CARTOGRAPHER && light.deck[cell] != NONE && w.laws.stepping
+        _ => false
+    }
+}
+
+priv fn World.is_sealed(w: World, cell: u64) -> bool {
+    for star in w.stars { if star.at == cell { return star.sealed } }
+    false
+}
+
+priv fn World.is_open_sea(w: World, s: Place, light: Shine, cell: u64) -> bool {
+    w.laws.skipping && w.ground_at(s, cell) == WATER && light.deck[cell] == NONE && light.who[cell] == NONE
+}
+
+/// A move, and what went where. How far is told apart from where to, for the same reason as with a `Shaft`.
+pub struct Deed {
+    place: Place
+    /// How far the Cartographer went.
+    gone: Hop = Hop {}
+    /// What was pushed, and how far it went.
+    pushed: u64 = NONE
+    by: Hop = Hop {}
+    splash: bool = false
+    crossed: bool = false
+}
+
+/// One step. `.None` if it can not be taken.
+pub fn World.step(w: World, s: Place, light: Shine, dir: u8) -> Option<Deed> {
+    let goal = w.next(s.at, dir)
+    if !w.allows(s, light, CARTOGRAPHER, goal) { return .None }
+    let to = s.clone()
+    to.at = goal
+    let deed = Deed { place: to, gone: away(dir, 1) }
+    let there = light.who[goal]
+    if there == NONE { return .Some(deed) }
+    if w.things[there].fixed { return .None }
+    let beyond = w.next(goal, dir)
+    let far: u64 = 1
+    if w.things[there].kind == BOULDER && w.is_open_sea(s, light, beyond) {
+        let after = w.next(beyond, dir)
+        while far < w.round(dir) && w.is_open_sea(s, light, after) {
+            beyond = after
+            after = w.next(beyond, dir)
+            far += 1
+        }
+        deed.splash = true
+    } else if light.who[beyond] != NONE || !w.allows(s, light, w.things[there].kind, beyond) {
+        return .None
+    }
+    deed.place.things[there] = beyond
+    deed.pushed = there
+    deed.by = away(dir, far.to_i32())
+    .Some(deed)
+}
+
+/// What a Standing Mirror shows whoever looks into it: which one it is, and how far off the image stands and which way.
+@derive(Copy, Eq)
+pub struct Vista { mirror: u64 = 0, to: u64 = 0, dir: u8 = 0, far: u64 = 0 }
+
+/// The nearest mirror that offers a way across, if any does.
+pub fn World.vista(w: World, s: Place, light: Shine) -> Option<Vista> {
+    let best: Option<Vista> = .None
+    if !w.laws.reflecting { return best }
+    let nearest = NONE
+    for dir in 0..4u8 {
+        let at = s.at
+        let far: u64 = 0
+        // Not so far that the image would be the short way round the world.
+        while (far + 1) * 2 < w.round(dir) {
+            at = w.next(at, dir)
+            far += 1
+            let there = light.who[at]
+            let opaque = match w.ground_at(s, at) {
+                WALL | PILLAR | CONCH | SPIRE => true
+                GILDED_GATE => !(light.gilded[w.biome[at].to_u64()] || there != NONE)
+                CRIMSON_GATE => !(light.lit[at] || there != NONE)
+                _ => false
+            }
+            if opaque { break }
+            if there == NONE || !faces(w.things[there].kind, dir) { continue }
+            let to = at
+            for i in 0..far { to = w.next(to, dir) }
+            if light.who[to] == NONE && w.allows(s, light, CARTOGRAPHER, to) && far < nearest {
+                nearest = far
+                best = .Some(Vista { mirror: there, to, dir, far: far * 2 })
+            }
+            break
+        }
+    }
+    best
+}
+
+pub fn World.cross(w: World, s: Place, light: Shine) -> Option<Deed> {
+    let .Some(seen) = w.vista(s, light) else { return .None }
+    let to = s.clone()
+    to.at = seen.to
+    .Some(Deed { place: to, gone: away(seen.dir, seen.far.to_i32()), crossed: true })
+}
+
+/// The bridge whose glyph somebody stands on, or `NONE`.
+pub fn World.hinge_at(w: World, cell: u64) -> u64 {
+    if w.ground[cell] != GLYPH { return NONE }
+    for i in 0..w.bridges.len() { if w.bridges[i].glyph == cell { return i } }
+    NONE
+}
+
+/// Turns a bridge over, or back. As with the flap of a room, nothing may stand where it lies or where it comes down.
+pub fn World.turn_bridge(w: World, s: Place, light: Shine) -> Option<Deed> {
+    let which = w.hinge_at(s.at)
+    if which == NONE || !w.laws.folding { return .None }
+    for i in 0..w.area() { if (w.span[i] == which || w.stow[i] == which) && light.who[i] != NONE { return .None } }
+    let to = s.clone()
+    to.turned[which] = !s.turned[which]
+    .Some(Deed { place: to })
+}
+
+/// Every cell that can be walked to without pushing anything, and in which order they are come to.
+pub fn World.flood(w: World, s: Place, light: Shine) -> Vec<u64> {
+    let met: Vec<bool> = Vec.with_capacity<bool>(w.area())
+    for i in 0..w.area() { met.push(false) }
+    met[s.at] = true
+    let queue: Vec<u64> = [s.at]
+    let next: u64 = 0
+    while next < queue.len() {
+        for dir in 0..4u8 {
+            let cell = w.next(queue[next], dir)
+            if met[cell] || light.who[cell] != NONE || !w.allows(s, light, CARTOGRAPHER, cell) { continue }
+            met[cell] = true
+            queue.push(cell)
+        }
+        next += 1
+    }
+    queue
+}
+
+/// Tap to walk: the shortest way to a cell, over the edges of the map if that is shorter, as directions. A walk changes nothing in the
+/// overworld, so one look at the light is enough. As in the rooms, it pushes nothing on the way, and only pushes what stands right beside
+/// the Cartographer. A conch, or a star that is sealed, can not be stood on: the way then leads up to it.
+pub fn World.way(w: World, s: Place, light: Shine, goal: u64) -> Vec<u8> {
+    let none: Vec<u8> = []
+    if goal >= w.area() || goal == s.at { return none }
+    if light.who[goal] != NONE {
+        for dir in 0..4u8 {
+            if w.next(s.at, dir) != goal { continue }
+            if w.step(s, light, dir) is .Some(_) { return [dir] }
+        }
+        return none
+    }
+    let ground = w.ground_at(s, goal)
+    let beside = !w.allows(s, light, CARTOGRAPHER, goal)
+    if beside && ground != CONCH && ground != EXIT { return none }
+    if beside && w.touches(s.at, goal) { return none }
+    let by: Vec<u8> = Vec.with_capacity<u8>(w.area())
+    for i in 0..w.area() { by.push(NOWHERE) }
+    let queue: Vec<u64> = [s.at]
+    let next: u64 = 0
+    while next < queue.len() {
+        let here = queue[next]
+        next += 1
+        for dir in 0..4u8 {
+            let cell = w.next(here, dir)
+            if cell == s.at || by[cell] != NOWHERE || light.who[cell] != NONE || !w.allows(s, light, CARTOGRAPHER, cell) { continue }
+            by[cell] = dir
+            if cell == goal || (beside && w.touches(cell, goal)) {
+                let steps: Vec<u8> = []
+                let at = cell
+                while at != s.at {
+                    steps.push(by[at])
+                    at = w.next(at, (by[at] + 2) % 4)
+                }
+                steps.reverse()
+                return steps
+            }
+            queue.push(cell)
+        }
+    }
+    none
+}

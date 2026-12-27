@@ -1,0 +1,354 @@
+/// The WebAssembly surface of the overworld. Its handles are its own. Every reader returns how many numbers it wrote, or 0 for a bad handle
+/// or a short buffer.
+///
+/// The Cartographer is told by a place on a map that goes on for ever, and so are the mirror's image, from there. Everything else has a
+/// place on the map itself, and whoever draws it repeats it every `width` and `height` cells.
+namespace cardbound.folded
+
+pub const TORUS_STATE_LEN: u64 = 24
+pub const THING_LEN: u64 = 6
+pub const SHAFT_LEN: u64 = 5
+priv const SAVE_HEAD: u64 = 8
+
+pub struct Globe { journey: Journey }
+
+/// Pass 0 for a new play of the built-in world, or a handle to begin it again with nothing found. Returns the handle, or 0.
+@export("torus_init")
+pub fn torus_init(handle: u64) -> u64 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else {
+        let .Some(world) = decode_world(world_file()) else { return 0 }
+        return std.hot.box_new<Globe>(Globe { journey: Journey.begin(move world) })
+    }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    if decode_world(globe.journey.world.encode()) is .Some(world) { globe.journey = Journey.begin(move world) }
+    handle
+}
+
+/// Deals a world from any `TORS` file. Returns 1, or 0 for a bad handle or a file with anything wrong in it, which changes nothing.
+@export("torus_load_binary")
+pub fn torus_load_binary(handle: u64, data: [u8]) -> u32 {
+    let .Some(world) = decode_world(data) else { return 0 }
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    globe.journey = Journey.begin(move world)
+    1
+}
+
+/// The world in play as its `TORS` file, which says all that never changes about it. The format is in `torus_world.blood`.
+@export("torus_read_world")
+pub fn torus_read_world(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let file = globe.journey.world.encode()
+    if out.len() < file.len() { return 0 }
+    for i in 0..file.len() { out[i] = file[i] }
+    file.len().to_u32()
+}
+
+/// 1 up, 2 right, 3 down, 4 left, 5 undo the last push, reflection, turn or reset, 6 put the things of a land back, 7 turn the bridge whose
+/// glyph one stands on, 8 ask the mirror. Other codes do nothing. Returns false for a bad handle.
+@export("torus_input")
+pub fn torus_input(handle: u64, action: i32) -> bool {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return false }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    match action {
+        1 | 2 | 3 | 4 => globe.journey.walk((action - 1).to_u8())
+        5 => globe.journey.undo()
+        6 => globe.journey.reset()
+        7 => globe.journey.turn_bridge()
+        8 => globe.journey.consult()
+        _ => {}
+    }
+    true
+}
+
+@export("torus_tick")
+pub fn torus_tick(handle: u64, dt_ms: f32) -> bool {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return false }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    globe.journey.tick(dt_ms)
+    true
+}
+
+/// Returns and clears what has happened since the last call: the bits of `folded_game.blood`, and those of `torus_game.blood`.
+@export("torus_take_events")
+pub fn torus_take_events(handle: u64) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let taken = globe.journey.events
+    globe.journey.events = 0
+    taken
+}
+
+/// The shortest way to a cell, as `torus_input` codes 1 to 4. Changes nothing. Returns the number of steps, or 0 if there is no way. Cells
+/// past an edge of the map are those on its other side.
+@export("torus_find_way")
+pub fn torus_find_way(handle: u64, col: u32, row: u32, mut out: [u8]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let light = globe.journey.world.glow(globe.journey.place)
+    let way = globe.journey.world.way(globe.journey.place, light, globe.journey.world.cell(col.to_u64(), row.to_u64()))
+    if way.len() > out.len() { return 0 }
+    for i in 0..way.len() { out[i] = way[i] + 1 }
+    way.len().to_u32()
+}
+
+/// Wakes the star of a room that has been solved. Returns 1 if it slept.
+@export("torus_awaken")
+pub fn torus_awaken(handle: u64, room: u32) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    if globe.journey.awaken(room) { 1 } else { 0 }
+}
+
+/// Goes straight to a star that was visited, by its place in the world, or to the Spire for anything larger. Returns 1, or 0 if it is not to be done.
+@export("torus_travel")
+pub fn torus_travel(handle: u64, star: u32) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let to = if star.to_u64() < globe.journey.world.stars.len() { star.to_u64() } else { NONE }
+    if globe.journey.travel(to) { 1 } else { 0 }
+}
+
+/// Notes that a conch was heard in an earlier play. Returns 1 if there is such a conch.
+@export("torus_hear")
+pub fn torus_hear(handle: u64, conch: u32) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    if conch.to_u64() >= globe.journey.heard.len() { return 0 }
+    globe.journey.heard[conch.to_u64()] = true
+    1
+}
+
+/// What a reset would do: 0 nothing, 1 to 4 put back the things of that land, 5 only bring the Cartographer home.
+@export("torus_can_reset")
+pub fn torus_can_reset(handle: u64) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let land = globe.journey.unsettled()
+    if land != NO_LAND { return land.to_u32() + 1 }
+    if globe.journey.world.is_safe(globe.journey.place) { 0 } else { 5 }
+}
+
+/// The Cartographer, and what can be done from there.
+///
+///   0 col and 1 row on the map that goes on for ever, 2 lift, 3 and 4 how far it leans to the right and down
+///   5 something is moving, 6 how many milliseconds of what is moving are left, 7 can undo, 8 the cell that it stands in by the rules
+///   9 what is underfoot: 0 nothing, 1 a star, 2 the glyph of a hinge, 10 which star or bridge, 11 which conch speaks, or -1
+///   12 a mirror offers a way across, 13 and 14 how far off its image stands, 15 which thing that mirror is, 16 how bright it flashes
+///   17 the Antipode is unveiled, 18 the lands with a star awake, a bit for each, 19 the seals are off, 20 how many stars are awake
+///   21 a reset or a journey by map is under way, 22 things, 23 bridges
+@export("torus_read_state")
+pub fn torus_read_state(handle: u64, mut out: [f32]) -> u32 {
+    if out.len() < TORUS_STATE_LEN { return 0 }
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    for i in 0..TORUS_STATE_LEN { out[i] = 0.0 }
+    let walker = globe.journey.walker()
+    let at = globe.journey.place.at
+    out[0] = walker.0.col
+    out[1] = walker.0.row
+    out[2] = walker.0.lift
+    out[3] = walker.1
+    out[4] = walker.2
+    out[5] = flag(globe.journey.scenes.len() > 0)
+    for scene in globe.journey.scenes { out[6] += scene.ms }
+    out[6] -= globe.journey.elapsed
+    out[7] = flag(globe.journey.past.len() > 0)
+    out[8] = at.to_f32()
+    for i in 0..globe.journey.world.stars.len() { if globe.journey.world.stars[i].at == at {
+        out[9] = 1.0
+        out[10] = i.to_f32()
+    } }
+    let hinge = globe.journey.world.hinge_at(at)
+    if hinge != NONE {
+        out[9] = 2.0
+        out[10] = hinge.to_f32()
+    }
+    out[11] = if globe.journey.speaking == NONE { -1.0f32 } else { globe.journey.speaking.to_f32() }
+    let light = globe.journey.world.glow(globe.journey.place)
+    if globe.journey.world.vista(globe.journey.place, light) is .Some(seen) {
+        let hop = away(seen.dir, seen.far.to_i32())
+        out[12] = 1.0
+        out[13] = hop.x.to_f32()
+        out[14] = hop.y.to_f32()
+        out[15] = seen.mirror.to_f32()
+    }
+    if globe.journey.scenes.len() > 0 && globe.journey.scenes[0].kind == .Cross {
+        out[16] = std.f32.sin(globe.journey.along() * std.f32.PI)
+        out[21] = flag(globe.journey.scenes[0].ms == RESET_MS)
+    }
+    out[17] = flag(globe.journey.unveiled)
+    out[18] = globe.journey.lands_awake().to_f32()
+    out[19] = flag(globe.journey.place.unsealed)
+    for is in globe.journey.awake { if is { out[20] += 1.0 } }
+    out[22] = globe.journey.world.things.len().to_f32()
+    out[23] = globe.journey.world.bridges.len().to_f32()
+    TORUS_STATE_LEN.to_u32()
+}
+
+/// Six numbers for each thing: kind, col, row, lift, 1 if it is fixed, and colour + 4 * direction. Then one for each bridge: how far over it is, 0 to 1.
+@export("torus_read_things")
+pub fn torus_read_things(handle: u64, mut out: [f32]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let count = globe.journey.world.things.len()
+    let bridges = globe.journey.world.bridges.len()
+    if out.len() < count * THING_LEN + bridges { return 0 }
+    for i in 0..count {
+        let thing = globe.journey.world.things[i]
+        let seen = globe.journey.thing(i)
+        let at = i * THING_LEN
+        out[at] = thing.kind.to_f32()
+        out[at + 1] = seen.col
+        out[at + 2] = seen.row
+        out[at + 3] = seen.lift
+        out[at + 4] = flag(thing.fixed)
+        out[at + 5] = thing.colour.to_f32() + 4.0 * thing.dir.to_f32()
+    }
+    for i in 0..bridges { out[count * THING_LEN + i] = globe.journey.bridge(i) }
+    (count * THING_LEN + bridges).to_u32()
+}
+
+/// Five numbers for each stretch of beam: the col and row that it comes from, its direction, how many cells it crosses, and how it ends:
+/// 1 at the edge of the cell that stops it, 2 in the middle of a mirror. It may go over the edge of the map.
+@export("torus_read_shafts")
+pub fn torus_read_shafts(handle: u64, mut out: [f32]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let light = globe.journey.world.glow(globe.journey.apparent())
+    let count = std.num.min(light.shafts.len(), out.len() / SHAFT_LEN)
+    for i in 0..count {
+        let shaft = light.shafts[i]
+        let at = i * SHAFT_LEN
+        out[at] = globe.journey.world.col(shaft.from).to_f32()
+        out[at + 1] = globe.journey.world.row(shaft.from).to_f32()
+        out[at + 2] = shaft.dir.to_f32()
+        out[at + 3] = shaft.long.to_f32()
+        out[at + 4] = shaft.ending.to_f32()
+    }
+    (count * SHAFT_LEN).to_u32()
+}
+
+/// A byte for each cell, row by row, as it looks on screen: 1 crimson light falls on it, 2 it is a gate that is open, 4 no cloud lies over it.
+@export("torus_read_cells")
+pub fn torus_read_cells(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let area = globe.journey.world.area()
+    if out.len() < area { return 0 }
+    let seen = globe.journey.apparent()
+    let light = globe.journey.world.glow(seen)
+    for i in 0..area {
+        let held = light.who[i] != NONE || seen.at == i
+        let open = match globe.journey.world.ground[i] {
+            GILDED_GATE => light.gilded[globe.journey.world.biome[i].to_u64()] || held
+            CRIMSON_GATE => light.lit[i] || held
+            _ => false
+        }
+        out[i] = (if light.lit[i] { 1u8 } else { 0u8 }) + (if open { 2u8 } else { 0u8 }) + (if globe.journey.seen[i] { 4u8 } else { 0u8 })
+    }
+    area.to_u32()
+}
+
+/// A byte for each star, 1 it is awake, 2 it was visited, 4 it is sealed now, and then one for each conch, 1 it was heard.
+@export("torus_read_marks")
+pub fn torus_read_marks(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let stars = globe.journey.world.stars.len()
+    let conches = globe.journey.heard.len()
+    if out.len() < stars + conches { return 0 }
+    for i in 0..stars {
+        out[i] = (if globe.journey.awake[i] { 1u8 } else { 0u8 }) + (if globe.journey.visited[i] { 2u8 } else { 0u8 }) + (if globe.journey.world.stars[i].sealed && !globe.journey.place.unsealed { 4u8 } else { 0u8 })
+    }
+    for i in 0..conches { out[stars + i] = if globe.journey.heard[i] { 1 } else { 0 } }
+    (stars + conches).to_u32()
+}
+
+// ---- What is saved: where everything stands, and which clouds have parted ----
+//
+//   "TP", version 1, unveiled, the checksum of the world, the Cartographer's cell, that of each thing, each bridge, whether each star was
+//   visited, whether each conch was heard, the cells without clouds, 8 to a byte, and a checksum. Which stars are awake follows from the
+//   rooms that were solved, and is not part of it.
+
+pub fn Journey.write(j: Journey) -> Vec<u8> {
+    let out: Vec<u8> = [84, 80, 1, if j.unveiled { 1u8 } else { 0u8 }]
+    let file = j.world.encode()
+    put(mut out, checksum(file, file.len()).to_u64())
+    put(mut out, j.place.at)
+    for at in j.place.things { put(mut out, at) }
+    for list in [j.place.turned.clone(), j.visited.clone(), j.heard.clone()] { for is in list { out.push(if is { 1 } else { 0 }) } }
+    let byte: u64 = 0
+    for i in 0..j.world.area() {
+        if j.seen[i] { byte += 1u64 << (i % 8).to_u32() }
+        if i % 8 == 7 || i + 1 == j.world.area() {
+            out.push(byte.to_u8())
+            byte = 0
+        }
+    }
+    let sum = checksum(out, out.len()).to_u64()
+    put(mut out, sum)
+    out
+}
+
+/// Goes back to where an earlier play was left. Returns false, and changes nothing, if the bytes are not from this very world, or tell of a place
+/// that can not be.
+pub fn Journey.read(mut j: Journey, data: [u8]) -> bool {
+    let things = j.world.things.len()
+    let bridges = j.world.bridges.len()
+    let stars = j.world.stars.len()
+    let area = j.world.area()
+    let marks = SAVE_HEAD + things * 2
+    let clouds = marks + bridges + stars + j.heard.len()
+    let body = clouds + (area + 7) / 8
+    if data.len() != body + 2 || data[0] != 84 || data[1] != 80 || data[2] != 1 { return false }
+    if checksum(data, body).to_u64() != take(data, body) { return false }
+    let file = j.world.encode()
+    if checksum(file, file.len()).to_u64() != take(data, 4) { return false }
+    let place = j.world.start()
+    place.unsealed = j.place.unsealed
+    place.at = take(data, 6)
+    if place.at >= area { return false }
+    for i in 0..things {
+        place.things[i] = take(data, SAVE_HEAD + i * 2)
+        if place.things[i] >= area || place.things[i] == place.at && j.world.ground[place.at] != WATER { return false }
+        if j.world.things[i].fixed && place.things[i] != j.world.things[i].at { return false }
+        for k in 0..i { if place.things[k] == place.things[i] { return false } }
+    }
+    for i in 0..bridges { place.turned[i] = data[marks + i] == 1 }
+    let light = j.world.glow(place)
+    if light.who[place.at] != NONE || !j.world.allows(place, light, CARTOGRAPHER, place.at) { return false }
+    for i in 0..things { if light.who[place.things[i]] == i && !j.world.allows(place, light, j.world.things[i].kind, place.things[i]) { return false } }
+    j.place = place.clone()
+    j.shown = place
+    j.scenes = []
+    j.past = []
+    j.elapsed = 0.0
+    j.lifted = Hop { x: j.world.col(j.place.at).to_i32(), y: j.world.row(j.place.at).to_i32() }
+    j.unveiled = j.unveiled || data[3] == 1
+    for i in 0..stars { if data[marks + bridges + i] == 1 { j.visited[i] = true } }
+    for i in 0..j.heard.len() { if data[marks + bridges + stars + i] == 1 { j.heard[i] = true } }
+    for i in 0..area { if data[clouds + i / 8].to_u64() / (1u64 << (i % 8).to_u32()) % 2 == 1 { j.seen[i] = true } }
+    j.look_round()
+    j.events = 0
+    true
+}
+
+@export("torus_save")
+pub fn torus_save(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let file = globe.journey.write()
+    if out.len() < file.len() { return 0 }
+    for i in 0..file.len() { out[i] = file[i] }
+    file.len().to_u32()
+}
+
+/// Returns 1, or 0 for a bad handle or bytes that do not fit this world, which changes nothing.
+@export("torus_restore")
+pub fn torus_restore(handle: u64, data: [u8]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    if globe.journey.read(data) { 1 } else { 0 }
+}

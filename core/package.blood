@@ -17,6 +17,9 @@ Package {
             "folded_read_title", "folded_input", "folded_tick", "folded_take_events", "folded_find_walk_path",
             "folded_read_room", "folded_read_state",
             "folded_atlas_count", "folded_open_room", "folded_read_shores",
+            "torus_init", "torus_load_binary", "torus_read_world", "torus_input", "torus_tick", "torus_take_events", "torus_find_way",
+            "torus_awaken", "torus_travel", "torus_hear", "torus_can_reset", "torus_read_state", "torus_read_things", "torus_read_shafts",
+            "torus_read_cells", "torus_read_marks", "torus_save", "torus_restore",
         ]
     }
 }
