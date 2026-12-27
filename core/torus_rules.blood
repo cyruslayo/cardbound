@@ -1,12 +1,14 @@
 /// What a move does in the overworld. These are the rules of the rooms, on ground without an edge, for the Cartographer alone:
 ///
-///             floor, plate   star, glyph   gate    wall, pillar, conch   water             void
+///             floor, plate   star, glyph,  gate    wall, pillar, conch   water             void
 ///   Cartographer  yes        yes *         open    no                    on a stone        no
 ///   stone, lamp,  yes        no            open    no                    no                no
 ///   mirror
 ///   boulder       yes        no            open    no                    skips             no
 ///
-///   * but a sealed star only once a star is awake in each of the four lands.
+///   and so are a Sanctuary and an Obelisk.
+///
+///   * but a sealed star only once a star is awake in each of the four lands, and in a guarded world also one behind a Crimson Gate.
 ///
 /// Crimson light stops at walls, pillars, conches, stones and lamps, passes the Cartographer, water and void, and opens the Crimson Gate that it falls on.
 /// A plate opens the Gilded Gates of its own land once every plate there bears something. Rooms have one land each, so there it is the same thing.
@@ -129,7 +131,7 @@ pub fn World.allows(w: World, s: Place, light: Shine, kind: u8, cell: u64) -> bo
     match w.ground_at(s, cell) {
         FLOOR | PLATE => true
         EXIT => kind == CARTOGRAPHER && (s.unsealed || !w.is_sealed(cell))
-        GLYPH => kind == CARTOGRAPHER
+        GLYPH | SANCTUARY | OBELISK => kind == CARTOGRAPHER
         GILDED_GATE => light.gilded[w.biome[cell].to_u64()] || held
         CRIMSON_GATE => light.lit[cell] || held
         WATER => kind == CARTOGRAPHER && light.deck[cell] != NONE && w.laws.stepping

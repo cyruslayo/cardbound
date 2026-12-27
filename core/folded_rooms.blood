@@ -1,6 +1,6 @@
 /// The six showcase rooms of Phase 1, drawn by hand, and how a drawing is read. Those of Phase 2 are in `folded_shores.blood`. The solver judges them in `folded_tests.blood`, and never made one up.
 ///
-/// In a drawing, `_` is void, `.` floor, `#` wall, `@` pillar, `X` the Exit, `p` plate, `=` Gilded Gate, `!` Crimson Gate,
+/// In a drawing, `_` is void, `.` floor, `#` wall, `@` pillar, `X` the Exit, `Z` an Obelisk, `p` plate, `=` Gilded Gate, `!` Crimson Gate,
 /// `m` mist, `s` Shadow Seal, `u` Umbral Door and `~` water. `C`, `M` and `W` are the companions, `B` a stone, `/` and `N` the
 /// mirrors that lean like / and \. All of those stand on floor, but `w` is the Wraith over water. Emitters are listed beside it.
 /// `^ > v <` are currents, `|` and `-` Standing Mirrors, `I` and `H` the amethyst ones that stand the same ways, `O` a boulder, `P` one
@@ -27,6 +27,7 @@ priv fn read_letter(letter: u8) -> (u8, u8) {
         35 => (WALL, NOBODY)
         64 => (PILLAR, NOBODY)
         88 => (EXIT, NOBODY)
+        90 => (SECRET_EXIT, NOBODY)
         112 => (PLATE, NOBODY)
         61 => (GILDED_GATE, NOBODY)
         33 => (CRIMSON_GATE, NOBODY)

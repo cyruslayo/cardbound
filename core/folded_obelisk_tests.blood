@@ -1,0 +1,159 @@
+/// The Ancient Obelisk: a second way out, that wins without waking a star. No room is given away here.
+namespace cardbound.folded
+
+const FORK: [str; 5] = ["Z.C.X", ".....", ".....", ".....", "....."]
+
+test "only a room with an Obelisk is a v3 file, and it comes back byte for byte" {
+    for land in 0..4u8 {
+        let room = draw("Fork", 0, FORK)
+        for cell in 0..CELLS { room.biome[cell] = land }
+        let file = room.encode()
+        assert file[4] == 3 && file[HEADER] == 64 + land * 16
+        let read = through_file(room)
+        assert read.floor[0] == SECRET_EXIT && read.biome[0] == land && read.encode() == file
+    }
+    for id in 0..ALL_ROOMS { assert room_file(id)[4] < 3 }
+    for i in 0..WAVE_1 { assert wave_file(i)[4] < 3 }
+}
+
+test "no older file can hold an Obelisk, no v3 file is without one, and no other floor has the high bit" {
+    let file = draw("Fork", 0, FORK).encode()
+    for version in [1u8, 2, 4, 0] {
+        let bad = file.clone()
+        bad[4] = version
+        reseal(mut bad)
+        assert decode(bad) is .None
+    }
+    let plain = draw("Plain", 0, ["..C.X", ".....", ".....", ".....", "....."]).encode()
+    plain[4] = 3
+    reseal(mut plain)
+    assert inspect(plain, false).fault == FAULT_VERSION
+    for byte in [65u8, 68, 79, 128, 192, 255] {
+        let bad = file.clone()
+        bad[HEADER] = byte
+        reseal(mut bad)
+        assert fault_of_file(bad) == (FAULT_BIOME, 0)
+    }
+}
+
+fn fault_of_file(data: [u8]) -> (u32, u8) {
+    let reading = inspect(data, false)
+    (reading.fault, reading.at)
+}
+
+test "a room has to have an Exit, whatever else there is, and nothing begins on an Obelisk" {
+    assert fault_of_file(draw("Lone", 0, ["Z.C..", ".....", ".....", ".....", "....."]).encode()) == (FAULT_NO_EXIT, NOWHERE)
+    for kind in 0..13u8 {
+        let room = draw("Fork", 0, FORK)
+        if kind == 0 { room.cast[0] = 0 } else if kind < 3 { room.cast[kind.to_u64()] = 0 } else { room.add(Prop { kind, at: 0 }) }
+        assert fault_of_file(room.encode()) == (FAULT_GROUND, 0)
+    }
+}
+
+test "the Exit awakens and the Obelisk is claimed, and undo and reset take either back" {
+    for way in [(EAST, STAR_AWAKENED, WIN), (WEST, OBELISK_CLAIMED, WIN | SECRET_WIN)] {
+        let game = Game.new(through_file(draw("Fork", 0, FORK)))
+        assert game.room.win_kind(game.state) == 0
+        game.walk(way.0)
+        assert game.room.win_kind(game.state) == 0
+        game.take_events()
+        game.walk(way.0)
+        assert game.state.won && game.room.win_kind(game.state) == way.1 && game.take_events() & (WIN | SECRET_WIN) == way.2
+        // It is over, whichever it was.
+        let moves = game.state.moves
+        game.walk((way.0 + 2) % 4)
+        assert game.state.moves == moves
+        game.undo()
+        assert !game.state.won && game.room.win_kind(game.state) == 0
+        game.walk(way.0)
+        assert game.room.win_kind(game.state) == way.1
+        game.reset()
+        assert !game.state.won && game.state.moves == 0 && game.room.win_kind(game.state) == 0
+    }
+}
+
+test "nobody but the Cartographer comes on to an Obelisk, and nothing is pushed there" {
+    for front in [["ZM...", "....C", ".....", ".....", "X...."], ["ZW...", "....C", ".....", ".....", "X...."]] {
+        assert through_file(draw("Shut", 0, front)).play("M<W<").refused == 2
+    }
+    for thing in ["ZBC..", "ZOC..", "Z/C..", "Z|C..", "ZIC.."] {
+        assert through_file(draw("Shut", 0, [thing.clone(), ".....", ".....", ".....", "X...."])).play("C<").refused == 1
+    }
+    // An Echo keeps off it as it does off the Exit.
+    let glass = through_file(draw("Glass", 0, ["C.I.Z", ".....", ".....", ".....", "X...."]))
+    assert glass.play("CE").refused == 1
+}
+
+test "an Obelisk is dry, lets light by, and is where violet light can throw somebody" {
+    assert !is_wet(SECRET_EXIT)
+    let room = with_lamps(["..__Z@", "......", ".C....", "......", "X....."], [VIOLET_EAST])
+    assert room.shine(room.start()).shows(cell_of(4, 0), VIOLET)
+    let done = room.play("C^^")
+    assert done.state.won && room.win_kind(done.state) == OBELISK_CLAIMED
+}
+
+test "a walk never leads over an Obelisk, and on to one only when it was tapped" {
+    let handle = folded_init(0)
+    let way: [u8; 192] = [0; 192]
+    // The straight way is over it.
+    let front = ["C.Z.X", "..#..", ".....", ".....", "....."]
+    assert folded_load_binary(handle, draw("Way", 0, front).encode()) == 1
+    assert folded_find_walk_path(handle, 3, 0, mut way) == 7
+    assert folded_find_walk_path(handle, 2, 0, mut way) == 2 && way[0] == 2 && way[1] == 2
+    assert folded_win_kind(handle) == 0
+    for step in [2i32, 2] { assert folded_input(handle, step) }
+    assert folded_win_kind(handle) == 2
+    assert folded_input(handle, 5) && folded_win_kind(handle) == 0
+    assert folded_find_walk_path(handle, 4, 0, mut way) == 7
+    for i in 0..7u64 { folded_input(handle, way[i].to_i32()) }
+    assert folded_win_kind(handle) == 1 && folded_win_kind(99) == 0
+    // The host is given the same byte that the file has.
+    let cells: [u8; 60] = [0; 60]
+    assert folded_read_room(handle, mut cells) == 54 && cells[4 + 2] == 80 && cells[4 + 4] == 20
+}
+
+test "the referee gives a par for each way out, and counts dead ends for the Exit alone" {
+    let out: [u32; 8] = [9; 8]
+    assert folded_referee_verify(draw("Fork", 0, FORK).encode(), mut out) == 8 && out[0] == VERIFIED && out[2] == 2 && out[7] == 2 && out[4] == 0
+    // The stone can be pushed into the way to the Exit. The Obelisk can still be come to then, and that does not help.
+    let trap = draw("Trap", 0, ["Z.C..", "@@B@.", "@@...", "@@.@@", "@@X@@"])
+    assert folded_referee_verify(trap.encode(), mut out) == 8 && out[0] == VERIFIED && out[2] == 8 && out[7] == 2 && out[4] > 0
+    let far = draw("Far", 0, ["C.....", "@@@@@.", "X@@@@.", "@@@@@.", "Z....."])
+    far.floor[cell_of(0, 1).to_u64()] = FLOOR
+    assert folded_referee_verify(far.encode(), mut out) == 8 && out[2] == 2 && out[7] == 14 && out[4] == 0
+    // One that is shut off counts for nothing, and one that can be come to does not make a room without a way out a good one.
+    let walled = draw("Walled", 0, ["C.X#Z", "...##", ".....", ".....", "....."])
+    assert folded_referee_verify(walled.encode(), mut out) == 8 && out[0] == VERIFIED && out[7] == 0
+    let shut = draw("Shut", 0, ["C.Z#X", "...##", ".....", ".....", "....."])
+    assert folded_referee_verify(shut.encode(), mut out) == 8 && out[0] == UNSOLVABLE && out[2] == 0 && out[7] == 2
+    assert folded_referee_verify(room_file(0), mut out) == 8 && out[7] == 0
+    let old: [u32; 7] = [9; 7]
+    assert folded_referee_verify(draw("Fork", 0, FORK).encode(), mut old) == 7 && old[2] == 2
+}
+
+test "an Obelisk can lie under a flap or on its back" {
+    let room = draw("Paper", 0, [".......", ".......", ".....C.", ".......", "X......"])
+    room.hinge(LEFT_FLAP, SHOALS, ["Z.", "..", "..", "..", ".."])
+    let read = through_file(room)
+    assert read.encode()[4] == 3 && read.back_floor[2] == SECRET_EXIT && read.back_biome[2] == SHOALS
+    let done = read.play("F C<^^<<")
+    assert read.win_kind(done.state) == OBELISK_CLAIMED
+}
+
+test "each hidden law can be taken away on its own" {
+    // An Echo that is held up holds its companion up too.
+    let far = through_file(draw("Out", 0, [".C.I..@", ".......", ".......", ".......", "X......"]))
+    let stiff = far.clone()
+    stiff.laws = Laws { desyncing: false }
+    assert far.play("CE<").refused == 0 && far.play("CE<").state.echo == cell_of(5, 0) && stiff.play("CE<").refused == 1 && stiff.play("CEv").refused == 0
+    let sea = sketch(["CO~~~~.X", "........", "........", "........", "........"])
+    let held = haunted(sea, cell_of(4, 0))
+    held.laws = Laws { braking: false }
+    assert held.play("C>").state.props[0] == cell_of(5, 0)
+    let deep = sketch(["MO~~~~.X", "........", "C.......", "........", "........"])
+    assert deep.play("M>").state.props[0] == cell_of(5, 0)
+    let paper = papered("..##...", BLANK, [])
+    paper.laws = Laws { papering: false }
+    let done = paper.play("F")
+    assert paper.floor_at(cell_of(2, 0), done.state.folded) == WALL && paper.floor_at(cell_of(2, 1), done.state.folded) == FLOOR
+}

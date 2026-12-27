@@ -1,0 +1,40 @@
+{
+  "numeral": "XXIX",
+  "slot": 28,
+  "title": "Live Cargo",
+  "gate": "throws_tools",
+  "sanctuary": "seam_east",
+  "idea": "The lamp grips the floor in the violet light. One cell further on there is no more floor to grip.",
+  "front": [
+    ".o..__.@",
+    "_...____",
+    "_.C.____",
+    "_...____",
+    "_.....!X"
+  ],
+  "lands": 1,
+  "lamps": [
+    {
+      "at": [
+        0,
+        0
+      ],
+      "colour": "violet",
+      "way": "east"
+    },
+    {
+      "at": [
+        2,
+        0
+      ],
+      "colour": "crimson",
+      "way": "south",
+      "loose": true
+    }
+  ],
+  "star": {
+    "col": 24,
+    "row": 8,
+    "land": 4
+  }
+}

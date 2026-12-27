@@ -2,7 +2,7 @@
 /// very rules that the keys do.
 ///
 /// On the way, a step may only move the companion: it pushes nothing, and violet light throws nobody. A way also gives nothing
-/// away. It never leads through mist, a gate or a door that is shut as the walk begins, over the Exit, or through a bathed wall
+/// away. It never leads through mist, a gate or a door that is shut as the walk begins, over an Exit or an Obelisk, or through a bathed wall
 /// unless the walk begins or ends inside one. The last step is the player's own choice, so it may do anything, but it only
 /// pushes something that the companion already stands beside, as else nobody could tell which way it was meant to go.
 ///
@@ -44,7 +44,7 @@ pub fn Room.find_route(room: Room, start: State, goal: u8) -> Route {
             if cell == begin || by[cell.to_u64()] != 0 { continue }
             if cell != goal {
                 let floor = room.floor_at(cell, at.folded)
-                if floor == EXIT || (floor == WALL && !through_walls) { continue }
+                if is_way_out(floor) || (floor == WALL && !through_walls) { continue }
             }
             if !room.admits(start, first_light, who, cell) { continue }
             let .Some(done) = room.stride(at, light, who, dir) else { continue }

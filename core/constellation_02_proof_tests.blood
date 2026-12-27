@@ -1,0 +1,103 @@
+/// The proofs of the second constellation: five rooms with a secret, and five that teach one. **This file gives the puzzles away.**
+namespace cardbound.folded
+
+const WAVE_2: u64 = 10
+const FIRST_OF_WAVE_2: u32 = 20
+
+fn wave_2_file(i: u64) -> Vec<u8> {
+    let data = constellation_02()
+    let entry = read_pack(data).rooms[i]
+    data[entry.from..entry.from + entry.long].to_vec()
+}
+
+fn wave_2_room(i: u64) -> Room {
+    let .Some(room) = decode(wave_2_file(i)) else {
+        assert false
+        return Room {}
+    }
+    room
+}
+
+/// The hidden law of each room, taken away. The first five and the last five go by the same ones.
+fn without_gate(i: u64) -> Laws {
+    match i % 5 {
+        0 => Laws { desyncing: false }
+        1 => Laws { braking: false }
+        2 => Laws { dredging: false }
+        3 => Laws { throws_tools: false }
+        _ => Laws { papering: false }
+    }
+}
+
+fn judged(i: u64, laws: Laws) -> Report {
+    let room = wave_2_room(i)
+    room.laws = laws
+    room.explore(true, 40000)
+}
+
+test "the shipped pack is Wave 2: ten rooms in six clusters" {
+    let data = constellation_02()
+    let pack = read_pack(data)
+    assert pack.fault == FAULT_NONE && pack.title == "Constellation Wave 2" && pack.rooms.len() == WAVE_2 && pack.stars.len() == WAVE_2 && data[4] == 2
+    let files: Vec<Vec<u8>> = []
+    let slots: Vec<u32> = []
+    for i in 0..WAVE_2 {
+        assert pack.rooms[i].slot == FIRST_OF_WAVE_2 + i.to_u32() && pack.stars[i].slot == pack.rooms[i].slot
+        files.push(wave_2_file(i))
+        slots.push(pack.rooms[i].slot)
+    }
+    assert write_pack(pack.title, slots, files, pack.stars) == data
+}
+
+const PARS: [(u32, u32); 10] = [(7, 9), (10, 13), (9, 15), (7, 11), (15, 7), (7, 0), (7, 0), (11, 0), (12, 0), (14, 0)]
+
+test "every room of Wave 2 has its pars, and nobody can ever get stuck" {
+    for i in 0..WAVE_2 {
+        let report = judged(i, Laws {})
+        assert (report.min_moves, report.secret_moves) == PARS[i]
+        assert report.solvable && report.dead_ends == 0 && report.unsteady == 0 && !report.cut_short
+        // The ways that were found are ways that can be gone.
+        let room = wave_2_room(i)
+        let out = room.play(report.way)
+        assert out.refused == 0 && room.win_kind(out.state) == STAR_AWAKENED && out.state.moves == report.min_moves
+        if report.secret_moves == 0 { continue }
+        let secret = room.play(report.secret_way)
+        assert secret.refused == 0 && room.win_kind(secret.state) == OBELISK_CLAIMED && secret.state.moves == report.secret_moves
+    }
+}
+
+test "the first five rooms of Wave 2 give their star without the hidden law, and never their Obelisk" {
+    for i in 0..5u64 {
+        let blind = judged(i, without_gate(i))
+        assert blind.solvable && blind.min_moves == PARS[i].0 && blind.dead_ends == 0
+        assert blind.secret_moves == 0 && !blind.cut_short
+    }
+}
+
+test "the last five rooms of Wave 2 can not be won without the hidden law, and need no other" {
+    for i in 5..WAVE_2 {
+        let blind = judged(i, without_gate(i))
+        assert !blind.solvable && !blind.cut_short
+        for k in 1..5u64 { assert judged(i, without_gate(i + k)).min_moves == PARS[i].0 }
+    }
+}
+
+test "the first five rooms of Wave 2 need what they openly ask for" {
+    let plain: [Laws; 5] = [Laws { echoing: false }, Laws { sailing: false }, Laws { chain: 1 }, Laws { throws_stone: false }, Laws { folding: false }]
+    for i in 0..5u64 { assert !judged(i, plain[i]).solvable }
+    // The boulder and the raft, the stone and the Cartographer, and the fold and the beam, both.
+    assert !judged(1, Laws { skipping: false }).solvable && !judged(3, Laws { throws_cast: false }).solvable && !judged(4, Laws { colours: 7 }).solvable
+}
+
+test "the live referee judges Wave 2 at once, and codes for a link hold it" {
+    for i in 0..WAVE_2 {
+        let file = wave_2_file(i)
+        let out: [u32; 8] = [0; 8]
+        assert folded_referee_verify(file, mut out) == 8 && out[0] == VERIFIED && (out[2], out[7]) == PARS[i] && out[4] == 0 && out[5] == 0
+        let .Some(back) = from_code(to_code(file)) else {
+            assert false
+            return
+        }
+        assert back == file && (file[4] == 3) == (i < 5)
+    }
+}

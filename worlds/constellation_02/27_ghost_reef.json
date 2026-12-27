@@ -1,0 +1,27 @@
+{
+  "numeral": "XXVII",
+  "slot": 26,
+  "title": "Ghost Reef",
+  "gate": "braking",
+  "sanctuary": "seam_north",
+  "idea": "A raft only stops at the ends of its way. The Wraith can be one.",
+  "front": [
+    "___X____",
+    ".R~~~~~.",
+    "C.~~~~~.",
+    "__~~~w~_",
+    "________"
+  ],
+  "lands": [
+    "00000000",
+    "33333333",
+    "33333333",
+    "33333333",
+    "33333333"
+  ],
+  "star": {
+    "col": 8,
+    "row": 21,
+    "land": 4
+  }
+}

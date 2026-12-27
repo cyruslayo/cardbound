@@ -8,10 +8,11 @@ pub struct Survey {
     /// Which stars and conches can be come to, by their places in the world.
     stars: Vec<bool>
     conches: Vec<bool>
+    obelisks: Vec<bool>
     /// Which cells can be stood on at one time or another.
     cells: Vec<bool>
     states: u64 = 0
-    /// States from which some star can no longer be come to, without undo or reset, that could be at first.
+    /// States from which some star, conch or Obelisk can no longer be come to, without undo or reset, that could be at first.
     dead_ends: u64 = 0
     cut_short: bool = false
     /// The first dead end found, for whoever has to draw it out of the world.
@@ -55,7 +56,7 @@ priv fn World.deeds(w: World, node: Node) -> Vec<Place> {
 
 pub fn World.survey(w: World, begin: Place, most: u64) -> Survey {
     let nodes: Vec<Node> = [w.node(begin.clone())]
-    let report = Survey { stars: some_false(w.stars.len()), conches: some_false(w.conches.len()), cells: some_false(w.area()) }
+    let report = Survey { stars: some_false(w.stars.len()), conches: some_false(w.conches.len()), obelisks: some_false(w.obelisks.len()), cells: some_false(w.area()) }
     let next: u64 = 0
     while next < nodes.len() {
         if nodes.len() > most {
@@ -78,14 +79,26 @@ pub fn World.survey(w: World, begin: Place, most: u64) -> Survey {
     }
     report.states = nodes.len()
     let lost = some_false(nodes.len())
-    for i in 0..nodes.len() {
-        for cell in 0..w.area() { if nodes[i].met[cell] { report.cells[cell] = true } }
-        for k in 0..w.conches.len() { for cell in 0..w.area() { if nodes[i].met[cell] && w.touches(cell, w.conches[k].at) { report.conches[k] = true } } }
+    for i in 0..nodes.len() { for cell in 0..w.area() { if nodes[i].met[cell] { report.cells[cell] = true } } }
+    // Every star, conch and Obelisk, as the cells from which one has it. Several stars of one Sanctuary are one place.
+    let goals: Vec<Vec<u64>> = []
+    for star in w.stars { goals.push([star.at]) }
+    for conch in w.conches {
+        let near: Vec<u64> = []
+        for cell in 0..w.area() { if w.touches(cell, conch.at) { near.push(cell) } }
+        goals.push(near)
     }
-    for k in 0..w.stars.len() {
-        // Backwards from every state that has the star, until nothing is added.
+    for at in w.obelisks { goals.push([at]) }
+    let shells = w.stars.len()
+    let stones = shells + w.conches.len()
+    for k in 0..goals.len() {
+        if k > 0 && k < shells { if w.stars[k].at == w.stars[k - 1].at {
+            report.stars[k] = report.stars[k - 1]
+            continue
+        } }
+        // Backwards from every state that has it, until nothing is added.
         let good = some_false(nodes.len())
-        for i in 0..nodes.len() { if nodes[i].met[w.stars[k].at] { good[i] = true } }
+        for i in 0..nodes.len() { for cell in goals[k] { if nodes[i].met[cell] { good[i] = true } } }
         loop {
             let more = false
             for i in 0..nodes.len() {
@@ -95,7 +108,7 @@ pub fn World.survey(w: World, begin: Place, most: u64) -> Survey {
             }
             if !more { break }
         }
-        report.stars[k] = good[0]
+        if k < shells { report.stars[k] = good[0] } else if k < stones { report.conches[k - shells] = good[0] } else { report.obelisks[k - stones] = good[0] }
         if good[0] { for i in 0..nodes.len() { if !good[i] { lost[i] = true } } }
     }
     for i in 0..nodes.len() {

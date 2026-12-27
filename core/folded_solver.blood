@@ -13,6 +13,9 @@ pub struct Key {
 pub struct Report {
     solvable: bool = false
     min_moves: u32 = 0
+    /// The same to an Ancient Obelisk, or 0 if there is no way to one.
+    secret_moves: u32 = 0
+    secret_way: str = ""
     states: u64 = 0
     /// States from which the Exit can no longer be reached.
     dead_ends: u64 = 0
@@ -103,6 +106,15 @@ pub fn Room.explore_within(room: Room, fully: bool, most: u64, toil: u64) -> Rep
     let here: u64 = 0
     while here < queue.len() {
         let at = queue[here]
+        if room.win_kind(at) == OBELISK_CLAIMED {
+            // Another end, and no way to the Exit.
+            if report.secret_moves == 0 {
+                report.secret_moves = at.moves
+                report.secret_way = trace_back(came, here)
+            }
+            here += 1
+            continue
+        }
         if at.won {
             if !report.solvable {
                 report.solvable = true
@@ -154,12 +166,15 @@ pub fn Room.explore_within(room: Room, fully: bool, most: u64, toil: u64) -> Rep
         here += 1
     }
     report.states = queue.len()
-    // Walk backwards from every win. Whatever that never reaches is a dead end.
+    // Walk backwards from every way out by the Exit. Standing at an Obelisk is an end, and no dead one. Whatever that never reaches is a dead end.
     let hopeful: Vec<bool> = []
     let trail: Vec<u64> = []
+    let claimed: u64 = 0
     for i in 0..queue.len() {
-        hopeful.push(queue[i].won)
-        if queue[i].won { trail.push(i) }
+        let awake = room.win_kind(queue[i]) == STAR_AWAKENED
+        hopeful.push(awake)
+        if awake { trail.push(i) }
+        if queue[i].won && !awake { claimed += 1 }
     }
     let next: u64 = 0
     while next < trail.len() {
@@ -174,9 +189,9 @@ pub fn Room.explore_within(room: Room, fully: bool, most: u64, toil: u64) -> Rep
         }
         next += 1
     }
-    report.dead_ends = queue.len() - trail.len()
+    report.dead_ends = queue.len() - trail.len() - claimed
     for i in 0..queue.len() {
-        if hopeful[i] { continue }
+        if hopeful[i] || queue[i].won { continue }
         report.lost = trace_back(came, i)
         break
     }

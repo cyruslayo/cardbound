@@ -8,9 +8,15 @@
 /// to the first thing in its way, but once a current has it, only to the first still water.
 namespace cardbound.folded
 
+/// Whether nobody is in the way of what floats or skips. A Wraith that hovers there is.
+priv fn Room.is_clear(room: Room, light: Light, cell: u8) -> bool {
+    let there = light.who[cell.to_u64()]
+    there == NOBODY || (there == WRAITH && !room.laws.braking)
+}
+
 /// Water with nothing on it, in it or under it.
 pub fn Room.is_open_water(room: Room, s: State, light: Light, cell: u8) -> bool {
-    is_wet(room.floor_at(cell, s.folded)) && light.deck[cell.to_u64()] == NOBODY && light.who[cell.to_u64()] == NOBODY && room.laws.skipping
+    is_wet(room.floor_at(cell, s.folded)) && light.deck[cell.to_u64()] == NOBODY && room.is_clear(light, cell) && room.laws.skipping
 }
 
 /// The next open water in line, if there is any right there, or behind walls that are all bathed in emerald.
@@ -20,7 +26,7 @@ priv fn Room.water_beyond(room: Room, s: State, light: Light, cell: u8, dir: u8)
         let .Some(next) = room.beside(at, dir) else { return .None }
         at = next
     }
-    let free = is_wet(room.floor_at(at, s.folded)) && light.deck[at.to_u64()] == NOBODY && light.who[at.to_u64()] == NOBODY
+    let free = is_wet(room.floor_at(at, s.folded)) && light.deck[at.to_u64()] == NOBODY && room.is_clear(light, at)
     if free { .Some(at) } else { .None }
 }
 
@@ -41,7 +47,7 @@ pub fn Room.has_rafts(room: Room, s: State) -> bool {
 /// The way that the water runs at a cell, or `.None` where it is still.
 priv fn Room.current_at(room: Room, s: State, cell: u8) -> Option<u8> {
     let floor = room.floor_at(cell, s.folded)
-    if floor >= CURRENT_N && room.laws.currents { .Some(floor - CURRENT_N) } else { .None }
+    if floor >= CURRENT_N && floor <= CURRENT_W && room.laws.currents { .Some(floor - CURRENT_N) } else { .None }
 }
 
 /// A raft that lies in a current with nothing in the way, and which way it goes.
@@ -115,7 +121,7 @@ pub fn Room.shove(room: Room, s: State, light: Light, who: u8, goal: u8, dir: u8
     } else if room.is_raft(s, light, here) && under == NOBODY && there == NOBODY && (is_wet(room.floor_at(goal, s.folded)) || room.floor_at(goal, s.folded) == WALL) {
         room.sail(mut done, light.deck[here.to_u64()].to_u64() - 3, dir, true)
         if done.count == 0 { return .None }
-    } else if who == MASON && there == NOBODY && room.kind_of(s, under) == BOULDER && !room.props[under.to_u64() - 3].fixed {
+    } else if who == MASON && room.laws.dredging && there == NOBODY && room.kind_of(s, under) == BOULDER && !room.props[under.to_u64() - 3].fixed {
         let .Some(next) = room.beside(goal, dir) else { return .None }
         let i = under.to_u64() - 3
         if room.water_beyond(s, light, goal, dir) is .Some(first) {

@@ -30,6 +30,8 @@ pub const CURRENT_N: u8 = 12
 pub const CURRENT_E: u8 = 13
 pub const CURRENT_S: u8 = 14
 pub const CURRENT_W: u8 = 15
+/// An Ancient Obelisk: another way out, for the Cartographer alone. It wins as well, but wakes no star. Only a v3 file has one.
+pub const SECRET_EXIT: u8 = 16
 /// The last floor and the last thing that a v1 file knows.
 priv const LAST_FLOOR_V1: u8 = 11
 priv const LAST_KIND_V1: u8 = 6
@@ -130,6 +132,14 @@ pub struct Laws {
     throws_stone: bool = true
     /// Whether it throws lamps, mirrors and Echoes too.
     throws_tools: bool = true
+    /// Whether an Echo may be held up while its companion walks on. Without this, a step that it can not copy is no step.
+    desyncing: bool = true
+    /// Whether a Wraith over water stops what floats or skips there. Without this, it is only air.
+    braking: bool = true
+    /// Whether the Mason can push a boulder on that has sunk.
+    dredging: bool = true
+    /// Whether blank paper covers what the flap comes down on. Without this it only bridges the void, and everything else shows through it.
+    papering: bool = true
     folding: bool = true
     reflecting: bool = true
     echoing: bool = true
@@ -184,7 +194,11 @@ pub fn Room.floor_at(room: Room, cell: u8, folded: bool) -> u8 {
     if folded {
         let col = col_of(cell)
         if room.on_flap(col) { return VOID }
-        if room.on_landing(col) { return room.back_floor[cell.to_u64()] }
+        if room.on_landing(col) {
+            let back = room.back_floor[cell.to_u64()]
+            let front = room.floor[cell.to_u64()]
+            return if back == FLOOR && front != VOID && !room.laws.papering { front } else { back }
+        }
     }
     room.floor[cell.to_u64()]
 }
@@ -196,8 +210,9 @@ pub fn Room.biome_at(room: Room, cell: u8, folded: bool) -> u8 {
 
 // ---- The file ----
 //
-//   "FOLD", version (1, or 2 if anything in the room needs it), width, height, fold mode, flap width, length of the title, number of things      11 bytes
+//   "FOLD", version (1, or 2 or 3 if anything in the room needs it), width, height, fold mode, flap width, length of the title, number of things      11 bytes
 //   the front, row by row: a byte for each cell, its floor in the low half and its biome in the high    width * height
+//   (in v3, 64 is added for an Obelisk, whose low half is 0)
 //   the back of the flap in the same way, as it lies once folded                                       flap width * height
 //   each thing: kind + 16 if fixed + 32 if on the back, then col + 16 * row, and for an emitter
 //   its colour + 4 * its direction                                                                     2 or 3 bytes each
@@ -207,9 +222,17 @@ pub fn Room.biome_at(room: Room, cell: u8, folded: bool) -> u8 {
 pub const HEADER: u64 = 11
 pub const VERSION: u8 = 1
 pub const VERSION_TIDES: u8 = 2
+pub const VERSION_OBELISK: u8 = 3
 priv const MAGIC: [u8; 4] = [70, 79, 76, 68]
 priv const FIXED_BIT: u8 = 16
 priv const BACK_BIT: u8 = 32
+
+/// A cell as one byte: its floor, 16 times its biome, and 64 more for the one floor that has no place in the low half.
+pub fn cell_byte(floor: u8, biome: u8) -> u8 { floor % 16 + biome * 16 + floor / 16 * 64 }
+priv fn floor_in(byte: u8) -> u8 { byte % 16 + byte / 64 * 16 }
+priv fn biome_in(byte: u8) -> u8 { byte / 16 % 4 }
+/// Whether a byte stands for any cell that a version knows.
+priv fn is_cell(byte: u8, version: u8) -> bool { byte < 64 || (version == VERSION_OBELISK && byte < 128 && byte % 16 == 0) }
 
 pub fn checksum(data: [u8], length: u64) -> u32 {
     let a: u32 = 0
@@ -229,6 +252,7 @@ pub fn Room.landing(room: Room) -> u8 {
 /// The oldest version that can hold a room. A room has only one file: what fits into v1 is always written as v1, byte for byte as
 /// in Phase 1, and refused as anything newer.
 pub fn Room.version(room: Room) -> u8 {
+    for i in 0..CELLS { if room.floor[i] == SECRET_EXIT || room.back_floor[i] == SECRET_EXIT { return VERSION_OBELISK } }
     for i in 0..CELLS { if room.floor[i] > LAST_FLOOR_V1 || room.back_floor[i] > LAST_FLOOR_V1 { return VERSION_TIDES } }
     for i in 0..room.count { if room.props[i].kind > LAST_KIND_V1 { return VERSION_TIDES } }
     VERSION
@@ -249,7 +273,7 @@ pub fn Room.encode(room: Room) -> Vec<u8> {
     for row in 0..room.height {
         for col in 0..room.width {
             let cell = cell_of(col, row).to_u64()
-            out.push(room.floor[cell] + room.biome[cell] * 16)
+            out.push(cell_byte(room.floor[cell], room.biome[cell]))
         }
     }
     if room.fold_mode != NO_FOLD {
@@ -257,7 +281,7 @@ pub fn Room.encode(room: Room) -> Vec<u8> {
         for row in 0..room.height {
             for col in first..first + room.flap {
                 let cell = cell_of(col, row).to_u64()
-                out.push(room.back_floor[cell] + room.back_biome[cell] * 16)
+                out.push(cell_byte(room.back_floor[cell], room.back_biome[cell]))
             }
         }
     }
@@ -290,7 +314,7 @@ priv fn can_begin(kind: u8, floor: u8) -> bool {
 }
 
 /// Whether a floor is water, still or running.
-pub fn is_wet(floor: u8) -> bool { floor >= WATER }
+pub fn is_wet(floor: u8) -> bool { floor >= WATER && floor <= CURRENT_W }
 
 // What can be wrong with a room, by number. The numbers never change, as the Studio puts them into words.
 pub const FAULT_NONE: u32 = 0
@@ -335,7 +359,7 @@ pub fn inspect(data: [u8], draft: bool) -> Reading {
     if data.len() < HEADER + 2 { return wrong(FAULT_SHORT, NOWHERE) }
     for i in 0..4u64 { if data[i] != MAGIC[i] { return wrong(FAULT_MAGIC, NOWHERE) } }
     let version = data[4]
-    if version != VERSION && version != VERSION_TIDES { return wrong(FAULT_VERSION, NOWHERE) }
+    if version < VERSION || version > VERSION_OBELISK { return wrong(FAULT_VERSION, NOWHERE) }
     let body = data.len() - 2
     if checksum(data, body) != data[body].to_u32() + data[body + 1].to_u32() * 256 { return wrong(FAULT_CHECKSUM, NOWHERE) }
     let width = data[5]
@@ -354,9 +378,9 @@ pub fn inspect(data: [u8], draft: bool) -> Reading {
     for row in 0..height {
         for col in 0..width {
             let cell = cell_of(col, row).to_u64()
-            room.floor[cell] = data[at] % 16
-            room.biome[cell] = data[at] / 16
-            if room.biome[cell] > LAST_BIOME { return wrong(FAULT_BIOME, cell.to_u8()) }
+            room.floor[cell] = floor_in(data[at])
+            room.biome[cell] = biome_in(data[at])
+            if !is_cell(data[at], version) { return wrong(FAULT_BIOME, cell.to_u8()) }
             if room.floor[cell] == EXIT { exits += 1 }
             at += 1
         }
@@ -366,9 +390,9 @@ pub fn inspect(data: [u8], draft: bool) -> Reading {
         for row in 0..height {
             for col in first..first + flap {
                 let cell = cell_of(col, row).to_u64()
-                room.back_floor[cell] = data[at] % 16
-                room.back_biome[cell] = data[at] / 16
-                if room.back_biome[cell] > LAST_BIOME { return wrong(FAULT_BIOME, cell.to_u8()) }
+                room.back_floor[cell] = floor_in(data[at])
+                room.back_biome[cell] = biome_in(data[at])
+                if !is_cell(data[at], version) { return wrong(FAULT_BIOME, cell.to_u8()) }
                 if room.back_floor[cell] == EXIT { exits += 1 }
                 at += 1
             }

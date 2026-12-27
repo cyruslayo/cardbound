@@ -16,18 +16,20 @@ pub const FAULT_PACK_TITLE: u32 = 36
 pub const FAULT_PACK_LENGTH: u32 = 37
 /// A slot that is out of range, or taken twice.
 pub const FAULT_PACK_SLOT: u32 = 38
-/// A star for a room that the pack does not have, in no land that there is, or a second one for the same room or cell.
+/// A star for a room that the pack does not have, in no land that there is, a second one for the same room, or in a v1 pack for the same cell.
 pub const FAULT_PACK_STAR: u32 = 39
 /// Text that is no code at all.
 pub const FAULT_CODE: u32 = 40
 
 // ---- The pack ----
 //
-//   "PACK", version 1, length of the title, how many rooms, how many stars             4 + 1 + 1 + 2 + 2 bytes
+//   "PACK", version (2 if stars share a cell, and else 1), length of the title, how many rooms, how many stars             4 + 1 + 1 + 2 + 2 bytes
 //   the title in UTF-8
 //   each room: its slot, the length of its file, the file as in `folded_format.blood`  2 + 2 + length
 //   each star: col, row, the slot of its room, its land (4 where lands meet)           1 + 1 + 2 + 1
 //   Fletcher's checksum of all that                                                    2 bytes
+//
+// Stars that share a cell are the rooms of one Sanctuary.
 //
 // Every number of 2 bytes has its low byte first.
 
@@ -57,7 +59,8 @@ priv fn bad_pack(fault: u32, which: u64) -> Pack { Pack { fault, which: which.to
 pub fn read_pack(data: [u8]) -> Pack {
     if data.len() < PACK_HEAD + 2 { return bad_pack(FAULT_PACK_SHORT, 0) }
     for i in 0..4u64 { if data[i] != PACK_MAGIC[i] { return bad_pack(FAULT_PACK_MAGIC, 0) } }
-    if data[4] != 1 { return bad_pack(FAULT_PACK_VERSION, 0) }
+    let clusters = data[4] == 2
+    if data[4] != 1 && !clusters { return bad_pack(FAULT_PACK_VERSION, 0) }
     let body = data.len() - 2
     if checksum(data, body).to_u64() != take(data, body) { return bad_pack(FAULT_PACK_CHECKSUM, 0) }
     let title_length = data[5].to_u64()
@@ -88,14 +91,21 @@ pub fn read_pack(data: [u8]) -> Pack {
         pack.rooms.push(Entry { slot: slot.to_u32(), from: at, long })
         at += long
     }
+    let shared = false
     if at + stars * 5 != body { return bad_pack(FAULT_PACK_LENGTH, 0) }
     for i in 0..stars {
         let star = Binding { col: data[at], row: data[at + 1], slot: take(data, at + 2).to_u32(), land: data[at + 4] }
         if star.slot >= SLOTS || !taken[star.slot.to_u64()] || star.land > NO_LAND { return bad_pack(FAULT_PACK_STAR, i) }
-        for other in pack.stars { if other.slot == star.slot || (other.col == star.col && other.row == star.row) { return bad_pack(FAULT_PACK_STAR, i) } }
+        for other in pack.stars {
+            let same = other.col == star.col && other.row == star.row
+            if other.slot == star.slot || (same && !clusters) { return bad_pack(FAULT_PACK_STAR, i) }
+            if same { shared = true }
+        }
         pack.stars.push(star)
         at += 5
     }
+    // A pack has only one file.
+    if clusters != shared { return bad_pack(FAULT_PACK_VERSION, 0) }
     pack
 }
 
@@ -103,7 +113,9 @@ pub fn read_pack(data: [u8]) -> Pack {
 pub fn write_pack(title: str, slots: [u32], files: Vec<Vec<u8>>, stars: [Binding]) -> Vec<u8> {
     let out: Vec<u8> = []
     for byte in PACK_MAGIC { out.push(byte) }
-    out.push(1)
+    let shared = false
+    for i in 0..stars.len() { for k in 0..i { if stars[i].col == stars[k].col && stars[i].row == stars[k].row { shared = true } } }
+    out.push(if shared { 2 } else { 1 })
     out.push(title.len().to_u8())
     put(mut out, files.len())
     put(mut out, stars.len())

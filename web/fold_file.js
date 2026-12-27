@@ -6,8 +6,14 @@
 
 export const MOST_TITLE = 40, MOST_THINGS = 16;
 export const NO_FOLD = 0, LEFT_FLAP = 1, RIGHT_FLAP = 2;
+export const SECRET_EXIT = 16;
 const PLATE = 5, WATER = 11, EMITTER = 6, BOULDER = 11, FIXED = 16, BACK = 32, LAST_COMPANION = 2, LAST_FLOOR_V1 = 11, LAST_KIND_V1 = 6;
 const words = new TextEncoder(), text = new TextDecoder();
+
+/** A cell as one byte, and back: its floor, 16 times its biome, and 64 more for the one floor that has no place in the low half. */
+export const cellByte = (floor, biome) => floor % 16 + biome * 16 + (floor >> 4) * 64;
+export const floorIn = (byte) => (byte & 15) + (byte >> 6) * 16;
+export const biomeIn = (byte) => (byte >> 4) & 3;
 
 /** Fletcher's checksum, low byte first. */
 export function seal(bytes) {
@@ -29,12 +35,12 @@ export function blank(width, height, title = "") {
 /** The file of a draft. It is always written in the oldest version that can hold it. */
 export function writeRoom(draft) {
   const { title, width, height, foldMode, flap, floors, biomes, backFloors, backBiomes } = draft, name = words.encode(title), cells = [], under = [];
-  for (let i = 0; i < width * height; i++) cells.push(floors[i] + biomes[i] * 16);
-  if (foldMode) for (let row = 0; row < height; row++) for (let i = 0; i < flap; i++) { const at = row * width + landing(draft) + i; under.push(backFloors[at] + backBiomes[at] * 16); }
+  for (let i = 0; i < width * height; i++) cells.push(cellByte(floors[i], biomes[i]));
+  if (foldMode) for (let row = 0; row < height; row++) for (let i = 0; i < flap; i++) { const at = row * width + landing(draft) + i; under.push(cellByte(backFloors[at], backBiomes[at])); }
   // Companions first, in their own order, then everything else as it was put there.
   const things = [...draft.things].map((thing, i) => ({ ...thing, i })).sort((a, b) => Math.min(a.kind, 3) - Math.min(b.kind, 3) || a.i - b.i);
-  const newer = [...cells, ...under].some((cell) => cell % 16 > LAST_FLOOR_V1) || things.some(({ kind }) => kind > LAST_KIND_V1);
-  const bytes = [70, 79, 76, 68, newer ? 2 : 1, width, height, foldMode, flap, name.length, things.length, ...cells, ...under];
+  const newest = [...cells, ...under].some((cell) => cell >= 64), newer = [...cells, ...under].some((cell) => cell % 16 > LAST_FLOOR_V1) || things.some(({ kind }) => kind > LAST_KIND_V1);
+  const bytes = [70, 79, 76, 68, newest ? 3 : newer ? 2 : 1, width, height, foldMode, flap, name.length, things.length, ...cells, ...under];
   for (const { kind, col, row, back, fixed, colour = 0, dir = 0 } of things) {
     bytes.push(kind + (fixed ? FIXED : 0) + (back ? BACK : 0), row * 16 + col);
     if (kind === EMITTER) bytes.push(colour + dir * 4);
@@ -47,8 +53,8 @@ export function writeRoom(draft) {
 export function readRoom(bytes) {
   const [, , , , , width, height, foldMode, flap, long, count] = bytes, draft = { ...blank(width, height), foldMode, flap };
   let at = 11;
-  for (let i = 0; i < width * height; i++, at++) [draft.floors[i], draft.biomes[i]] = [bytes[at] & 15, bytes[at] >> 4];
-  if (foldMode) for (let row = 0; row < height; row++) for (let i = 0; i < flap; i++, at++) { const cell = row * width + landing(draft) + i; [draft.backFloors[cell], draft.backBiomes[cell]] = [bytes[at] & 15, bytes[at] >> 4]; }
+  for (let i = 0; i < width * height; i++, at++) [draft.floors[i], draft.biomes[i]] = [floorIn(bytes[at]), biomeIn(bytes[at])];
+  if (foldMode) for (let row = 0; row < height; row++) for (let i = 0; i < flap; i++, at++) { const cell = row * width + landing(draft) + i; [draft.backFloors[cell], draft.backBiomes[cell]] = [floorIn(bytes[at]), biomeIn(bytes[at])]; }
   for (let i = 0; i < count; i++) {
     const kind = bytes[at] & 15, flags = bytes[at++], cell = bytes[at++], look = kind === EMITTER ? bytes[at++] : 0;
     draft.things.push({ kind, col: cell & 15, row: cell >> 4, back: flags >= BACK, fixed: (flags & FIXED) !== 0, colour: look & 3, dir: look >> 2 });
@@ -60,13 +66,15 @@ export function readRoom(bytes) {
 /** A pack: `rooms` are { slot, file }, and `stars` { col, row, slot, land }. */
 export function writePack(title, rooms, stars = []) {
   const name = words.encode(title), two = (n) => [n & 255, n >> 8];
-  const bytes = [80, 65, 67, 75, 1, name.length, ...two(rooms.length), ...two(stars.length), ...name];
+  // Stars that share a cell are the rooms of one Sanctuary, which only version 2 knows.
+  const clusters = new Set(stars.map(({ col, row }) => row * 256 + col)).size < stars.length;
+  const bytes = [80, 65, 67, 75, clusters ? 2 : 1, name.length, ...two(rooms.length), ...two(stars.length), ...name];
   for (const { slot, file } of rooms) bytes.push(...two(slot), ...two(file.length), ...file);
   for (const { col, row, slot, land } of stars) bytes.push(col, row, ...two(slot), land);
   return Uint8Array.from([...bytes, ...seal(bytes)]);
 }
 
-/** The title of a pack that Blood has found to be good, and its rooms as { slot, file }. */
+/** The title of a pack that Blood has found to be good, its rooms as { slot, file }, and its stars as { col, row, slot, land }. */
 export function readPack(bytes) {
   const two = (at) => bytes[at] + bytes[at + 1] * 256, rooms = [];
   let at = 10 + bytes[5];
@@ -76,15 +84,18 @@ export function readPack(bytes) {
     rooms.push({ slot: two(at), file: bytes.slice(at + 4, at + 4 + long) });
     at += 4 + long;
   }
-  return { title, rooms };
+  const stars = [];
+  for (let i = 0; i < two(8); i++, at += 5) stars.push({ col: bytes[at], row: bytes[at + 1], slot: two(at + 2), land: bytes[at + 4] });
+  return { title, rooms, stars };
 }
 
 // ---- Drawings, as the rooms in worlds/ are written ----
 
-/** What a letter stands for: a floor, and who or what stands on it. The letters are those of core/folded_rooms.blood. */
+/** What a letter stands for: a floor, and who or what stands on it. The letters are those of core/folded_rooms.blood, and `q`: a boulder that has sunk and can still
+ *  be pushed on, where `o` is one that stays. */
 const LETTERS = {
-  _: [0], ".": [1], "#": [2], "@": [3], X: [4], p: [PLATE], "=": [6], "!": [7], m: [8], s: [9], u: [10], "~": [WATER], "^": [12], ">": [13], v: [14], "<": [15],
-  C: [1, 0], M: [1, 1], W: [1, 2], w: [WATER, 2], B: [1, 3], "/": [1, 4], N: [1, 5], "|": [1, 7], "-": [1, 8], I: [1, 9], H: [1, 10], O: [1, BOULDER], P: [PLATE, BOULDER], o: [WATER, BOULDER], R: [WATER, 12],
+  _: [0], ".": [1], "#": [2], "@": [3], X: [4], Z: [SECRET_EXIT], p: [PLATE], "=": [6], "!": [7], m: [8], s: [9], u: [10], "~": [WATER], "^": [12], ">": [13], v: [14], "<": [15],
+  C: [1, 0], M: [1, 1], W: [1, 2], w: [WATER, 2], B: [1, 3], "/": [1, 4], N: [1, 5], "|": [1, 7], "-": [1, 8], I: [1, 9], H: [1, 10], O: [1, BOULDER], P: [PLATE, BOULDER], o: [WATER, BOULDER], q: [WATER, BOULDER], R: [WATER, 12],
 };
 const COLOURS = ["gold", "emerald", "violet", "crimson"], WAYS = ["north", "east", "south", "west"];
 
@@ -99,7 +110,7 @@ export function fromDrawing({ title, front, lands, fold, lamps = [], bolted = []
       const [floor, kind] = seen;
       draft[back ? "backFloors" : "floors"][at] = floor;
       draft[back ? "backBiomes" : "biomes"][at] = Number(typeof painted === "number" ? painted : painted[row][i]);
-      if (kind !== undefined) draft.things.push({ kind, col, row, back, fixed: kind === BOULDER && floor === WATER, colour: 0, dir: 0 });
+      if (kind !== undefined) draft.things.push({ kind, col, row, back, fixed: letter === "o", colour: 0, dir: 0 });
     }));
   };
   lay(front, lands, 0, false);

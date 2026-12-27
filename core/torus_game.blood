@@ -12,6 +12,8 @@ pub const UNVEIL: u32 = 8388608
 pub const ARRIVE: u32 = 16777216
 /// The seals came off.
 pub const UNSEAL: u32 = 33554432
+/// An Ancient Obelisk was claimed, out in the world.
+pub const CLAIM: u32 = 67108864
 
 pub const STROLL_MS: f32 = 128.0
 pub const BRIDGE_MS: f32 = 1150.0
@@ -49,6 +51,8 @@ pub struct Journey {
     awake: Vec<bool> = []
     visited: Vec<bool> = []
     heard: Vec<bool> = []
+    /// By the places of the Obelisks in the world.
+    claimed: Vec<bool> = []
     seen: Vec<bool> = []
     /// Rooms whose star was visited in an earlier play, and is not here now, as its pack did not arrive.
     absent: Vec<u32> = []
@@ -75,9 +79,10 @@ pub fn Journey.begin(move world: World) -> Journey {
     let awake = some_false(world.stars.len())
     let visited = some_false(world.stars.len())
     let heard = some_false(world.conches.len())
+    let claimed = some_false(world.obelisks.len())
     let seen = some_false(world.area())
     let shown = place.clone()
-    let j = Journey { world, place, awake, visited, heard, seen, shown, lifted }
+    let j = Journey { world, place, awake, visited, heard, claimed, seen, shown, lifted }
     j.look_round()
     j.events = 0
     j
@@ -102,7 +107,14 @@ pub fn Journey.look_round(mut j: Journey) {
         j.visited[i] = true
         j.events |= ARRIVE
     }
-    if j.world.ground[at] == GLYPH { j.events |= ARRIVE }
+    if j.world.ground[at] == GLYPH || j.world.ground[at] == SANCTUARY { j.events |= ARRIVE }
+    for i in 0..j.world.obelisks.len() {
+        if j.world.obelisks[i] != at { continue }
+        j.events |= ARRIVE
+        if j.claimed[i] { continue }
+        j.claimed[i] = true
+        j.events |= CLAIM
+    }
     let near = NONE
     for i in 0..j.world.conches.len() { if j.world.touches(at, j.world.conches[i].at) { near = i } }
     if near != NONE && !j.heard[near] {
@@ -284,7 +296,7 @@ pub fn Journey.awaken(mut j: Journey, room: u32) -> bool {
         let at = j.world.stars[i].at
         j.part(at, STAR_SIGHT)
     }
-    if woke && !j.place.unsealed && j.lands_awake() == 15 {
+    if woke && !j.place.unsealed && j.is_worthy() {
         j.place.unsealed = true
         j.shown.unsealed = true
         for scene in mut j.scenes { scene.place.unsealed = true }
@@ -292,6 +304,19 @@ pub fn Journey.awaken(mut j: Journey, room: u32) -> bool {
         if !j.unveiled { j.unveil() }
     }
     woke
+}
+
+/// Whether the seals come off: a star is awake in each of the four lands, and in a guarded world one behind a Crimson Gate too, which may be one of the
+/// four. Whoever has woken the sealed star itself, in an earlier play, was let in once and is not shut out again.
+priv fn Journey.is_worthy(j: Journey) -> bool {
+    for i in 0..j.world.stars.len() { if j.world.stars[i].sealed && j.awake[i] { return true } }
+    j.lands_awake() == 15 && (!j.world.guarded || j.has_passed_gate())
+}
+
+/// Whether a star is awake that one can only come to through a Crimson Gate.
+pub fn Journey.has_passed_gate(j: Journey) -> bool {
+    for i in 0..j.world.stars.len() { if j.awake[i] && j.world.is_behind_gate(j.world.stars[i].at) { return true } }
+    false
 }
 
 /// Puts up a star from outside. Returns false, and changes nothing, if it can not stand there.

@@ -1,0 +1,49 @@
+{
+  "numeral": "XXIV",
+  "slot": 23,
+  "title": "Far Cliff",
+  "gate": "throws_tools",
+  "sanctuary": "canyons",
+  "idea": "Violet light carries the stone over, and then the Cartographer. The crimson lamp stands in violet light as well, and grips the floor, until it is pushed to the brink.",
+  "front": [
+    "_______X_",
+    "_______=_",
+    "_..____.p",
+    "C_B____!_",
+    "....__Z._",
+    ".o..___._"
+  ],
+  "lands": 1,
+  "lamps": [
+    {
+      "at": [
+        1,
+        2
+      ],
+      "colour": "violet",
+      "way": "east"
+    },
+    {
+      "at": [
+        0,
+        5
+      ],
+      "colour": "violet",
+      "way": "east"
+    },
+    {
+      "at": [
+        2,
+        5
+      ],
+      "colour": "crimson",
+      "way": "north",
+      "loose": true
+    }
+  ],
+  "star": {
+    "col": 11,
+    "row": 13,
+    "land": 1
+  }
+}

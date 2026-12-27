@@ -1,0 +1,52 @@
+/// The overworld as it is since Phase 5: that of `torus_atlas.blood`, with what was built into it since. Drawn by hand, and judged in `torus_sanctum_tests.blood`.
+///
+/// Everything new comes after everything old, so that what was saved before still fits. Nothing that one could come to has moved.
+///
+/// * Six Sanctuaries, each on a spur of its own, so that nobody walks through one on the way to somewhere else. Four stand in the open, one in each land.
+///   One stands in the court behind the Crimson Gate, and one past the bridge, where the south meets the north.
+/// * The stitch: a boulder on the southern shore, with the sea wall beside it and one way to go. It skips south out of the map, comes in from the north, and
+///   is a step to an island in a moat, where there is an Obelisk, and a conch that is too far off to be heard from any other shore.
+///
+/// **This file gives the puzzles away.**
+namespace cardbound.folded
+
+/// Where the Sanctuaries stand: the Citadel, the Canyons, the Archipelago and the Shoals, the court behind the gate, and the seam in the north.
+pub const SANCTUARIES: [(u64, u64); 6] = [(21, 4), (11, 13), (21, 13), (19, 18), (24, 8), (8, 21)]
+/// The boulder that crosses the southern edge of the map, the last water on its way, and the Obelisk that it is a step to.
+pub const STITCH_FROM: (u64, u64) = (16, 20)
+pub const STITCH_TO: (u64, u64) = (16, 1)
+pub const FAR_OBELISK: (u64, u64) = (13, 1)
+
+/// The moat, and the island in it, from column 10 on. The rows are 23, 0, 1 and 2, as they lie on the globe.
+priv const MOAT: [str; 4] = [
+    "~~~~~~~",
+    "~~&..~~",
+    " ~~Z..~",
+    " ~~~~  ",
+]
+
+pub fn atlas_world() -> World {
+    let w = folded_world()
+    w.guarded = true
+    for place in SANCTUARIES { w.ground[w.cell(place.0, place.1)] = SANCTUARY }
+    for i in 0..4u64 {
+        for k in 0..7u64 {
+            let at = w.cell(10 + k, 23 + i)
+            match MOAT[i].byte(k) {
+                126 => { w.ground[at] = WATER }
+                46 => { w.ground[at] = FLOOR }
+                38 => { w.ground[at] = CONCH }
+                90 => { w.ground[at] = OBELISK }
+                _ => {}
+            }
+        }
+    }
+    // The sea wall, so that the boulder can not be pushed west.
+    w.ground[w.cell(15, 20)] = WALL
+    w.conches.push(Conch { at: w.cell(12, 0), voice: 7 })
+    w.things.push(Thing { kind: BOULDER, at: w.cell(STITCH_FROM.0, STITCH_FROM.1) })
+    w.index()
+    w
+}
+
+pub fn atlas_file() -> Vec<u8> { atlas_world().encode() }

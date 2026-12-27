@@ -1,0 +1,389 @@
+/// The proofs of the overworld as it is shipped, with both constellations. **This file gives the puzzles away.**
+namespace cardbound.folded
+
+fn atlas() -> World {
+    let .Some(w) = decode_world(atlas_file()) else {
+        assert false
+        return World {}
+    }
+    w
+}
+
+/// The world with everything that comes with the game.
+fn whole_atlas() -> Journey {
+    let j = Journey.begin(atlas())
+    for data in [constellation_01(), constellation_02()] {
+        for star in read_pack(data).stars { assert j.bind(Star { at: j.world.cell(star.col.to_u64(), star.row.to_u64()), room: star.slot, land: star.land }) }
+    }
+    j
+}
+
+fn place_of(w: World, spot: (u64, u64)) -> u64 { w.cell(spot.0, spot.1) }
+
+test "the world of Phase 4 lies in the new one, with the same numbers for everything" {
+    let old = folded_world()
+    let w = atlas()
+    assert w.mark() != old.mark() && atlas_file()[4] == 2 && world_file()[4] == 1
+    assert w.things.len() == old.things.len() + 1 && w.conches.len() == 8 && w.bridges == old.bridges && w.stars == old.stars && w.biome == old.biome
+    for i in 0..old.things.len() { assert w.things[i] == old.things[i] }
+    for i in 0..old.conches.len() { assert w.conches[i] == old.conches[i] }
+    let changed: u64 = 0
+    for i in 0..w.area() {
+        if w.ground[i] == old.ground[i] { continue }
+        // Only void and water were built on.
+        assert old.ground[i] == VOID || old.ground[i] == WATER
+        changed += 1
+    }
+    assert changed > 20
+}
+
+test "a world of version 1 knows neither Sanctuaries nor Obelisks" {
+    for ground in [SANCTUARY, OBELISK] {
+        let w = overworld()
+        w.ground[w.cell(12, 14)] = ground
+        assert decode_world(w.encode()) is .None
+        w.guarded = true
+        assert decode_world(w.encode()) is .Some(_)
+    }
+}
+
+/// What can be come to in the shipped world with some law or thing taken away.
+fn sounded(laws: Laws, unsealed: bool) -> Survey {
+    let w = whole_atlas().world
+    w.laws = laws
+    let begin = w.start()
+    begin.unsealed = unsealed
+    w.survey(begin, 4000)
+}
+
+test "all thirty stars, eight conches and the Obelisk can be come to, and nobody can ever get stuck" {
+    let shut = sounded(Laws {}, false)
+    assert !shut.cut_short && shut.dead_ends == 0 && shut.stars.len() == 30 && shut.conches.len() == 8 && shut.obelisks.len() == 1
+    let w = whole_atlas().world
+    for i in 0..30u64 { assert shut.stars[i] == !w.stars[i].sealed }
+    for is in shut.conches { assert is }
+    assert shut.obelisks[0]
+}
+
+test "with the seals off, every bit of ground is there to be walked on" {
+    let w = whole_atlas().world
+    let after = sounded(Laws {}, true)
+    assert !after.cut_short && after.dead_ends == 0
+    for is in after.stars { assert is }
+    for cell in 0..w.area() {
+        // Where the lamp comes to rest, and where the boulder of the stitch begins and nobody can take its place but by pushing it.
+        if cell == w.cell(5, 9) { continue }
+        match w.ground[cell] {
+            FLOOR | EXIT | GLYPH | SANCTUARY | OBELISK | CRIMSON_GATE | GILDED_GATE => { assert after.cells[cell] }
+            _ => {}
+        }
+    }
+}
+
+test "the riddles of Phase 4 still open what they opened, and nothing else does" {
+    let dark = sounded(Laws { colours: 15 - bit(CRIMSON) }, false)
+    assert dark.stars[6] && !dark.stars[7] && !dark.stars[16] && dark.stars[9] && dark.stars[10] && dark.stars[5]
+    let dull = sounded(Laws { reflecting: false }, false)
+    assert !dull.stars[10] && !dull.conches[3] && dull.stars[6] && dull.stars[9] && dull.stars[5]
+    let flat = sounded(Laws { folding: false }, false)
+    assert !flat.stars[5] && !flat.conches[4] && !flat.conches[5] && !flat.conches[6] && flat.stars[6] && flat.stars[9] && flat.stars[10]
+}
+
+test "the riddle of the strait still opens the island of the Shoals" {
+    let still = sounded(Laws { skipping: false }, false)
+    assert !still.stars[9] && !still.obelisks[0] && !still.conches[7] && still.stars[6] && still.stars[10] && still.stars[5]
+    assert !sounded(Laws { stepping: false }, false).stars[9]
+}
+
+test "nothing in the shipped world is there for nothing" {
+    let whole = atlas()
+    let star: [u64; 5] = [7, 9, 5, 10, 0]
+    let count: u64 = 0
+    for i in 0..whole.things.len() {
+        if whole.things[i].fixed || i + 1 == whole.things.len() { continue }
+        let w = atlas()
+        w.things[i].fixed = true
+        let goal = match whole.things[i].kind {
+            EMITTER => star[0]
+            BOULDER => star[1]
+            PUSH_BLOCK => star[2]
+            _ => star[3]
+        }
+        assert !w.survey(w.start(), 4000).stars[goal]
+        count += 1
+    }
+    assert count == 5
+}
+
+// ---- The stitch: knowledge gate 6 ----
+
+test "the Obelisk and the eighth conch can only be come to by a boulder that goes over the southern edge" {
+    let whole = whole_atlas().world
+    let boulder = whole.things.len() - 1
+    // With that boulder held where it is, everything else can still be done, and they can not be come to.
+    let held = whole.clone()
+    held.things[boulder].fixed = true
+    let begin = held.start()
+    begin.unsealed = true
+    let without = held.survey(begin, 4000)
+    assert !without.cut_short && !without.obelisks[0] && !without.conches[7]
+    for i in 0..30u64 { assert without.stars[i] }
+    for i in 0..7u64 { assert without.conches[i] }
+}
+
+test "with a wall along the southern edge of the stitch, there is no way to it" {
+    let walled = whole_atlas().world
+    walled.ground[walled.cell(16, 23)] = PILLAR
+    let begin = walled.start()
+    begin.unsealed = true
+    let without = walled.survey(begin, 4000)
+    assert !without.cut_short && !without.obelisks[0] && !without.conches[7] && without.stars[9] && without.stars[10]
+}
+
+test "the shot over the edge: the boulder leaves at the bottom of the map and comes in at the top" {
+    let j = whole_atlas()
+    let boulder = j.world.things.len() - 1
+    let island = place_of(j.world, FAR_OBELISK)
+    assert j.place.things[boulder] == place_of(j.world, STITCH_FROM) && j.world.biome[island] == CITADEL && j.world.biome[j.place.things[boulder]] == SHOALS
+    // From the northern shore there is only water before the island.
+    j.tap(16, 2)
+    j.walk(NORTH)
+    assert j.is_at(16, 2)
+    assert j.tap(16, 19) > 0
+    j.events = 0
+    j.go("v")
+    assert j.place.things[boulder] == place_of(j.world, STITCH_TO) && j.is_at(16, 20)
+    assert j.events & SPLASH != 0 && j.past.len() == 1 && j.past[0].by == Hop { y: 5 }
+    // Undo brings it back over the edge.
+    j.undo()
+    j.hurry()
+    assert j.place.things[boulder] == place_of(j.world, STITCH_FROM)
+    j.go("v")
+    assert !j.heard[7] && !j.claimed[0]
+    j.events = 0
+    assert j.tap(16, 2) > 0
+    j.go("^<")
+    assert j.is_at(15, 1) && !j.claimed[0]
+    assert j.tap(13, 1) > 0 && j.place.at == island
+    assert j.claimed[0] && j.heard[7] && j.events & CLAIM != 0 && j.events & VOICE != 0
+    j.events = 0
+    j.go(">")
+    j.go("<")
+    assert j.events & CLAIM == 0
+    // A reset of the Shoals takes the step away, brings whoever is on the island home, and forgets nothing.
+    j.reset()
+    j.hurry()
+    assert j.place.things[boulder] == place_of(j.world, STITCH_FROM) && j.place.at == j.world.home && j.claimed[0] && j.heard[7]
+}
+
+test "the boulder of the stitch can be pushed one way only" {
+    let w = atlas()
+    let s = w.start()
+    let boulder = place_of(w, STITCH_FROM)
+    let light = w.glow(s)
+    let ways: u64 = 0
+    for dir in 0..4u8 {
+        // Only from where somebody can stand.
+        s.at = w.next(boulder, (dir + 2) % 4)
+        if !w.allows(s.clone(), light, CARTOGRAPHER, s.at) || w.ground[s.at] != FLOOR { continue }
+        if w.step(s, light, dir) is .Some(deed) { if deed.pushed != NONE {
+            assert dir == SOUTH
+            ways += 1
+        } }
+    }
+    assert ways == 1
+}
+
+// ---- Sanctuaries ----
+
+test "the ten rooms of Wave 2 stand in six Sanctuaries: four in the open, one behind the gate and one past the bridge" {
+    let j = whole_atlas()
+    let rooms: [u64; 6] = [0; 6]
+    for i in 20..30u64 {
+        let star = j.world.stars[i]
+        assert star.room == i.to_u32() && j.world.ground[star.at] == SANCTUARY
+        for k in 0..6u64 { if star.at == place_of(j.world, SANCTUARIES[k]) { rooms[k] += 1 } }
+    }
+    assert rooms == [1, 1, 1, 2, 2, 3]
+    let open = j.world.flood(j.place, j.world.glow(j.place))
+    let lands: [u8; 4] = [CITADEL, CANYON, ARCHIPELAGO, SHOALS]
+    for k in 0..6u64 {
+        let at = place_of(j.world, SANCTUARIES[k])
+        assert open.contains(at) == (k < 4)
+        if k < 4 { assert j.world.biome[at] == lands[k] }
+        // Each on a spur of its own: there is one way in.
+        let doors: u64 = 0
+        for dir in 0..4u8 { if j.world.allows(j.place, j.world.glow(j.place), CARTOGRAPHER, j.world.next(at, dir)) { doors += 1 } }
+        assert doors == 1
+        assert j.world.is_behind_gate(at) == (k == 4)
+    }
+    // The early ones are in the open, and the others are not.
+    for i in 20..30u64 { assert open.contains(j.world.stars[i].at) == (i < 25) }
+    assert !sounded(Laws { folding: false }, false).stars[29] && !sounded(Laws { colours: 7 }, false).stars[28]
+}
+
+test "whoever stands in a Sanctuary has found all its rooms, and can go back there by any of them" {
+    let j = whole_atlas()
+    assert !j.travel(21)
+    assert j.tap(19, 18) > 0 && j.is_at(19, 18)
+    assert j.visited[21] && j.visited[22] && !j.visited[20] && j.events & ARRIVE != 0
+    assert j.travel(NONE) && j.travel(22) && j.is_at(19, 18)
+    assert j.awaken(22) && !j.awake[21]
+}
+
+test "a cluster of any size binds to one place, all of it or none, and a play goes on with it" {
+    let handle = torus_init(0)
+    let state: [f32; 24] = [0.0; 24]
+    let slots: Vec<u8> = []
+    for slot in 12..1024u64 { put(mut slots, slot) }
+    // On the sea, off the map, on a star, with an odd byte, with no rooms, in no land, twice the same room, and one that is none of a pack.
+    assert torus_bind_sanctuary(handle, 20, 12, 5, slots) == 0 && torus_bind_sanctuary(handle, 32, 3, 0, slots) == 0 && torus_bind_sanctuary(handle, 14, 6, 0, slots) == 0
+    assert torus_bind_sanctuary(handle, 21, 4, 0, [20, 0, 21]) == 0 && torus_bind_sanctuary(handle, 21, 4, 0, []) == 0 && torus_bind_sanctuary(handle, 13, 20, 0, [20, 0]) == 0
+    assert torus_bind_sanctuary(handle, 21, 4, 0, [20, 0, 20, 0]) == 0 && torus_bind_sanctuary(handle, 21, 4, 0, [20, 0, 3, 0]) == 0
+    // In a Sanctuary that is drawn, and in a new one on bare floor.
+    assert torus_bind_sanctuary(handle, 21, 4, 0, [20, 0, 21, 0]) == 2 && torus_bind_sanctuary(handle, 21, 4, 0, [21, 0, 22, 0]) == 0
+    assert torus_bind_sanctuary(handle, 22, 3, 4, [22, 0, 23, 0, 24, 0]) == 3
+    assert torus_init(handle) == handle && torus_awaken(handle, 24) == 1 && torus_awaken(handle, 20) == 1
+    assert torus_read_state(handle, mut state) == 24 && state[20] == 2.0
+    let other = torus_init(0)
+    assert torus_bind_sanctuary(other, 21, 4, 0, slots) == 1012 && torus_awaken(other, 1023) == 1
+}
+
+test "a Sanctuary that a pack raises is no part of the world, so a save fits with and without it" {
+    let j = Journey.begin(atlas())
+    let mark = j.world.mark()
+    let at = j.world.cell(22, 3)
+    assert j.world.raise(at) && j.bind(Star { at, room: 40, land: 0 }) && j.bind(Star { at, room: 41, land: 0 }) && !j.bind(Star { at, room: 41, land: 0 })
+    assert j.world.mark() == mark && j.world.raise(at)
+    assert whole_atlas().world.mark() == mark
+    // The world of Phase 4 raises none.
+    let old = overworld()
+    assert !old.raise(at)
+}
+
+// ---- The seals ----
+
+test "the Antipode asks for a star of each land, and for one behind the Crimson Gate" {
+    let j = whole_atlas()
+    for room in [0u32, 2, 6, 8, 20, 21, 22, 23, 24] { assert j.awaken(room) && !j.place.unsealed }
+    assert j.lands_awake() == 15 && !j.has_passed_gate()
+    // One past the bridge does not do, nor one that is only on the other side of the sea.
+    for room in [5u32, 9, 10, 26, 27, 29] { assert j.awaken(room) && !j.place.unsealed }
+    j.events = 0
+    // VIII, XVII, or a room of the Sanctuary in the court: any one of them.
+    for key in [7u32, 16, 25, 28] {
+        let k = j.clone()
+        assert k.awaken(key) && k.has_passed_gate() && k.place.unsealed && k.events & UNSEAL != 0
+    }
+    // And the lands are still asked for.
+    let lone = whole_atlas()
+    for room in [7u32, 16, 25, 28, 0, 2] { assert lone.awaken(room) && !lone.place.unsealed }
+    assert lone.awaken(8) && lone.place.unsealed
+}
+
+test "whoever has solved the last room before is not shut out" {
+    let j = whole_atlas()
+    assert j.awaken(11) && j.place.unsealed
+}
+
+test "all that the Atlas state tells of Sanctuaries, Obelisks and seals" {
+    let handle = torus_init(0)
+    let state: [f32; 24] = [0.0; 24]
+    let marks: [u8; 64] = [0; 64]
+    let way: [u8; 768] = [0; 768]
+    assert torus_bind_pack(handle, constellation_01()) == 8 && torus_bind_pack(handle, constellation_02()) == 10
+    let steps = torus_find_way(handle, 19, 18, mut way)
+    assert steps > 0
+    for i in 0..steps.to_u64() { assert torus_input(handle, way[i].to_i32()) }
+    assert torus_read_state(handle, mut state) == 24 && state[9] == 3.0 && state[10] == 21.0 && state[18] == 0.0
+    assert torus_awaken(handle, 7) == 1 && torus_read_state(handle, mut state) == 24 && state[18] == 4.0 + 16.0
+    assert torus_read_marks(handle, mut marks) == 39 && marks[21] == 2 && marks[22] == 2 && marks[20] == 0 && marks[38] == 0
+    assert torus_claim(handle, 0) == 1 && torus_claim(handle, 1) == 0 && torus_claim(99, 0) == 0
+    assert torus_read_marks(handle, mut marks) == 39 && marks[38] == 1
+}
+
+// ---- What was saved in Phase 4 ----
+
+/// Bytes that the game of Phase 4 really wrote, with its pack: at the start, half way with the lamp, a boulder and the stone pushed, at the Antipode with all twenty
+/// stars awake, and there with only four of them awake.
+const P4_FRESH: str = "VFACAHnOkAGyAFcB1wFNAo0CrQJFAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4A8AAPAfAAD4PwAA/H8AAP7/AAD+/wAA/v8AAP7/AAD+/wAA/v8AAP7/AAD8fwAA+D8AAPAfAADgDwAAAAAAAAAAAAAAAAAAAAAAAACbhQ=="
+const P4_MIDWAY: str = "VFACAHnOdgC0AFcB1wFLAo0CrQIlAQAAAQAAAAAAgP//D4D//w/A//8P8P//H/j//z////8/////////////////////////////////////////////////////v////z/+//8f/P//B+D//wHA//8DwP//B4D//w8A//8PAQAMAK/h"
+const P4_TWENTY: str = "VFACAXnOAAC0AFcB1wFNAo0CrQJFAQEAAQAAAAAB////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////AQALALlG"
+const P4_UNSEALED: str = "VFACAXnOAAC0AFcB1wFNAo0CrQJFAQEAAQAAAAAB///////////////////////////////////////////////////////////+/////v////z//3/8//9///////////////////7/////////////////////////////AQALAK9+"
+
+test "plays saved in Phase 4 are taken up with nothing lost" {
+    for text in [P4_FRESH, P4_MIDWAY, P4_TWENTY] {
+        let data = old_save(text)
+        assert data[2] == 2
+        let j = whole_atlas()
+        if text == P4_TWENTY { for room in 0..20u32 { assert j.awaken(room) } }
+        assert j.read(data) && j.place.at == take(data, 6)
+        let old = folded_world()
+        for i in 0..old.things.len() { assert j.place.things[i] == take(data, 8 + i * 2) }
+        assert j.place.things[old.things.len()] == place_of(j.world, STITCH_FROM)
+        let shells = 8 + old.things.len() * 2 + 1
+        assert j.place.turned[0] == (data[shells - 1] == 1)
+        for i in 0..7u64 { assert j.heard[i] || data[shells + i] != 1 }
+        assert !j.heard[7] && !j.claimed[0]
+        for i in 0..j.world.area() { assert j.seen[i] || data[shells + 7 + i / 8].to_u64() / (1u64 << (i % 8).to_u32()) % 2 == 0 }
+        let rooms = shells + 7 + 96
+        for i in 0..take(data, rooms) { for k in 0..j.world.stars.len() { if j.world.stars[k].room.to_u64() == take(data, rooms + 2 + i * 2) { assert j.visited[k] } } }
+        // From then on it is a save of this world.
+        let newer = j.write()
+        let k = whole_atlas()
+        if text == P4_TWENTY { for room in 0..20u32 { k.awaken(room) } }
+        assert newer[2] == 3 && k.read(newer) && k.write() == newer && k.place == j.place && k.visited == j.visited && k.seen == j.seen && k.heard == j.heard
+    }
+}
+
+test "whoever stood at the Antipode without a star from behind the gate is brought home, and nothing else moves" {
+    let data = old_save(P4_UNSEALED)
+    let j = whole_atlas()
+    for room in [0u32, 2, 6, 8] { j.awaken(room) }
+    assert !j.place.unsealed && take(data, 6) == 0 && j.read(data)
+    assert j.place.at == j.world.home && j.place.turned[0] && j.unveiled && j.place.things[4] == take(data, 8 + 8)
+    // The same if the boulder of the stitch stands now where the Cartographer was.
+    let there = old_save(P4_MIDWAY)
+    there[6] = (place_of(j.world, STITCH_FROM) % 256).to_u8()
+    there[7] = (place_of(j.world, STITCH_FROM) / 256).to_u8()
+    reseal(mut there)
+    let k = whole_atlas()
+    assert k.read(there) && k.place.at == k.world.home && k.place.things[0] == take(there, 8) && k.world.can_be(k.place)
+}
+
+test "plays saved in Phase 3 are taken up in the new world too, and no save of another world is" {
+    for text in [FRESH, ON_STAR_VII, BRIDGE_DOWN, ALL_AWAKE] {
+        let data = old_save(text)
+        let j = whole_atlas()
+        if text == ALL_AWAKE { for room in 0..12u32 { j.awaken(room) } }
+        assert j.read(data) && j.place.at == take(data, 6)
+        for i in 0..j.world.things.len() - 1 { assert j.place.things[i] == take(data, 8 + i * 2) }
+    }
+    let newer = whole_atlas().write()
+    let old = play()
+    assert !old.read(newer)
+    let far = whole_atlas().write()
+    far[2] = 2
+    reseal(mut far)
+    let fresh = whole_atlas()
+    assert !fresh.read(far)
+    let odd = old_save(P4_FRESH)
+    odd[2] = 3
+    reseal(mut odd)
+    assert !fresh.read(odd)
+}
+
+test "saves of Phase 4 and 5 that were tampered with never trap" {
+    let mine = whole_atlas().write()
+    let base = whole_atlas()
+    for data in [old_save(P4_MIDWAY), mine] {
+        for i in 0..data.len() - 2 {
+            let bad = data.clone()
+            bad[i] = if bad[i] == 7 { 9 } else { 7 }
+            let j = base.clone()
+            assert !j.read(bad)
+            reseal(mut bad)
+            if j.read(bad) { assert j.world.can_be(j.place) }
+        }
+    }
+}

@@ -1,0 +1,27 @@
+{
+  "numeral": "XXVI",
+  "slot": 25,
+  "title": "Out of Step",
+  "gate": "desyncing",
+  "sanctuary": "seam_east",
+  "idea": "The plate is one row off from where the Echo stands when its Cartographer is at the gate. A pillar makes up for it.",
+  "front": [
+    "X______",
+    "=______",
+    "C..I.@.",
+    "...@..p",
+    "...@..."
+  ],
+  "lands": 2,
+  "bolted": [
+    [
+      3,
+      2
+    ]
+  ],
+  "star": {
+    "col": 24,
+    "row": 8,
+    "land": 2
+  }
+}

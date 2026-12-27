@@ -37,6 +37,9 @@ pub const ECHO: u32 = 524288
 pub const ECHO_GONE: u32 = 1048576
 /// Asked for a reflection where no mirror offers one.
 pub const DULL: u32 = 2097152
+/// Together with `WIN`: the Cartographer came to an Ancient Obelisk, and not to the Exit. The classic game has the same bit for it, but here it is also that
+/// of `ECHO`, so whoever has to be certain asks `folded_win_kind`.
+pub const SECRET_WIN: u32 = 524288
 
 pub struct Game {
     room: Room
@@ -97,6 +100,7 @@ priv fn Game.accept(mut g: Game, done: Stride) {
     if from.echo == NOWHERE && done.state.echo != NOWHERE { g.events |= ECHO }
     if from.echo != NOWHERE && done.state.echo == NOWHERE { g.events |= ECHO_GONE }
     if done.state.won { g.events |= WIN }
+    if g.room.win_kind(done.state) == OBELISK_CLAIMED { g.events |= SECRET_WIN }
     let at = done.stepped
     for i in 0..done.count {
         let flight = done.flights[i]

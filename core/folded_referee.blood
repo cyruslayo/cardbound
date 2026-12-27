@@ -7,6 +7,8 @@ pub const MAX_LIVE_FLIGHTS: u64 = 160000
 /// The most that can be asked for where nobody is kept waiting.
 pub const MAX_DEEP_STATES: u64 = 200000
 pub const VERDICT_LEN: u64 = 7
+/// With the par of the Obelisk, for whoever has room for it.
+pub const FULL_VERDICT_LEN: u64 = 8
 
 pub const INVALID: u32 = 0
 pub const UNSOLVABLE: u32 = 1
@@ -19,8 +21,10 @@ pub struct Verdict {
     fault: u32 = FAULT_NONE
     /// The fewest moves, or 0 if no way out was found. It is exact even if the search was cut short, as the shortest ways are looked at first.
     par: u32 = 0
+    /// The fewest moves to an Obelisk, or 0 if there is none or no way to one was found.
+    secret_par: u32 = 0
     states: u32 = 0
-    /// Known only if every state was seen, and else 0.
+    /// How many states there are without a way to the Exit. Known only if every state was seen, and else 0.
     dead_ends: u32 = 0
     /// Whether light, a throw or a current was found that never comes to rest.
     restless: bool = false
@@ -36,6 +40,7 @@ pub fn verify(data: [u8], most: u64) -> Verdict {
     Verdict {
         status
         par: report.min_moves
+        secret_par: report.secret_moves
         states: report.states.to_u32()
         dead_ends: if status == VERIFIED { report.dead_ends.to_u32() } else { 0 }
         restless: report.unsteady > 0
@@ -44,7 +49,8 @@ pub fn verify(data: [u8], most: u64) -> Verdict {
 
 /// Judges a room, and writes: 0 the verdict (0 it is no room, 1 it can not be won, 2 it can, 3 there was more to look at than there is time for), 1 what is
 /// wrong with it, 2 par, or 0 if no way out was found, 3 how many states there are, 4 how many of them are dead ends, 5 whether something never comes to rest,
-/// and 6 the cell that is wrong, or 255. Returns 7, or 0 for a short buffer.
+/// 6 the cell that is wrong, or 255, and 7 the par of the Ancient Obelisk, or 0 if there is no way to one. Returns 8. A buffer for seven numbers gets the first
+/// seven, and returns 7. Returns 0 for a shorter one.
 @export("folded_referee_verify")
 pub fn folded_referee_verify(data: [u8], mut out: [u32]) -> u32 { tell(data, MAX_LIVE_STATES, mut out) }
 
@@ -63,5 +69,7 @@ priv fn tell(data: [u8], most: u64, mut out: [u32]) -> u32 {
     out[4] = v.dead_ends
     out[5] = if v.restless { 1 } else { 0 }
     out[6] = v.at
-    VERDICT_LEN.to_u32()
+    if out.len() < FULL_VERDICT_LEN { return VERDICT_LEN.to_u32() }
+    out[7] = v.secret_par
+    FULL_VERDICT_LEN.to_u32()
 }
