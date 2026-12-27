@@ -4,7 +4,7 @@
 // far it is to the nearest shore, which way the current runs, and where rafts and sunken boulders lie. So foam hugs whatever
 // moves, and nothing has to be built anew when it does.
 
-import { HAZE } from "./gl_folded_shaders.js";
+import { HAZE, TO_DISPLAY } from "./gl_folded_shaders.js";
 import { HEAD, NOISE } from "./gl_shaders.js";
 
 /** How low the water lies under the floors. */
@@ -39,6 +39,9 @@ in vec3 vWorld, vShadow;
 in vec2 vFlat, vFall;            // vFall: how far down a fall it is, and where along the edge.
 uniform sampler2DShadow uShadowMap;
 uniform sampler2D uChart;        // For each cell: 0 void, 0.25 land, 0.5 still water, then running north, east, south and west.
+#ifdef TORUS
+uniform sampler2D uWaterField;   // Precomputed shore (R), brink (G), flow.x (B), flow.y (A).
+#endif
 uniform sampler2D uCells;
 uniform vec3 uEye, uToLight;
 uniform vec2 uHalf;
@@ -47,7 +50,7 @@ uniform float uTime;
 uniform vec4 uRocks[${ROCKS}];   // Place, half its width, and how much of it is in the water.
 uniform vec4 uRafts[${RAFTS}];   // Place, and how it is moving.
 out vec4 outColour;
-${NOISE}${HAZE}
+${NOISE}${HAZE}${TO_DISPLAY}
 /** 0 void, 1 land, 2 still water, 3 to 6 running. */
 int chart(ivec2 at) {
   #ifdef TORUS
@@ -60,7 +63,7 @@ int chart(ivec2 at) {
 const vec2 WAYS[4] = vec2[4](vec2(0, -1), vec2(1, 0), vec2(0, 1), vec2(-1, 0));
 void main() {
   vec3 toEye = normalize(uEye - vWorld);
-  vec3 white = vec3(1.12, 1.10, 1.04);
+  vec3 white = vec3(1.06, 1.05, 1.00);
   if (vFall.x > 0.0) {
     // Over the edge of the world: threads of water that thin out into mist.
     float run = noise(vec2(vFall.y * 11.0, vFall.x * 1.5 - uTime * 2.3)) * 0.6 + noise(vec2(vFall.y * 27.0, vFall.x * 3.1 - uTime * 3.4)) * 0.4;
@@ -70,13 +73,21 @@ void main() {
     #ifdef TORUS
     fall = hazed(fall, toEye, length(uEye - vWorld));
     #endif
-    outColour = vec4(fall, 0.0);
+    outColour = vec4(toDisplay(fall), 0.0);
     return;
   }
   vec2 spot = vFlat + uHalf, p = vFlat;
   ivec2 cell = ivec2(floor(spot + 0.5));
   vec2 within = spot - vec2(cell);
   // How far it is to the nearest shore, and to the nearest land of any kind, for depth.
+  #ifdef TORUS
+  vec2 wfSize = vec2(textureSize(uChart, 0));
+  vec4 wf = texture(uWaterField, (spot + 0.5) / wfSize);
+  float shore = wf.r * 1.5;
+  float bakedBrink = wf.g * 0.5;
+  vec2 flow = wf.ba * 2.0 - 1.0;
+  float runs = min(length(flow), 1.0);
+  #else
   float shore = 1.5;
   vec2 flow = vec2(0.0);
   float runs = 0.0;
@@ -93,6 +104,7 @@ void main() {
     }
   }
   runs = min(runs, 1.0);
+  #endif
   int own = chart(cell);
   vec2 stream = own > 2 ? WAYS[own - 3] : (length(flow) > 0.01 ? normalize(flow) : vec2(0.0));
   float bank = shore, wobble = noise(p * 5.2 + uTime * 0.35) - 0.5;
@@ -106,6 +118,7 @@ void main() {
     bank = min(bank, mix(1.5, max(length(off) - uRocks[i].z, 0.0), uRocks[i].w));
   }
   float wake = 0.0;
+  #ifndef TORUS
   for (int i = 0; i < ${RAFTS}; i++) {
     if (uRafts[i].x > 90.0) continue;
     vec2 off = p - uRafts[i].xy;
@@ -117,6 +130,7 @@ void main() {
       wake = max(wake, speed * smoothstep(0.35, 0.6, behind) * smoothstep(1.9, 0.6, behind) * smoothstep(0.13, 0.02, abs(aside - 0.30 - behind * 0.16)));
     }
   }
+  #endif
 
   // Long swell and small ripples, which bend what is mirrored. Those of a current run along with it, and fade out at its banks.
   vec2 drift = own > 2 ? stream * uTime : vec2(0.0);
@@ -130,10 +144,10 @@ void main() {
   }
   vec3 n = normalize(vec3((a - 0.5) * 0.30 + (b - 0.5) * 0.22, 1.0, (b - 0.5) * 0.30 - (a - 0.5) * 0.18));
 
-  // Turquoise over the sand by the shore, sapphire further out.
+  // Translucent seafoam-teal over shallow shelves, cerulean-sapphire further out.
   float deep = smoothstep(0.0, 0.95, shore + (a - 0.5) * 0.28);
-  vec3 body = mix(vec3(0.17, 0.71, 0.64), vec3(0.02, 0.43, 0.56), smoothstep(0.0, 0.42, deep));
-  body = mix(body, vec3(0.012, 0.165, 0.43), smoothstep(0.38, 1.0, deep));
+  vec3 body = mix(vec3(0.20, 0.66, 0.64), vec3(0.04, 0.42, 0.58), smoothstep(0.0, 0.42, deep));
+  body = mix(body, vec3(0.018, 0.20, 0.46), smoothstep(0.38, 1.0, deep));
   // Sand that shows through right at the edge.
   body = mix(vec3(0.62, 0.66, 0.42), body, smoothstep(-0.02, 0.2, shore + wobble * 0.05));
   body = mix(body, body * vec3(0.72, 0.90, 0.94) + vec3(0.0, 0.03, 0.05), runs * 0.55);
@@ -149,10 +163,12 @@ void main() {
 
   // Sunlight that the ripples gather into a net on the sea bed.
   // Two nets that slide over each other: where both are bright there are knots of light, and thin threads between them.
+  #if !defined(TORUS) || !defined(CRISP)
   vec2 net = p * 4.4 + (vec2(a, b) - 0.5) * 0.9;
   float one = 1.0 - abs(noise(net + vec2(uTime * 0.33, uTime * 0.21)) * 2.0 - 1.0), two = 1.0 - abs(noise(net * 1.27 + vec2(5.2 - uTime * 0.29, 3.1 + uTime * 0.34)) * 2.0 - 1.0);
   float caustic = pow(one * two, 3.5) * 1.5 + pow(max(one, two), 14.0) * 0.16;
   colour += vec3(0.55, 1.0, 0.82) * caustic * (0.42 - 0.24 * deep) * (0.2 + 0.8 * sun) * (1.0 - 0.6 * swept);
+  #endif
 
   // The sky, more of it the flatter one looks, and glints of the sun.
   float facing = max(dot(n, toEye), 0.0), fresnel = 0.03 + 0.97 * pow(1.0 - facing, 5.0);
@@ -161,11 +177,13 @@ void main() {
   float spark = pow(max(dot(n, normalize(uToLight + toEye)), 0.0), 260.0);
   colour += vec3(1.0, 0.90, 0.68) * spark * sun * 1.8;
   // Sparks: at random places on a fine grid, each a small star that comes and goes.
+  #if !defined(TORUS) || !defined(CRISP)
   vec2 grain = p * 9.0, seat = floor(grain);
   float lot = fract(sin(dot(seat, vec2(12.9898, 78.233))) * 43758.5453), when = fract(lot * 7.0 + uTime * (0.25 + 0.3 * lot));
   vec2 off_ = fract(grain) - 0.5 - (vec2(fract(lot * 17.0), fract(lot * 31.0)) - 0.5) * 0.5;
   float star = max(smoothstep(0.24, 0.0, length(off_)), smoothstep(0.42, 0.0, abs(off_.x) + abs(off_.y) * 7.0));
   colour += vec3(1.0, 0.95, 0.8) * star * step(0.80, lot) * smoothstep(0.0, 0.12, when) * smoothstep(0.34, 0.12, when) * sun * 1.3;
+  #endif
 
   // Ribbons and arrowheads of foam that run with a current.
   float foam = 0.0;
@@ -183,8 +201,12 @@ void main() {
   float ring = smoothstep(0.024, 0.008, abs(lap - 0.12 - breath * 0.17)) * (1.0 - breath) * step(0.3, noise(p * 7.0 + 9.0));
   foam = max(foam, max(line, ring * 0.75));
   // It turns white where it goes over the edge.
+  #ifdef TORUS
+  float brink = bakedBrink;
+  #else
   float brink = 1.0;
   for (int i = 0; i < 4; i++) if (chart(cell + ivec2(WAYS[i])) == 0) brink = min(brink, 0.5 - dot(within, WAYS[i]));
+  #endif
   foam = max(foam, smoothstep(0.07, 0.02, brink + wobble * 0.08) * 0.8);
   foam = max(foam, wake * (0.55 + 0.6 * noise(p * 12.0 + uTime)));
   colour = mix(colour, white * (0.72 + 0.32 * sun), clamp(foam, 0.0, 0.96));
@@ -194,7 +216,7 @@ void main() {
   #ifdef TORUS
   colour = hazed(colour, toEye, length(uEye - vWorld));
   #endif
-  outColour = vec4(colour, spark * sun * 0.35);
+  outColour = vec4(toDisplay(colour), spark * sun * 0.35);
 }`,
 };
 
@@ -219,18 +241,19 @@ uniform int uKind;       // 0 the far side, 1 the sheen, 2 a mark and nothing el
 uniform vec3 uEye, uTone;
 uniform float uTime, uFlash, uAwake;
 out vec4 outColour;
+${TO_DISPLAY}
 void main() {
   if (uKind == 2) { outColour = vec4(0.0); return; }
   // The pane runs along z, and leans from its foot to its top.
   float up = clamp((vOwn.y - 0.09) / 0.68, 0.0, 1.0), across = vOwn.z / 0.36;
   if (uKind == 0) {
-    outColour = vec4(mix(mix(vec3(0.30, 0.60, 0.86), vec3(0.74, 0.88, 1.0), up), uTone, 0.16), 0.0);
+    outColour = vec4(toDisplay(mix(mix(vec3(0.30, 0.60, 0.86), vec3(0.74, 0.88, 1.0), up), uTone, 0.16)), 0.0);
     return;
   }
   float edge = max(abs(across), abs(up * 2.0 - 1.0)), slope = across * 0.55 + up;
   float streak = smoothstep(0.05, 0.0, abs(fract(slope * 0.5 + 0.18) - 0.32) - 0.035) * 0.20 + smoothstep(0.02, 0.0, abs(fract(slope * 0.5 + 0.18) - 0.44) - 0.008) * 0.26;
   float rim = smoothstep(0.80, 1.0, edge), sweep = smoothstep(0.12, 0.0, abs(slope - fract(uTime * 0.22) * 2.6 + 0.8)) * uAwake;
   float a = clamp(0.05 + streak + rim * 0.42 + sweep * 0.35 + uFlash * 0.85, 0.0, 1.0);
-  outColour = vec4(mix(uTone, vec3(1.25), 0.45 + 0.5 * uFlash) * a, a * 0.8 + uFlash * 0.3);
+  outColour = vec4(toDisplay(mix(uTone, vec3(1.25), 0.45 + 0.5 * uFlash)) * a, a * 0.8 + uFlash * 0.3);
 }`,
 };

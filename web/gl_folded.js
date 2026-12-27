@@ -97,13 +97,13 @@ export function stitch(b, matrix, open, from) {
   b.colour = [1, 1, 1];
   b.glow = 0;
   b.at(matrix, () => {
-    block(b, [-0.5, 0.5], [-0.05, 0.026], [-0.034, 0.034], [from, 0]);
-    for (let i = 0; i < 5; i++) b.at(multiply(translate(-0.4 + i * 0.2, 0, 0), turn(i % 2 ? 0.5 : -0.5)), () => block(b, [-0.028, 0.028], [-0.03, 0.04], [-0.17, 0.17], [from + i * 0.2, 0]));
+    block(b, [-0.5, 0.5], [-0.04, 0.022], [-0.028, 0.028], [from, 0]);
+    for (let i = 0; i < 5; i++) b.at(multiply(translate(-0.4 + i * 0.2, 0, 0), turn(i % 2 ? 0.5 : -0.5)), () => block(b, [-0.022, 0.022], [-0.024, 0.032], [-0.125, 0.125], [from + i * 0.2, 0]));
     open.forEach((is, i) => {
       if (!is) return;
       const end = i ? 0.5 : -0.5;
-      block(b, [end - 0.03, end + 0.03], [-0.62, 0.016], [-0.022, 0.022], [from + i, 0]);
-      for (let k = 0; k < 3; k++) block(b, [end - 0.035, end + 0.035], [-0.14 - k * 0.18, -0.1 - k * 0.18], [-0.11, 0.11], [from + i + k * 0.2, 0]);
+      block(b, [end - 0.026, end + 0.026], [-0.56, 0.016], [-0.02, 0.02], [from + i, 0]);
+      for (let k = 0; k < 3; k++) block(b, [end - 0.03, end + 0.03], [-0.14 - k * 0.16, -0.105 - k * 0.16], [-0.09, 0.09], [from + i + k * 0.2, 0]);
     });
   });
 }
@@ -655,7 +655,7 @@ export class FoldedRenderer {
   crisp = false;
 
   constructor(canvas, corners) {
-    const gl = canvas.getContext("webgl2", { antialias: false, depth: false, stencil: false, alpha: false, powerPreference: "high-performance" });
+    const gl = canvas.getContext("webgl2", { antialias: false, depth: true, stencil: true, alpha: false, powerPreference: "high-performance" });
     if (!gl) throw new Error("WebGL2 is not available");
     this.#gl = gl;
     this.canvas = canvas;

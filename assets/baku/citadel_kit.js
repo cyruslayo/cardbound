@@ -8,9 +8,9 @@ import { around, box, deliver, finish, lathe, loft, material, occludeApart, plac
 import { chance, crag, squareRing } from "./lib/rock.js";
 
 await reset(params);
-const lime = material("Limestone", "#f1e4c8", { rough: 0.82 }), joint = material("Limestone joint", "#d9c7a3", { rough: 0.9 }), ashlar = material("Ashlar", "#e8d8b6", { rough: 0.8 });
-const cliff = material("Pale cliff", "#d8c6a4", { rough: 0.94 }), under = material("Cliff shade", "#a99a86", { rough: 0.96 });
-const bedrock = material("Bedrock", "#8c8590", { rough: 0.8 }), obsidian = material("Obsidian trim", "#2c2a3c", { rough: 0.22 });
+const lime = material("Limestone", "#f3e7cf", { rough: 0.82 }), joint = material("Limestone joint", "#d9c7a3", { rough: 0.9 }), ashlar = material("Ashlar", "#e8d8b6", { rough: 0.8 });
+const cliff = material("Pale cliff", "#dbcaa8", { rough: 0.94 }), under = material("Cliff shade", "#ab9e8d", { rough: 0.96 });
+const bedrock = material("Bedrock", "#a89f96", { rough: 0.82 }), obsidian = material("Bronze slate trim", "#4f4a52", { rough: 0.34 });
 const brass = material("Brass", "#d6a548", { metal: 1, rough: 0.3 }), gold = material("Star gold", "#ffcf58", { metal: 1, rough: 0.24, glow: 0.5 });
 const walk = material("Wall walk", "#c9b186", { rough: 0.88 }), lapis = material("Lapis", "#24406f", { rough: 0.4 });
 const leaf = material("Ivy", "#5f8f46", { rough: 0.8 }), sprig = material("Young ivy", "#92b85c", { rough: 0.8 });

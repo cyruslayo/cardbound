@@ -37,9 +37,9 @@ pub const ECHO: u32 = 524288
 pub const ECHO_GONE: u32 = 1048576
 /// Asked for a reflection where no mirror offers one.
 pub const DULL: u32 = 2097152
-/// Together with `WIN`: the Cartographer came to an Ancient Obelisk, and not to the Exit. The classic game has the same bit for it, but here it is also that
-/// of `ECHO`, so whoever has to be certain asks `folded_win_kind`.
-pub const SECRET_WIN: u32 = 524288
+/// Together with `WIN`: the Cartographer came to an Ancient Obelisk, and not to the Exit. Kept on its own bit (29), disjoint from `ECHO` (bit 19)
+/// and every other room, world, and shell event.
+pub const SECRET_WIN: u32 = 536870912
 
 pub struct Game {
     room: Room

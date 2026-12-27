@@ -239,7 +239,13 @@ export class Soundscape {
 
   constructor(ctx, out, begin = ctx.currentTime) {
     this.#ctx = ctx;
-    this.#out = out;
+    const ceiling = ctx.createBiquadFilter(), trim = ctx.createGain();
+    ceiling.type = "lowpass";
+    ceiling.frequency.value = 2200;
+    ceiling.Q.value = 0.55;
+    trim.gain.value = 0.32;
+    ceiling.connect(trim).connect(out);
+    this.#out = ceiling;
     const filter = (type, frequency) => {
       const made = ctx.createBiquadFilter();
       made.type = type;
@@ -252,21 +258,21 @@ export class Soundscape {
     const delay = ctx.createDelay(1), again = level(0.36), dull = filter("lowpass", 1500);
     this.#echo = level(0.42);
     delay.delayTime.value = 0.43;
-    this.#echo.connect(delay).connect(dull).connect(out);
+    this.#echo.connect(delay).connect(dull).connect(ceiling);
     dull.connect(again).connect(delay);
 
     const noise = pinkNoise(ctx), sea = (type, frequency, gain, from) => {
       const source = ctx.createBufferSource(), loud = level(gain);
       source.buffer = noise;
       source.loop = true;
-      source.connect(filter(type, frequency)).connect(loud).connect(out);
+      source.connect(filter(type, frequency)).connect(loud).connect(ceiling);
       source.start(begin, from);
       return loud;
     };
-    this.#surf = sea("lowpass", 420, 0.05, 0);
-    this.#hiss = sea("bandpass", 2300, 0.003, 3);
+    this.#surf = sea("lowpass", 420, 0.035, 0);
+    this.#hiss = sea("bandpass", 1700, 0.0018, 3);
     // The hearth: a low fifth that breathes, just above what one can hear.
-    const hum = level(0.018), warm = filter("lowpass", 210), breath = ctx.createOscillator(), depth = level(0.006);
+    const hum = level(0.014), warm = filter("lowpass", 210), breath = ctx.createOscillator(), depth = level(0.004);
     for (const hz of [73.42, 73.7, 110.1]) {
       const osc = ctx.createOscillator();
       osc.type = "triangle";
@@ -277,7 +283,7 @@ export class Soundscape {
     breath.frequency.value = 0.09;
     breath.connect(depth).connect(hum.gain);
     breath.start(begin);
-    warm.connect(hum).connect(out);
+    warm.connect(hum).connect(ceiling);
     this.#at = { swell: begin + 0.5, note: begin + 2, chord: begin + 1, bell: begin + 6 };
   }
 
@@ -318,23 +324,23 @@ export class Soundscape {
   }
 
   #pluck(at, note, gain) {
-    const hz = midi(note);
+    const hz = midi(note), soft = gain * 0.65;
     for (const out of [this.#out, this.#echo]) {
-      tone(this.#ctx, out, at, { from: hz, type: "triangle", gain, attack: 0.004, length: 2.6 });
-      tone(this.#ctx, out, at, { from: hz * 2.003, gain: gain * 0.3, attack: 0.003, length: 1.1 });
+      tone(this.#ctx, out, at, { from: hz, type: "triangle", gain: soft, attack: 0.014, length: 2.6 });
+      tone(this.#ctx, out, at, { from: hz * 2.003, gain: soft * 0.22, attack: 0.016, length: 1.1 });
     }
-    rustle(this.#ctx, this.#out, at, { sweep: [hz * 5], q: 3, gain: gain * 0.35, attack: 0.001, length: 0.03 });
+    rustle(this.#ctx, this.#out, at, { sweep: [Math.min(hz * 2.4, 1500)], q: 1.8, gain: soft * 0.14, attack: 0.012, length: 0.045 });
   }
 
   #bell(at, note) {
-    for (const [ratio, gain, length] of [[1, 0.011, 3.4], [2.76, 0.004, 1.7], [5.4, 0.0015, 0.8]]) tone(this.#ctx, this.#echo, at, { from: midi(note) * ratio, gain, attack: 0.006, length });
+    for (const [ratio, gain, length] of [[1, 0.008, 3.4], [2.76, 0.0028, 1.7], [5.4, 0.0008, 0.8]]) tone(this.#ctx, this.#echo, at, { from: midi(note) * ratio, gain, attack: 0.016, length });
   }
 
   /** A bell on a buoy, far out: a soft strike with the uneven overtones of cast bronze, rocked once more by the swell. */
   #seaBell(at, note) {
     for (const [delay, loud] of [[0, 1], [0.9 + Math.random() * 0.5, 0.4]]) {
-      for (const [ratio, gain, length] of [[0.5, 0.008, 4.2], [1, 0.013, 3.8], [1.19, 0.006, 2.9], [2, 0.005, 2.2], [2.74, 0.003, 1.5]]) {
-        tone(this.#ctx, this.#echo, at + delay, { from: midi(note) * ratio, gain: gain * loud, attack: 0.012, length });
+      for (const [ratio, gain, length] of [[0.5, 0.006, 4.2], [1, 0.01, 3.8], [1.19, 0.0045, 2.9], [2, 0.0035, 2.2], [2.74, 0.0018, 1.5]]) {
+        tone(this.#ctx, this.#echo, at + delay, { from: midi(note) * ratio, gain: gain * loud, attack: 0.02, length });
       }
     }
   }
@@ -366,11 +372,13 @@ export class Soundscape {
 export class Foley {
   #ctx = null;
   #out = null;
+  #limiter = null;
   #effects = null;
   #coast = null;
   #scape = null;
   #spirit = 0;
   muted = false;
+  mode = "full";
   #voice;
   #Scape;
   /** `voice` plays events, and `Scape` is what sounds all the time: those of the classic table, unless told otherwise. */
@@ -380,7 +388,7 @@ export class Foley {
   }
 
   /** How loud the tabletop, and the sea and its music are, from 0 to 1. */
-  balance = { effects: 1, coast: 0.6 };
+  balance = { effects: 1, coast: 0.42 };
 
   unlock() {
     if (!this.#ctx) {
@@ -390,14 +398,21 @@ export class Foley {
         node.connect(to);
         return node;
       };
-      this.#out = gain(this.muted ? 0 : 1, ctx.destination);
+      const limiter = (this.#limiter = ctx.createDynamicsCompressor());
+      limiter.threshold.value = -3;
+      limiter.knee.value = 6;
+      limiter.ratio.value = 8;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.08;
+      limiter.connect(ctx.destination);
+      this.#out = gain(this.mode === "muted" ? 0 : 1, limiter);
       this.#effects = gain(this.balance.effects, this.#out);
       this.#coast = gain(0, this.#out);
       this.#scape = new this.#Scape(ctx, this.#coast);
       this.#scape.spirit = this.#spirit;
       // It comes in slowly, as if a window had been opened.
-      this.#coast.gain.setTargetAtTime(this.balance.coast, ctx.currentTime + 0.3, 2.2);
-      const plan = () => ctx.state === "running" && !this.muted && this.#scape.plan(ctx.currentTime + 1.6);
+      if (this.mode === "full") this.#coast.gain.setTargetAtTime(this.balance.coast, ctx.currentTime + 0.3, 2.2);
+      const plan = () => ctx.state === "running" && this.mode === "full" && this.#scape.plan(ctx.currentTime + 1.6);
       plan();
       setInterval(plan, 500);
       document.addEventListener("visibilitychange", () => (document.hidden ? ctx.suspend() : ctx.resume()).catch(() => {}));
@@ -406,9 +421,19 @@ export class Foley {
     if (this.#ctx.state !== "running" && !document.hidden) this.#ctx.resume().catch(() => {});
   }
 
+  setMode(mode) {
+    if (!["full", "foley", "muted"].includes(mode)) return;
+    this.mode = mode;
+    this.muted = mode === "muted";
+    if (!this.#ctx) return;
+    const now = this.#ctx.currentTime;
+    this.#out.gain.setTargetAtTime(mode === "muted" ? 0 : 1, now, 0.015);
+    this.#coast.gain.cancelScheduledValues(now);
+    this.#coast.gain.setTargetAtTime(mode === "full" ? this.balance.coast : 0, now, mode === "full" ? 0.15 : 0.04);
+  }
+
   setMuted(muted) {
-    this.muted = muted;
-    this.#out?.gain.setTargetAtTime(muted ? 0 : 1, this.#ctx.currentTime, 0.015);
+    this.setMode(muted ? "muted" : "full");
   }
 
   setBalance(balance) {
@@ -416,7 +441,7 @@ export class Foley {
     this.#effects?.gain.setTargetAtTime(this.balance.effects, this.#ctx.currentTime, 0.05);
     if (!this.#coast) return;
     this.#coast.gain.cancelScheduledValues(this.#ctx.currentTime);
-    this.#coast.gain.setTargetAtTime(this.balance.coast, this.#ctx.currentTime, 0.1);
+    this.#coast.gain.setTargetAtTime(this.mode === "full" ? this.balance.coast : 0, this.#ctx.currentTime, 0.1);
   }
 
   /** How far the Atlas has come alive, from 0 to 5. */
@@ -437,19 +462,21 @@ export const DEEDS = { STEP: 1, BUMP: 2, PUSH: 4, HEAVE: 8, PHASE: 16, LAUNCH: 3
   // An Ancient Obelisk is claimed. The world says so by itself, and room_play.js for a room.
   CLAIM: 67108864,
   // These two are the shell's own: down into a star, and up over the map.
-  DIVE: 134217728, RISE: 268435456 };
+  DIVE: 134217728, RISE: 268435456,
+  // Together with WIN: the Cartographer claimed an Ancient Obelisk (disjoint from ECHO on bit 19).
+  SECRET_WIN: 536870912 };
 
 /** The sounds of the sunlit islands, for one input's events. */
 export function playFolded(ctx, out, events, now = ctx.currentTime) {
-  const vary = 0.95 + Math.random() * 0.1, E = DEEDS;
-  const ring = (at, notes, attack = 0.004) => { for (const [from, gain, length] of notes) tone(ctx, out, at, { from, gain, attack, length }); };
+  const vary = 0.96 + Math.random() * 0.08, fvary = 0.95 + Math.random() * 0.10, E = DEEDS;
+  const ring = (at, notes, attack = 0.008) => { for (const [from, gain, length] of notes) tone(ctx, out, at, { from, gain, attack, length }); };
   if (events & E.STEP && !(events & (E.PUSH | E.HEAVE))) {
-    rustle(ctx, out, now, { sweep: [1500 * vary], q: 1.2, gain: 0.15, length: 0.04 });
-    tone(ctx, out, now, { from: 260 * vary, to: 170, gain: 0.11, length: 0.06 });
+    rustle(ctx, out, now, { sweep: [1450 * fvary], q: 1.2 * (0.96 + Math.random() * 0.08), gain: 0.16, attack: 0.004, length: 0.042 });
+    tone(ctx, out, now, { from: 260 * vary, to: 170 * vary, gain: 0.12, attack: 0.004, length: 0.062 });
   }
   if (events & E.PUSH) {
-    rustle(ctx, out, now, { sweep: [320, 560, 300], q: 0.8, gain: 0.34, attack: 0.02, length: 0.16 });
-    tone(ctx, out, now + 0.11, { from: 120 * vary, to: 74, gain: 0.2, attack: 0.004, length: 0.09 });
+    rustle(ctx, out, now, { sweep: [320 * fvary, 560 * fvary, 300 * fvary], q: 0.8, gain: 0.34, attack: 0.02, length: 0.16 });
+    tone(ctx, out, now + 0.11, { from: 120 * vary, to: 74 * vary, gain: 0.2, attack: 0.006, length: 0.09 });
   }
   if (events & E.HEAVE) {
     // The Mason: stone grinding on stone, a groan of iron, and each block of the chain settling against the next.
@@ -487,7 +514,7 @@ export function playFolded(ctx, out, events, now = ctx.currentTime) {
     rustle(ctx, out, now, { sweep: [500, 380], q: 2, gain: 0.16, attack: 0.03, length: 0.2 });
   }
   if (events & E.SWAP) ring(now, [[1046.5, 0.05, 0.4], [1568, 0.03, 0.34], [2093, 0.012, 0.2]]);
-  if (events & E.UNDO) tone(ctx, out, now, { from: 520 * vary, to: 330, type: "triangle", gain: 0.07, length: 0.08 });
+  if (events & E.UNDO) tone(ctx, out, now, { from: 520 * vary, to: 330 * fvary, type: "triangle", gain: 0.075, attack: 0.005, length: 0.08 });
   if (events & E.RESET) rustle(ctx, out, now, { sweep: [2200, 700], q: 0.8, gain: 0.12, attack: 0.03, length: 0.24 });
   if (events & E.SPLASH) {
     // A boulder skips: each touch is a slap, a burst of spray, and a drop's rising note, closer and softer, until it goes under.
@@ -558,13 +585,13 @@ export function playFolded(ctx, out, events, now = ctx.currentTime) {
     ring(now + 0.1, [[587.3, 0.03, 0.8], [880, 0.024, 0.9], [1174.7, 0.014, 0.9]], 0.02);
   }
   if (events & E.RISE) rustle(ctx, out, now, { sweep: [380, 1300, 800], q: 0.5, gain: 0.10, attack: 0.18, length: 0.55 });
-  if (events & E.CLAIM) {
+  if (events & (E.CLAIM | E.SECRET_WIN)) {
     // Something very old wakes: a deep glass bell, and its overtones one by one, in a scale that nothing else here uses.
     for (const [hz, gain] of [[92.5, 0.13], [185, 0.09], [186.3, 0.07]]) tone(ctx, out, now + 0.1, { from: hz, gain, attack: 0.03, length: 3.2 });
     [370, 554.4, 698.5, 830.6, 1108.7, 1396.9, 1661.2].forEach((hz, i) => ring(now + 0.18 + i * 0.13, [[hz, 0.06 - i * 0.005, 2.2], [hz * 2.76, 0.011, 0.8]], 0.004));
     rustle(ctx, out, now + 0.1, { sweep: [3200, 7800, 4600], q: 2.2, gain: 0.04, attack: 0.5, length: 1.8 });
   }
-  if (events & E.WIN) {
+  if ((events & E.WIN) && !(events & E.SECRET_WIN)) {
     [392, 493.9, 587.3, 784, 987.8].forEach((hz, i) => {
       tone(ctx, out, now + 0.16 + i * 0.085, { from: hz, type: "triangle", gain: 0.085, attack: 0.005, length: 1.8 });
       tone(ctx, out, now + 0.16 + i * 0.085, { from: hz * 2, gain: 0.022, attack: 0.005, length: 0.9 });
@@ -586,26 +613,31 @@ export class Meadow {
 
   constructor(ctx, out, begin = ctx.currentTime) {
     this.#ctx = ctx;
-    this.#out = out;
+    const ceiling = ctx.createBiquadFilter();
+    ceiling.type = "lowpass";
+    ceiling.frequency.value = 2200;
+    ceiling.Q.value = 0.55;
+    ceiling.connect(out);
+    this.#out = ceiling;
     const delay = ctx.createDelay(1), again = ctx.createGain(), dull = ctx.createBiquadFilter();
     this.#echo = ctx.createGain();
-    this.#echo.gain.value = 0.34;
+    this.#echo.gain.value = 0.32;
     delay.delayTime.value = 0.37;
-    again.gain.value = 0.34;
+    again.gain.value = 0.32;
     dull.type = "lowpass";
-    dull.frequency.value = 2200;
-    this.#echo.connect(delay).connect(dull).connect(out);
+    dull.frequency.value = 1800;
+    this.#echo.connect(delay).connect(dull).connect(ceiling);
     dull.connect(again).connect(delay);
     const wind = ctx.createBufferSource(), band = ctx.createBiquadFilter(), loud = ctx.createGain(), slow = ctx.createOscillator(), depth = ctx.createGain();
     wind.buffer = pinkNoise(ctx);
     wind.loop = true;
     band.type = "lowpass";
-    band.frequency.value = 620;
-    loud.gain.value = 0.03;
+    band.frequency.value = 540;
+    loud.gain.value = 0.022;
     slow.frequency.value = 0.07;
-    depth.gain.value = 0.014;
+    depth.gain.value = 0.01;
     slow.connect(depth).connect(loud.gain);
-    wind.connect(band).connect(loud).connect(out);
+    wind.connect(band).connect(loud).connect(ceiling);
     wind.start(begin);
     slow.start(begin);
     this.#at = begin + 1.2;
@@ -618,7 +650,7 @@ export class Meadow {
       const bar = Math.floor(this.#beat / 8), step = this.#beat % 8, chord = BARS[bar % BARS.length], push = Math.random() * 0.018;
       // It rests for a bar after every eight, so that there is quiet too.
       if (bar % 10 < 8) {
-        this.#string(this.#at + push, chord[PICKING[step]], step === 0 ? 0.075 : 0.045 + Math.random() * 0.012);
+        this.#string(this.#at + push, chord[PICKING[step]], step === 0 ? 0.052 : 0.032 + Math.random() * 0.009);
         if (bar % 2 === 1 && step % 4 === 2 && Math.random() < 0.7) this.#harp(this.#at + push, MELODY[(bar * 3 + step) % MELODY.length]);
       }
       this.#beat++;
@@ -629,11 +661,11 @@ export class Meadow {
   /** A plucked string: its overtones fade the sooner the higher they are. */
   #string(at, note, gain) {
     const hz = midi(note);
-    for (const out of [this.#out, this.#echo]) for (const [ratio, share, length] of [[1, 1, 2.1], [2.002, 0.42, 1.2], [3.006, 0.2, 0.7], [4.01, 0.09, 0.4]]) tone(this.#ctx, out, at, { from: hz * ratio, gain: gain * share, attack: 0.003, length });
-    rustle(this.#ctx, this.#out, at, { sweep: [hz * 6], q: 2.5, gain: gain * 0.4, attack: 0.001, length: 0.022 });
+    for (const out of [this.#out, this.#echo]) for (const [ratio, share, length] of [[1, 1, 2.1], [2.002, 0.36, 1.2], [3.006, 0.16, 0.7], [4.01, 0.06, 0.4]]) tone(this.#ctx, out, at, { from: hz * ratio, gain: gain * share, attack: 0.014, length });
+    rustle(this.#ctx, this.#out, at, { sweep: [Math.min(hz * 2.5, 1600)], q: 2, gain: gain * 0.14, attack: 0.012, length: 0.04 });
   }
 
   #harp(at, note) {
-    for (const out of [this.#out, this.#echo]) tone(this.#ctx, out, at, { from: midi(note), type: "triangle", gain: 0.034, attack: 0.004, length: 2.4 });
+    for (const out of [this.#out, this.#echo]) tone(this.#ctx, out, at, { from: midi(note), type: "triangle", gain: 0.025, attack: 0.015, length: 2.4 });
   }
 }

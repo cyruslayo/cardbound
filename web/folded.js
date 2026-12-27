@@ -40,11 +40,13 @@ const setText = (element, text) => { if (element.textContent !== text) element.t
 // ---- What is saved: under one key, that nothing else uses ----
 
 const SAVE_KEY = "folded_atlas_v1";
+const SOUND_MODES = ["full", "foley", "muted"], SOUND_LABELS = { full: "Full", foley: "Foley", muted: "Muted" };
 function readSave() {
-  const save = { best: {}, muted: false, crisp: false, world: "", lore: [], read: [], secrets: {}, claimed: [], sighted: [] };
+  const save = { best: {}, muted: false, sound: "full", crisp: false, world: "", lore: [], read: [], secrets: {}, claimed: [], sighted: [] };
   try {
     const stored = JSON.parse(localStorage.getItem(SAVE_KEY)) ?? {};
-    save.muted = stored.muted === true;
+    save.sound = SOUND_MODES.includes(stored.sound) ? stored.sound : (stored.muted === true ? "muted" : "full");
+    save.muted = save.sound === "muted";
     save.crisp = stored.crisp === true;
     // Where things stand in the overworld, which only Blood can read, and the voices of the conches: those heard, and those looked up since.
     if (typeof stored.world === "string") save.world = stored.world;
@@ -146,7 +148,7 @@ async function start() {
 
   // ---- What stands round the island ----
 
-  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "waves", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "act", "pins", "mist", "whisper", "words", "hush", "book", "page", "shut", "shared", "remix", "onward", "notice", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder"].map((id) => [id, $(`#${id}`)]));
+  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "act", "pins", "mist", "whisper", "words", "hush", "book", "page", "shut", "shared", "remix", "onward", "notice", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder"].map((id) => [id, $(`#${id}`)]));
   // Six rooms to a line in the Atlas itself, and a chapter for each constellation.
   const buttons = new Map();
   const openFrom = (id) => () => { foley.unlock(); openDrawer(false); enter(id); };
@@ -187,14 +189,24 @@ async function start() {
   function showSettings() {
     setText(ui.quality, save.crisp ? "Crisp" : "High");
     ui.visuals.setAttribute("aria-label", `Visuals: ${save.crisp ? "Crisp" : "High"}`);
-    ui.sound.setAttribute("aria-pressed", save.muted);
-    ui.waves.style.display = save.muted ? "none" : "";
-    ui.cross.style.display = save.muted ? "" : "none";
+    const label = SOUND_LABELS[save.sound] ?? "Full";
+    setText(ui["sound-state"], label);
+    ui.sound.setAttribute("aria-label", `Sound: ${label}`);
+    ui.sound.dataset.mode = save.sound;
+    ui["wave-in"].style.display = save.sound === "muted" ? "none" : "";
+    ui["wave-out"].style.display = save.sound === "full" ? "" : "none";
+    ui.cross.style.display = save.sound === "muted" ? "" : "none";
     play.renderer.crisp = world.renderer.crisp = pace.crisp = save.crisp;
-    foley.setMuted(save.muted);
+    foley.setMode(save.sound);
   }
   ui.visuals.addEventListener("click", () => { save.crisp = !save.crisp; keep(); pace.fresh(); showSettings(); });
-  ui.sound.addEventListener("click", () => { save.muted = !save.muted; keep(); foley.unlock(); showSettings(); });
+  ui.sound.addEventListener("click", () => {
+    save.sound = SOUND_MODES[(SOUND_MODES.indexOf(save.sound) + 1) % SOUND_MODES.length];
+    save.muted = save.sound === "muted";
+    keep();
+    foley.unlock();
+    showSettings();
+  });
   ui.undo.addEventListener("click", () => (outside ? world.undo() : send(UNDO)));
   ui.reset.addEventListener("click", () => (outside ? world.reset() : send(RESET)));
   ui.again.addEventListener("click", () => { send(RESET); canvas.focus({ preventScroll: true }); });
@@ -762,7 +774,7 @@ async function start() {
   new ResizeObserver(() => { if (vault) { const at = sky.indexOf(document.activeElement); showVault(); sky[at]?.focus({ preventScroll: true }); } }).observe(ui.sky);
   for (const bar of [ui.top, ui.bottom]) new ResizeObserver(margins).observe(bar);
 
-  let previous = performance.now();
+  let previous = performance.now(), overlayKey = "";
   /** The way down into a star, and up again: half of it out in the world, half over the island, and light in between. */
   function travelOn(ms) {
     const { down } = passage, was = passage.t, t = (passage.t = calm.matches ? 1 : Math.min(was + ms / 440, 1)), half = 0.52, deep = down ? t : 1 - t;
@@ -781,17 +793,33 @@ async function start() {
   function frame(now) {
     const ms = Math.max(now - previous, 0);
     previous = now;
-    if (lost) return void requestAnimationFrame(frame);
+    if (lost) { overlayKey = ""; return void requestAnimationFrame(frame); }
     if (passage) travelOn(ms);
-    pace.wide = outside;
-    pace.tick(ms);
     if (!calm.matches) clock += Math.min(ms, 100) / 1000;
     if (outside) {
-      showWorld(world.tick(ms * glimpse.rate, Boolean(passage || vault) || chart));
+      const covered = !passage && (Boolean(vault) || !ui.book.hidden || !ui.drawer.hidden);
+      if (covered) {
+        const key = `${canvas.clientWidth}x${canvas.clientHeight}:${save.crisp}:${Boolean(vault)}:${!ui.book.hidden}:${!ui.drawer.hidden}`;
+        if (key === overlayKey) return void requestAnimationFrame(frame);
+        pace.wide = true;
+        pace.tick(0);
+        showWorld(world.tick(ms * glimpse.rate, true));
+        world.draw(Math.min(ms, 100), clock, canvas.width / canvas.height, calm.matches);
+        showPins();
+        overlayKey = key;
+        return void requestAnimationFrame(frame);
+      }
+      overlayKey = "";
+      pace.wide = true;
+      pace.tick(ms);
+      showWorld(world.tick(ms * glimpse.rate, Boolean(passage) || chart));
       world.draw(Math.min(ms, 100), clock, canvas.width / canvas.height, calm.matches);
       showPins();
       return void requestAnimationFrame(frame);
     }
+    overlayKey = "";
+    pace.wide = false;
+    pace.tick(ms);
     const state = play.tick(ms * glimpse.rate);
     showState(state);
     if (state[5] === 1 && !state[10] && !won) celebrate(state);

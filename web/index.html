@@ -257,7 +257,7 @@
     </div>
     <div id="settings">
       <button type="button" id="visuals" aria-label="Visuals: High" title="High has bloom and soft shadows. Crisp is leaner and faster."><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600l1.400 1.400M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/></svg><span class="word">Visuals: <span id="quality">High</span></span></button>
-      <button type="button" id="sound" aria-pressed="false" aria-label="Mute"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h4l5 4v-13l-5 4z"/><path id="waves" d="M16 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/><path id="cross" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button>
+      <button type="button" id="sound" aria-label="Sound: Full" title="Cycle Sound: Full, Foley only, or Muted"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h4l5 4v-13l-5 4z"/><path id="wave-in" d="M16 9a4.500 4.500 0 0 1 0 6"/><path id="wave-out" d="M18.500 6.500a8 8 0 0 1 0 11"/><path id="cross" d="M17 9.500l5 5M22 9.500l-5 5"/></svg><span class="word">Sound: <span id="sound-state">Full</span></span></button>
       <button type="button" id="menu" aria-expanded="false" aria-controls="drawer" aria-label="Rooms, the Studio and the Classic Atlas" title="Rooms, the Studio, and the Classic Atlas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
   </header>
@@ -321,23 +321,23 @@
   <p id="aloud" class="aloud" role="status"></p>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=32",
-    "./fold_file.js": "./fold_file.js?v=32",
-    "./gl_camera.js": "./gl_camera.js?v=32",
-    "./gl_folded.js": "./gl_folded.js?v=32",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=32",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=32",
-    "./gl_gltf.js": "./gl_gltf.js?v=32",
-    "./gl_math.js": "./gl_math.js?v=32",
-    "./gl_meshes.js": "./gl_meshes.js?v=32",
-    "./gl_shaders.js": "./gl_shaders.js?v=32",
-    "./gl_torus.js": "./gl_torus.js?v=32",
-    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=32",
-    "./journal_folded.js": "./journal_folded.js?v=32",
-    "./overworld.js": "./overworld.js?v=32",
-    "./room_play.js": "./room_play.js?v=32",
-    "./sanctuary.js": "./sanctuary.js?v=32"
+    "./audio.js": "./audio.js?v=33",
+    "./fold_file.js": "./fold_file.js?v=33",
+    "./gl_camera.js": "./gl_camera.js?v=33",
+    "./gl_folded.js": "./gl_folded.js?v=33",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=33",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=33",
+    "./gl_gltf.js": "./gl_gltf.js?v=33",
+    "./gl_math.js": "./gl_math.js?v=33",
+    "./gl_meshes.js": "./gl_meshes.js?v=33",
+    "./gl_shaders.js": "./gl_shaders.js?v=33",
+    "./gl_torus.js": "./gl_torus.js?v=33",
+    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=33",
+    "./journal_folded.js": "./journal_folded.js?v=33",
+    "./overworld.js": "./overworld.js?v=33",
+    "./room_play.js": "./room_play.js?v=33",
+    "./sanctuary.js": "./sanctuary.js?v=33"
   } }</script>
-  <script type="module" src="./folded.js?v=32" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./folded.js?v=33" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

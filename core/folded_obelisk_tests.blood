@@ -157,3 +157,28 @@ test "each hidden law can be taken away on its own" {
     let done = paper.play("F")
     assert paper.floor_at(cell_of(2, 0), done.state.folded) == WALL && paper.floor_at(cell_of(2, 1), done.state.folded) == FLOOR
 }
+
+test "SECRET_WIN and ECHO event bits are disjoint, even when claiming an Obelisk with an Echo active" {
+    let others: [u32; 22] = [
+        STEP, BUMP, PUSH, HEAVE, PHASE, LAUNCH, FOLD, PINNED, SWAP, UNDO, RESET, WIN,
+        GILDED, CRIMSON_TURN, UMBRAL, MIST_TURN, SPLASH, SAIL, REFLECT, ECHO, ECHO_GONE, DULL,
+    ]
+    for bit in others {
+        assert SECRET_WIN != bit && (SECRET_WIN & bit) == 0
+    }
+    // Also disjoint from torus_game.blood (bits 22..26) and shell events (bits 27..28).
+    assert (SECRET_WIN & (4194304 | 8388608 | 16777216 | 33554432 | 67108864 | 134217728 | 268435456)) == 0
+    // Call up an Echo, then claim an Obelisk while that Echo is active.
+    let room = through_file(draw("EchoObelisk", 0, ["Z.C.I....", ".........", ".........", ".........", "X........"]))
+    let game = Game.new(room)
+    game.consult()
+    let echo_events = game.take_events()
+    assert (echo_events & ECHO) != 0 && (echo_events & SECRET_WIN) == 0 && game.state.echo != NOWHERE
+    // Step west twice onto the Obelisk while the Echo is active (it mirrors east to col 8).
+    game.walk(WEST)
+    let _ = game.take_events()
+    game.walk(WEST)
+    let win_events = game.take_events()
+    assert game.state.won && game.room.win_kind(game.state) == OBELISK_CLAIMED
+    assert (win_events & WIN) != 0 && (win_events & SECRET_WIN) != 0 && (win_events & ECHO) == 0
+}

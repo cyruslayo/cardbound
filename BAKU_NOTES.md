@@ -181,6 +181,15 @@ cast rays. `lighthouse` has 678 triangles, `foundry_anvil` 438, `confluence_cair
 - The needle stands 0.2 behind the middle of its cell, so that a figure fits before it.
 - To build only these: `node assets/baku/build.mjs sanctuary_pavilion secret_obelisk`. The older models were not rebuilt.
 
+## Phase 6 art-direction pass (`assets/refs/`)
+
+Guided by three Nano Banana reference sheets saved in `assets/refs/` (`biome_style_sheet.png`, `hero_turnaround.png`, `landmarks_sheet.png`):
+
+| File in `web/assets/` | Bytes | Triangles | Change |
+| --- | --- | --- | --- |
+| `cartographer.glb` | 132,908 | 2,692 | Rebuilt from 3,976 tris (new `LIMITS.cartographer = 3000`); terracotta-sienna cloak (`#b56740`), surveyor felt (`#8c613e`), ochre trim (`#dca048`), grounded at `y = 0.000..0.730`, 0 faults |
+| `citadel_kit.glb` | 129,936 | 1,512 | Harmonized pillar bedrock (`#a89f96`) and bronze-slate trim (`#4f4a52`), warmer limestone (`#f3e7cf`) and pale cliff (`#dbcaa8`); every piece `<= 280` tris, grounded at `y = 0.000..1.031`, 0 faults |
+
 ## Quirks
 
 - `budget.textures: 0` is refused: `budget.textures must be a positive integer`. Leave it out.

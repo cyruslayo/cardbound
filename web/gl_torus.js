@@ -13,7 +13,7 @@ import { toCorners } from "./gl_gltf.js";
 import { Builder, STRIDE } from "./gl_meshes.js";
 import { apply, clamp, identity, invert, lookAt, mix, multiply, nod, normalize, orthographic, perspective, roll, scale, smooth, translate, turn } from "./gl_math.js";
 import { SHADOW } from "./gl_shaders.js";
-import { GLINT, VEIL } from "./gl_torus_shaders.js";
+import { COMPOSITE, GLINT, VEIL } from "./gl_torus_shaders.js";
 
 // Codes from core/torus_world.blood.
 const CONCH = 16, GLYPH = 17, SPIRE = 18, OBELISK = 20;
@@ -24,6 +24,7 @@ const CITADEL = 0, CANYON = 1, ARCHIPELAGO = 2, SHOALS = 3;
 const EDGE = 8;
 const SEEN = 6;
 const DEGREE = Math.PI / 180, FIELD = 30 * DEGREE, LENS = 2 * Math.tan(FIELD / 2);
+const TORUS_SHADOW_SIZE = 1024, WATER_FIELD = 7, FIELD_SUB = 4;
 const BOULDER_TOP = 0.08, ROCK = -0.27, ROCK_TOP = 0.01;
 const WHITE = [1, 1, 1], ROSE = [1.0, 0.44, 0.40], GOLDEN = [1.0, 0.70, 0.20], CRIMSON = [1, 0.07, 0.1];
 /** The colours of the four lands, for the arch at the Antipode. */
@@ -217,9 +218,9 @@ function buildGlobe(world, parts, upload, summits = []) {
     }
   };
 
-  const lay = (col, row, { solid, cliff, sea, cast }) => {
+  const lay = (col, row, { solid, cliff, decor, sea, cast }) => {
     const kind = floorAt(col, row);
-    if (kind === VOID) return void adorn(col, row, solid, cliff);
+    if (kind === VOID) return void adorn(col, row, decor);
     const own = biome(col, row), land = PREFIXES[own], lift = highAt(col, row), at = translate(col, lift, row), quarter = turn(Math.floor(chance(col, row, 3) * 4) * Math.PI / 2), water = wet(kind);
     const shade = 0.93 + 0.1 * chance(col, row, 9), open = SIDES.map(([x, z]) => isVoid(col + x, row + z)), rim = open.some(Boolean) || [[-1, -1], [1, -1], [1, 1], [-1, 1]].some(([x, z]) => isVoid(col + x, row + z));
     // A raised cell needs something under it, too, where its neighbour is lower.
@@ -334,7 +335,7 @@ function buildGlobe(world, parts, upload, summits = []) {
   };
 
   /** Crumbs of land that hang far below, where there is nothing else. Nobody could ever walk there, and they are too low to look as if. */
-  const adorn = (col, row, solid, cliff) => {
+  const adorn = (col, row, decor) => {
     if (chance(col, row, 51) < 0.62) return;
     let own = -1, near = 99;
     for (let r = -4; r <= 4; r++) for (let c = -4; c <= 4; c++) {
@@ -345,17 +346,17 @@ function buildGlobe(world, parts, upload, summits = []) {
     // Only one to each neighbourhood.
     for (let r = -1; r <= 1; r++) for (let c = -1; c <= 1; c++) if ((c || r) && chance(wrap(col + c, width), wrap(row + r, height), 51) > chance(col, row, 51)) return;
     const wide = 0.8 + 0.9 * chance(col, row, 52), low = -1.9 - 1.9 * chance(col, row, 53), land = PREFIXES[own], at = multiply(translate(col, low, row), turn(chance(col, row, 54) * 6.28), scale(wide));
-    solid.stamp(parts[`${land}tile`], multiply(at, translate(0, -TILE, 0)));
-    cliff.stamp(parts[`${land}skirt`], multiply(at, translate(0, -1.7, 0), scale(1, 1.6, 1)));
-    if (own === ARCHIPELAGO || own === CITADEL) for (const [i, name] of ["cypress", "pine"].entries()) solid.stamp(parts[name], multiply(at, translate(i ? 0.22 : -0.2, 0, i ? 0.1 : -0.15), scale(0.75 + 0.3 * chance(col, row, 55 + i))));
-    else if (own === CANYON) solid.stamp(parts.canyon_wall, multiply(at, scale(0.5, 1.3, 0.5)));
-    else solid.stamp(parts.rock, at);
+    decor.stamp(parts[`${land}tile`], multiply(at, translate(0, -TILE, 0)));
+    decor.stamp(parts[`${land}skirt`], multiply(at, translate(0, -1.7, 0), scale(1, 1.6, 1)));
+    if (own === ARCHIPELAGO || own === CITADEL) for (const [i, name] of ["cypress", "pine"].entries()) decor.stamp(parts[name], multiply(at, translate(i ? 0.22 : -0.2, 0, i ? 0.1 : -0.15), scale(0.75 + 0.3 * chance(col, row, 55 + i))));
+    else if (own === CANYON) decor.stamp(parts.canyon_wall, multiply(at, scale(0.5, 1.3, 0.5)));
+    else decor.stamp(parts.rock, at);
     // The map leaves them out: from straight above they would look like places to go to.
   };
 
   for (let z = 0; z < height; z += EDGE) {
     for (let x = 0; x < width; x += EDGE) {
-      const own = Object.fromEntries(["solid", "cliff", "sea", "cast"].map((name) => [name, new Builder()])), wide = Math.min(EDGE, width - x), long = Math.min(EDGE, height - z);
+      const own = Object.fromEntries(["solid", "cliff", "decor", "sea", "cast"].map((name) => [name, new Builder()])), wide = Math.min(EDGE, width - x), long = Math.min(EDGE, height - z);
       for (let row = z; row < z + long; row++) for (let col = x; col < x + wide; col++) lay(col, row, own);
       const made = Object.fromEntries(Object.entries(own).map(([name, b]) => [name, b.floats.length ? upload(name === "sea" || name === "cast" ? b : fromAbove(visible(b))) : null]));
       squares.push({ x: x - 0.5, z: z - 0.5, wide, long, ...made });
@@ -377,7 +378,45 @@ function buildGlobe(world, parts, upload, summits = []) {
     return upload(b);
   });
   const chart = Uint8Array.from(world.ground, (ground) => (ground === VOID ? 1 : wet(ground) ? ground - WATER + 3 : 2) * 32 - 1);
-  return { world, high, highAt, gates, squares, decks, chart, spans, plain: upload(fromAbove(plain)) };
+  // Precomputed 4x4 sub-cell water field: R = shore / 1.5, G = brink / 0.5, B = flow.x * 0.5 + 0.5, A = flow.y * 0.5 + 0.5.
+  const fw = width * FIELD_SUB, fh = height * FIELD_SUB, waterField = new Uint8Array(fw * fh * 4);
+  const cellKind = (c, r) => {
+    const g = world.floorAt(c, r);
+    return g === VOID ? 0 : wet(g) ? g - WATER + 2 : 1;
+  };
+  for (let sy = 0; sy < fh; sy++) {
+    for (let sx = 0; sx < fw; sx++) {
+      const fx = (sx + 0.5) / FIELD_SUB - 0.5, fy = (sy + 0.5) / FIELD_SUB - 0.5;
+      const cx = Math.floor(fx + 0.5), cy = Math.floor(fy + 0.5);
+      const wx = fx - cx, wy = fy - cy;
+      let shore = 1.5, brink = 0.5, flowX = 0, flowY = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const k = cellKind(cx + dx, cy + dy);
+        const gx = Math.max(Math.abs(wx - dx) - 0.5, 0), gy = Math.max(Math.abs(wy - dy) - 0.5, 0);
+        if (k === 1) shore = Math.min(shore, Math.hypot(gx, gy));
+        else if (k > 2) {
+          const gxp = Math.max(Math.abs(wx - dx) - 0.44, 0), gyp = Math.max(Math.abs(wy - dy) - 0.44, 0);
+          let share = clamp(1 - Math.hypot(gxp, gyp) * 5, 0, 1);
+          if (dx === 0 && dy === 0) share *= 2;
+          flowX += SIDES[k - 3][0] * share;
+          flowY += SIDES[k - 3][1] * share;
+        }
+      }
+      for (let i = 0; i < 4; i++) {
+        if (cellKind(cx + SIDES[i][0], cy + SIDES[i][1]) === 0) {
+          brink = Math.min(brink, 0.5 - (wx * SIDES[i][0] + wy * SIDES[i][1]));
+        }
+      }
+      const fl = Math.hypot(flowX, flowY);
+      if (fl > 1) { flowX /= fl; flowY /= fl; }
+      const at = (sy * fw + sx) * 4;
+      waterField[at] = Math.round(clamp(shore / 1.5, 0, 1) * 255);
+      waterField[at + 1] = Math.round(clamp(brink / 0.5, 0, 1) * 255);
+      waterField[at + 2] = Math.round((clamp(flowX, -1, 1) * 0.5 + 0.5) * 255);
+      waterField[at + 3] = Math.round((clamp(flowY, -1, 1) * 0.5 + 0.5) * 255);
+    }
+  }
+  return { world, high, highAt, gates, squares, decks, chart, waterField, fw, fh, spans, plain: upload(fromAbove(plain)) };
 }
 
 /** Follows the Cartographer over the endless map, rises until all of it is in sight, and comes down to a star. */
@@ -676,6 +715,13 @@ class TorusStage {
     return false;
   }
 
+  /** Whether a square and its 1-cell border are completely buried under opaque cloud. */
+  isFullyVeiled(col, row, wide, long) {
+    const { world } = this.globe;
+    for (let r = row - 1; r <= row + long; r++) for (let c = col - 1; c <= col + wide; c++) if (this.seen[world.at(c, r)] > 0) return false;
+    return true;
+  }
+
   /** The height of whatever lies at a cell. */
   level(col, row) {
     const kind = this.globe.world.floorAt(col, row), stood = this.footing(col, row);
@@ -710,6 +756,9 @@ export class TorusRenderer {
   #seen;
   #cells;
   #chart;
+  #waterField;
+  #shadow;
+  #cloud = null;
   #lit = "";
   #light = identity();
   crisp = false;
@@ -730,10 +779,45 @@ export class TorusRenderer {
     this.#chart = chart(gl.R8, gl.NEAREST);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RED, gl.UNSIGNED_BYTE, this.globe.chart);
+    this.#waterField = kit.texture(gl.RGBA8, this.globe.fw, this.globe.fh, gl.LINEAR);
+    for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, gl.REPEAT);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.globe.fw, this.globe.fh, gl.RGBA, gl.UNSIGNED_BYTE, this.globe.waterField);
+    const stex = kit.texture(gl.DEPTH_COMPONENT24, TORUS_SHADOW_SIZE, TORUS_SHADOW_SIZE), sframe = gl.createFramebuffer();
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sframe);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, stex, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.#shadow = { texture: stex, frame: sframe };
     this.solid = onTorus(DAY_SOLID);
     this.sea = onTorus(SEA);
     this.veil = onTorus(VEIL);
     this.sky = onTorus(SKY);
+    this.patch = onTorus(PATCH);
+    this.ribbon = onTorus(RIBBON);
+    this.glass = onTorus(GLASS);
+    this.glint = onTorus(GLINT);
+    this.composite = COMPOSITE;
+  }
+
+  #fitCloud(width, height) {
+    const { gl } = this.#kit, cw = Math.max(1, Math.ceil(width / 2)), ch = Math.max(1, Math.ceil(height / 2));
+    if (this.#cloud?.width === cw && this.#cloud?.height === ch) return this.#cloud;
+    if (this.#cloud) {
+      gl.deleteFramebuffer(this.#cloud.frame);
+      gl.deleteTexture(this.#cloud.texture);
+      gl.deleteRenderbuffer(this.#cloud.depth);
+    }
+    const texture = this.#kit.texture(gl.RGBA8, cw, ch, gl.LINEAR), frame = gl.createFramebuffer(), depth = gl.createRenderbuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, cw, ch);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return (this.#cloud = { frame, texture, depth, width: cw, height: ch });
   }
 
   /** Every place at which a box on the map is in view, as [x, z] to move it by. */
@@ -758,7 +842,7 @@ export class TorusRenderer {
 
   /** The sun's view of what lies round a place. It moves by whole dots of the shadow map, so that no edge shimmers. */
   #sunlight([x, z], reach) {
-    const from = [x, 0, z], light = multiply(orthographic(reach, 1, 90), lookAt(from.map((n, i) => n + TO_SUN[i] * 40), from, [0, 1, 0])), dots = SHADOW_SIZE / 2;
+    const from = [x, 0, z], light = multiply(orthographic(reach, 1, 90), lookAt(from.map((n, i) => n + TO_SUN[i] * 40), from, [0, 1, 0])), dots = TORUS_SHADOW_SIZE / 2;
     for (const i of [12, 13]) {
       // Where the middle of the world lies, which must always be the same share of a dot.
       light[i] = Math.round(light[i] * dots) / dots;
@@ -769,10 +853,11 @@ export class TorusRenderer {
   /** `time` is in seconds. The camera has been framed. */
   draw(camera, time) {
     const kit = this.#kit, { gl, bind, program, strip } = kit, { canvas } = gl, { stage, globe, crisp } = this, { view, eye, middle, reach } = camera, { width, height } = canvas;
-    const screen = kit.fit(width, height, crisp), high = camera.risen > 0.5, world = globe.world;
+    const screen = crisp ? null : kit.fit(width, height, crisp), high = camera.risen > 0.5, world = globe.world;
     const list = [];
     for (const square of globe.squares) {
       const { x, z, wide, long } = square;
+      if (!high && camera.risen < 0.05 && stage.isFullyVeiled(x + 0.5, z + 0.5, wide, long)) continue;
       for (const [dx, dz] of this.#spots(view, middle, reach, [x - 0.7, x + wide + 0.7], [-4.5, 2.6], [z - 0.6, z + long + 0.6])) {
         list.push({ square, model: translate(dx, 0, dz), far: Math.hypot(x + wide / 2 + dx - eye[0], z + long / 2 + dz - eye[2]) });
       }
@@ -792,13 +877,13 @@ export class TorusRenderer {
     this.told = { squares: list.length, items: items.length };
 
     // Shadows are drawn anew when something moved, or when the camera has gone a little way.
-    const step = 2, sun = Math.min(high ? 23 : 15.5 * Math.max(camera.far / 19, 0.8), 23), stood = middle.map((n) => Math.round(n / step) * step), key = `${stood} ${sun.toFixed(1)} ${stage.mark}`;
+    const step = 2, sun = Math.min(high ? 23 : 14.5 * Math.max(camera.far / 19, 0.8), 23), stood = middle.map((n) => Math.round(n / step) * step), key = `${stood} ${sun.toFixed(1)} ${stage.mark}`;
     if (key !== this.#lit) {
       this.#lit = key;
       this.#light = this.#sunlight(stood, sun);
       const { program: shadow, at } = program("shadow", SHADOW);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, kit.shadow.frame);
-      gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.#shadow.frame);
+      gl.viewport(0, 0, TORUS_SHADOW_SIZE, TORUS_SHADOW_SIZE);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.useProgram(shadow);
       gl.uniformMatrix4fv(at.uLight, false, this.#light);
@@ -813,15 +898,15 @@ export class TorusRenderer {
       }
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }
-    kit.used();
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, screen.scene.frame);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, screen ? screen.scene.frame : null);
     gl.viewport(0, 0, width, height);
     gl.clearColor(0.2, 0.4, 0.7, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-    bind(0, kit.shadow.texture);
+    bind(0, this.#shadow.texture);
     bind(1, kit.noise);
     bind(CHART, this.#chart);
+    bind(WATER_FIELD, this.#waterField);
     bind(SEEN, this.#seen);
     if (stage.fresh) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, world.width, world.height, gl.RED, gl.UNSIGNED_BYTE, stage.seen);
     bind(CELLS, this.#cells);
@@ -830,7 +915,7 @@ export class TorusRenderer {
     const solid = program("solid torus", this.solid, crisp), use = (own) => {
       gl.useProgram(own.program);
       gl.uniformMatrix4fv(own.at.uView, false, view);
-      for (const [name, value] of [["uShadowMap", 0], ["uNoise", 1], ["uCells", CELLS], ["uChart", CHART], ["uSeen", SEEN]]) if (own.at[name]) gl.uniform1i(own.at[name], value);
+      for (const [name, value] of [["uShadowMap", 0], ["uNoise", 1], ["uCells", CELLS], ["uChart", CHART], ["uWaterField", WATER_FIELD], ["uSeen", SEEN]]) if (own.at[name]) gl.uniform1i(own.at[name], value);
       if (own.at.uLight) gl.uniformMatrix4fv(own.at.uLight, false, this.#light);
       if (own.at.uEye) gl.uniform3fv(own.at.uEye, eye);
       if (own.at.uToLight) gl.uniform3fv(own.at.uToLight, TO_SUN);
@@ -849,9 +934,10 @@ export class TorusRenderer {
     for (const item of items) if (item.alpha === 1) paint(item);
     if (high) for (const [dx, dz] of this.#spots(view, middle, reach, [-0.6, world.width], [-4, 2], [-0.6, world.height])) paint({ mesh: globe.plain, model: translate(dx, 0, dz) });
     else {
-      for (const { square, model } of list) if (square.solid) paint({ mesh: square.solid, model });
       gl.enable(gl.CULL_FACE);
+      for (const { square, model } of list) if (square.solid) paint({ mesh: square.solid, model });
       for (const { square, model } of list) if (square.cliff) paint({ mesh: square.cliff, model });
+      for (const { square, model, far } of list) if (square.decor && far <= 22) paint({ mesh: square.decor, model });
       gl.disable(gl.CULL_FACE);
     }
 
@@ -874,6 +960,9 @@ export class TorusRenderer {
     if (!high) this.#panes(camera, use, time);
 
     gl.enable(gl.BLEND);
+    const spread = (each, size, draw) => {
+      for (const one of each) for (const [dx, dz] of this.#spots(view, middle, reach, [one.at[0] - size(one), one.at[0] + size(one)], [one.at[1] - size(one), one.at[1] + size(one)], [one.at[2] - size(one), one.at[2] + size(one)])) draw(one, [one.at[0] + dx, one.at[1], one.at[2] + dz]);
+    };
     use(solid);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     for (let i = items.length - 1; i >= 0; i--) {
@@ -887,9 +976,7 @@ export class TorusRenderer {
     }
 
     gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
-    const patch = program("patch", PATCH), spread = (each, size, draw) => {
-      for (const one of each) for (const [dx, dz] of this.#spots(view, middle, reach, [one.at[0] - size(one), one.at[0] + size(one)], [one.at[1] - size(one), one.at[1] + size(one)], [one.at[2] - size(one), one.at[2] + size(one)])) draw(one, [one.at[0] + dx, one.at[1], one.at[2] + dz]);
-    };
+    const patch = program("patch torus", this.patch, crisp);
     const lay = ({ size, kind, look, seed = 0 }, at) => {
       gl.uniform4f(patch.at.uAt, ...at, size);
       gl.uniform1i(patch.at.uKind, kind);
@@ -901,7 +988,7 @@ export class TorusRenderer {
     gl.bindVertexArray(strip);
     spread(stage.patches, ({ size }) => size, lay);
 
-    const ribbon = use(program("ribbon", RIBBON));
+    const ribbon = use(program("ribbon torus", this.ribbon, crisp));
     for (const { from, to, wide, kind, bright, start } of stage.beams) {
       const span = [0, 1, 2].map((i) => [Math.min(from[i], to[i]) - wide, Math.max(from[i], to[i]) + wide]);
       for (const [dx, dz] of this.#spots(view, middle, reach, ...span)) {
@@ -920,17 +1007,46 @@ export class TorusRenderer {
     spread(stage.puffs, ({ size }) => size, lay);
 
     // The clouds over what nobody has seen, and round the map. Once there are none left in sight, they cost nothing.
-    const veil = use(program("veil", this.veil, crisp)), t = smooth(0, 1, camera.risen);
-    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-    gl.uniform4f(veil.uAt, middle[0], VEIL.top, middle[1], camera.reach + 12);
-    gl.uniform4f(veil.uFrame, ...middle, world.width / 2 + 0.3, world.height / 2 + 0.3);
-    gl.uniform1f(veil.uEdge, smooth(0.55, 1, camera.risen));
-    // One rises through a layer of cloud to the map.
-    gl.uniform1f(veil.uPuff, camera.still ? 0 : 0.62 * Math.pow(Math.sin(Math.PI * camera.risen), 2));
-    gl.uniform1f(veil.uGrain, mix(0.46, 0.42, t));
-    if (camera.risen > 0 || list.some(({ square: { x, z, wide, long } }) => stage.isVeiled(x + 0.5, z + 0.5, wide, long))) gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    const hasClouds = camera.risen > 0 || list.some(({ square: { x, z, wide, long } }) => stage.isVeiled(x + 0.5, z + 0.5, wide, long));
+    const t = smooth(0, 1, camera.risen);
+    if (hasClouds) {
+      const veil = use(program("veil", this.veil, crisp));
+      gl.uniform4f(veil.uAt, middle[0], VEIL.top, middle[1], camera.reach + 12);
+      gl.uniform4f(veil.uFrame, ...middle, world.width / 2 + 0.3, world.height / 2 + 0.3);
+      gl.uniform1f(veil.uEdge, smooth(0.55, 1, camera.risen));
+      // One rises through a layer of cloud to the map.
+      gl.uniform1f(veil.uPuff, camera.still ? 0 : 0.62 * Math.pow(Math.sin(Math.PI * camera.risen), 2));
+      gl.uniform1f(veil.uGrain, mix(0.46, 0.42, t));
+      if (crisp) {
+        const cloud = this.#fitCloud(width, height);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, screen ? screen.scene.frame : null);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, cloud.frame);
+        gl.blitFramebuffer(0, 0, width, height, 0, 0, cloud.width, cloud.height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, cloud.frame);
+        gl.viewport(0, 0, cloud.width, cloud.height);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, screen ? screen.scene.frame : null);
+        gl.viewport(0, 0, width, height);
+        gl.disable(gl.DEPTH_TEST);
+        gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+        const comp = program("composite torus", this.composite);
+        gl.useProgram(comp.program);
+        bind(WATER_FIELD, cloud.texture);
+        gl.uniform1i(comp.at.uCloud, WATER_FIELD);
+        gl.bindVertexArray(kit.blank);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindVertexArray(strip);
+        gl.enable(gl.DEPTH_TEST);
+      } else {
+        gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+    }
 
-    const glint = use(program("glint", GLINT));
+    const glint = use(program("glint torus", this.glint, crisp));
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.uniform2f(glint.uLens, camera.lensing[0], camera.lensing[5]);
     const grown = mix(1, camera.far / 26, t);
@@ -942,12 +1058,12 @@ export class TorusRenderer {
     });
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    kit.develop(screen);
+    if (screen) kit.develop(screen);
   }
 
   /** The panes of the Standing Mirrors, with the sky in them. */
   #panes({ view, middle, reach }, use, time) {
-    const { gl, program, parts: { pane } } = this.#kit, at = use(program("glass", GLASS));
+    const { gl, program, parts: { pane } } = this.#kit, at = use(program("glass torus", this.glass, this.crisp));
     for (const { model, tone, flash, awake } of this.stage.panes) {
       const [x, y, z] = model.subarray(12, 15);
       for (const [dx, dz] of this.#spots(view, middle, reach, [x - 0.5, x + 0.5], [y, y + 1], [z - 0.5, z + 0.5])) {
@@ -972,8 +1088,10 @@ export class TorusRenderer {
   /** Lets go of everything that is its own. */
   free() {
     const { drop, gl } = this.#kit, gone = (mesh) => { if (mesh) gl.deleteBuffer(mesh.indices); drop(mesh); };
-    for (const { solid, cliff, sea, cast } of this.globe.squares) [solid, cliff, sea, cast].forEach(gone);
+    for (const { solid, cliff, decor, sea, cast } of this.globe.squares) [solid, cliff, decor, sea, cast].forEach(gone);
     [this.globe.plain, ...this.globe.decks].forEach(gone);
-    for (const texture of [this.#cells, this.#seen, this.#chart]) gl.deleteTexture(texture);
+    for (const texture of [this.#cells, this.#seen, this.#chart, this.#waterField, this.#shadow.texture]) gl.deleteTexture(texture);
+    gl.deleteFramebuffer(this.#shadow.frame);
+    if (this.#cloud) { gl.deleteFramebuffer(this.#cloud.frame); gl.deleteTexture(this.#cloud.texture); gl.deleteRenderbuffer(this.#cloud.depth); }
   }
 }

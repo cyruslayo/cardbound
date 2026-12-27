@@ -205,8 +205,7 @@ export class RoomPlay {
     const { blood, game } = this;
     blood.folded_tick(game, ms);
     const events = blood.folded_take_events(game);
-    // Won by the Obelisk is told by the same bit as an Echo that is called, and has a sound of its own.
-    if (events) this.foley.play(events & DEEDS.WIN && this.winKind === 2 ? (events & ~(DEEDS.WIN | DEEDS.ECHO)) | DEEDS.CLAIM : events);
+    if (events) this.foley.play(events);
     // A step at a time, and no further once anything out of the ordinary has happened.
     if (events & (DEEDS.LAUNCH | DEEDS.BUMP | DEEDS.REFLECT | DEEDS.SAIL)) this.halt();
     const state = this.readState();
@@ -265,7 +264,7 @@ export class Pace {
   }
   #resize() {
     // From this width on, Crisp draws a little under one pixel for each of the page's: integrated graphics can not fill more in time.
-    const { canvas } = this, dense = window.devicePixelRatio || 1, ratio = this.crisp ? Math.min(dense, 1) * (canvas.clientWidth > 1440 ? (this.wide ? 0.76 : 0.85) : 1) : Math.min(dense, 2) * this.#sharpness;
+    const { canvas } = this, dense = window.devicePixelRatio || 1, ratio = this.crisp ? Math.min(dense, 1) * (canvas.clientWidth > 1440 ? (this.wide ? 0.80 : 0.85) : 1) : Math.min(dense, 2) * this.#sharpness;
     const width = Math.max(1, Math.round(canvas.clientWidth * ratio)), height = Math.max(1, Math.round(canvas.clientHeight * ratio));
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
   }

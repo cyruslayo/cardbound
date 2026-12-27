@@ -865,6 +865,46 @@ so a lighter picture can seem to take as long. With `--disable-gpu-vsync --disab
 - At the same size the Torus is 0 to 2 ms dearer than in Phase 4.
 - On a page wider than 1440, Crisp now draws the Torus at 0.76 of the page (it was 0.85). Rooms stay at 0.85.
 
+## Performance, art-direction, audio polish & hygiene (Grand Phase 6)
+
+- **`SECRET_WIN` separated from `ECHO`:** in `core/folded_game.blood`, `SECRET_WIN` moved from bit 19 (`524288`, which collided with `ECHO`) to its own dedicated bit 29 (`536870912`). Classic `core/game.blood` is untouched. `web/audio.js` exposes `DEEDS.SECRET_WIN = 536870912` (playing the Obelisk chime on `CLAIM | SECRET_WIN` and suppressing `WIN`), and `web/room_play.js` no longer masks `ECHO`. A new pure-Blood test proves bitwise disjointness and verifies claiming an Obelisk with an Echo active sets `WIN | SECRET_WIN` with `ECHO == 0`. All **533** uncached Blood tests pass with 0 lint findings; `web/cardbound.wasm` is `481,638` bytes.
+- **3-state Sound control & warm DSP mix (`web/audio.js`, `web/folded.js`, `web/studio.js`, `web/index.html`):** `#sound` cycles `Full` → `Foley` → `Muted` (`save.sound`, backward-compatible with legacy `save.muted`). Both `Soundscape` and `Meadow` pass through a `2200 Hz` low-pass ceiling (`Q = 0.55`) with `≥ 12 ms` attacks and soft-knee master limiting (`threshold -3 dB`, `ratio 8`). `STEP`, `PUSH`, and `UNDO` include independent pitch (±4%) and filter (±5%) micro-variation. Offline `OfflineAudioContext` audit verified `0` clips, peak `≤ -9.74 dBFS`, HF > 3.5 kHz `-48.4 to -48.6 dB` relative in ambient, and ambience-vs-foley RMS separation of **`16.55 dB`** (`Meadow`) and **`17.10 dB`** (`Soundscape` Dawn).
+- **Art-direction lock (`assets/refs/*.png`):** three Nano Banana miniature reference sheets (`biome_style_sheet.png`, `hero_turnaround.png`, `landmarks_sheet.png`) guided targeted refinements to `cartographer.js` (terracotta-sienna cloak, 2,692 tris), `citadel_kit.js` (harmonized limestone & pillar bedrock), `gl_folded_shaders.js` (golden sun vs cerulean-indigo shadow fill, inlaid warm-gold `SEAM`), `gl_folded_water.js` (seafoam-teal → cerulean-sapphire), and slimmer `stitch()`. Script versions bumped to `?v=33`.
+- **Torus GPU optimizations (Intel UHD 620, `EXT_disjoint_timer_query_webgl2`):**
+  1. Freeze 3D redraws behind modal overlays (Sanctuary, Journal, Drawer) — Open Sanctuary draws **1 frame** on open, then `0` frames until close.
+  2. Dedicated `1024×1024` dirty-flag cached Torus shadow map (`2048×2048` kept inside Shrines).
+  3. Split `adorn()` sub-islets into distance-culled `square.decor` (`far <= 22`), skipped `isFullyVeiled` squares (`told.squares`: `26 → 16`), enabled `gl.CULL_FACE` on `solid`.
+  4. Static `128×96` `RGBA8` `waterField` texture on unit `7` (`WATER_FIELD = 7`; avoids unit `6` `SEEN`), skipping the 3×3 `chart()` loop, 4 brink fetches, `uRafts`, and Crisp Torus caustics/sparkles.
+  5. Direct-to-backbuffer Crisp Torus using fast `sqrt()` ACES+sRGB `TO_DISPLAY` (`develop: 0.001 ms`), lean matte `DAY_SOLID` fast-path, and half-resolution depth-tested `VEIL` cloud pass (`clouds`: `4.46–5.36 → 2.03 ms`).
+  6. Crisp `>1440px` Torus backing scale raised from **`0.76` (`1459×821`) → `0.80` (`1536×864`, +11% pixels)**.
+
+Per-pass Torus Crisp GPU breakdown on Intel UHD 620 (ms, cached shadow):
+
+| Pass | Phase 5 (`1459×821`, 76%) | Phase 6 (`1459×821`, 76%) | Phase 6 (`1536×864`, 80%) |
+| --- | --- | --- | --- |
+| `shadow` (cached) | 0.001 | 0.002 | 0.002 |
+| `landmarks_props` | 0.710 | 0.722 | 0.665 |
+| `opaque_land` | 6.639 | 4.964 | 4.661 |
+| `water` | 1.884 | 1.392 | 1.365 |
+| `sky_panes` | 0.711 | 0.923 | 0.920 |
+| `beams_fx` | 0.073 | 0.105 | 0.099 |
+| `clouds` (`VEIL` + `glint`) | 4.463 | 2.069 | 2.029 |
+| `develop` | 1.401 | 0.001 | 0.001 |
+| **Total** | **15.88 ms** | **10.18 ms** | **9.74 ms** |
+
+Side-by-side GPU frame times (Intel UHD 620, ms):
+
+| Scene | Resolution / Quality | Phase 5 | Phase 6 |
+| --- | --- | --- | --- |
+| Torus | `1280×800` Crisp (`1280×800`) | 12.6–13.3 | **9.23** |
+| Torus | `1920×1080` Crisp | 15.5–17.2 (76%) | **9.74 (80%, `1536×864`)** |
+| Torus | `1280×800` High | 14.8–14.9 | 20.80 (full res) |
+| Torus | `1920×1080` High | 22.5–26.1 | 28.41 (full res) |
+| Open Sanctuary | `1280×800` & `1920×1080` Crisp | 13.7–19.3 | **~0 (1 frame on open, frozen)** |
+| Room XXX | `1280×800` Crisp (`1280×800`) | 6.3 | **5.38** |
+| Room XXX | `1920×1080` Crisp (`1632×918`) | 6.5–10.9 | **7.67** |
+| Room XXX | `1280×800` High (`1280×800`) | 9.5–9.7 | **8.47** |
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.

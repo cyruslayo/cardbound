@@ -36,7 +36,8 @@ export const glimpse = { rate: 1 };
 async function start() {
   const kept = read(SAVE_KEY), game = read(GAME_KEY), version = new URL(import.meta.url).search;
   const foley = new Foley(playFolded, Meadow), camera = new Camera();
-  foley.setMuted(game.muted === true);
+  const soundMode = ["full", "foley", "muted"].includes(game.sound) ? game.sound : (game.muted === true ? "muted" : "full");
+  foley.setMode(soundMode);
   const [heart, files, ...packs] = await Promise.all([wakeBlood(), fetchModels(FOLDED_MODELS, loadGlb, version), ...PACKS.map((name) => fetch(`./packs/${name}.foldpack${version}`).then((response) => (response.ok ? response.arrayBuffer() : null)).then((data) => data && new Uint8Array(data)).catch(() => null))]);
   const { blood, give } = heart, parts = readFoldedParts(files), play = new RoomPlay({ ...heart, foley, camera, canvas }), links = codes(heart), pace = new Pace(canvas);
   play.renderer = new FoldedRenderer(canvas, parts);
