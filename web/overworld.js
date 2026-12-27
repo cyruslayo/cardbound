@@ -65,6 +65,7 @@ export class Overworld {
   get here() { return this.world.biome[this.state[8]]; }
   isKnown(star) { return (this.view.marks[star] & 3) !== 0; }
   isAwake(star) { return (this.view.marks[star] & 1) !== 0; }
+  isHeard(conch) { return (this.view.marks[this.world.stars.length + conch] & 1) !== 0; }
   resettable() { return this.blood.torus_can_reset(this.handle); }
 
   halt() { this.route = []; this.renderer.stage.target = null; }

@@ -38,6 +38,9 @@ float veiled(vec2 p) {
   c = max(c, uEdge * smoothstep(-0.5, 2.5, max(over.x, over.y)));
   return max(c, uPuff);
 }
+// The grain of the banks lies aslant to the map and to the view, and finer grain aslant to that: else its rows would show as furrows.
+const mat2 ASLANT = mat2(0.79, 0.61, -0.61, 0.79), FINER = mat2(1.13, 2.34, -2.34, 1.13);
+float bank(vec2 q) { return noise(q) * 0.66 + noise(FINER * q + 7.3) * 0.34; }
 void main() {
   vec3 d = normalize(vWorld - uEye), sum = vec3(0.0);
   float left = 1.0;
@@ -46,14 +49,14 @@ void main() {
     vec2 p = uEye.xz + d.xz * ((high - uEye.y) / d.y);
     float c = veiled(p);
     if (c < 0.03) continue;
-    vec2 q = p * uGrain + vec2(uTime * 0.045, uTime * 0.018);
-    float big = noise(q), small = noise(q * 2.6 + 7.3), puff = big * 0.66 + small * 0.34;
+    vec2 q = ASLANT * p * uGrain + vec2(0.55, -0.35) * deep + vec2(uTime * 0.045, uTime * 0.018);
+    float puff = bank(q);
     float body = puff - mix(0.58, 0.10, sqrt(deep)) - (1.0 - c) * 1.25;
     if (body <= 0.0) continue;
-    float toward = noise(q + vec2(-0.34, 0.20)) * 0.66 + noise(q * 2.6 + 7.3 + vec2(-0.5, 0.3)) * 0.34;
+    float toward = bank(q + vec2(-0.15, 0.36));
     float lit = clamp(0.66 + (puff - toward) * 2.3 - deep * 0.55, 0.0, 1.0);
     vec3 cloud = mix(vec3(0.46, 0.60, 0.96), vec3(1.86, 1.62, 1.34), lit * lit * (3.0 - 2.0 * lit));
-    float share = smoothstep(0.0, 0.30, body) * left;
+    float share = smoothstep(0.0, 0.34, body) * left;
     sum += cloud * share;
     left -= share;
     if (left < 0.03) break;

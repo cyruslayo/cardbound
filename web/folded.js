@@ -6,7 +6,7 @@ import { DEEDS, Foley, Meadow, playFolded } from "./audio.js";
 import { Camera } from "./gl_camera.js";
 import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
 import { loadGlb } from "./gl_gltf.js";
-import { apply, smooth } from "./gl_math.js";
+import { apply, smooth as eased } from "./gl_math.js";
 import { TORUS_MODELS, readTorusParts } from "./gl_torus.js";
 import { LETTERS, fillJournal } from "./journal_folded.js";
 import { Overworld, WAYS } from "./overworld.js";
@@ -390,8 +390,9 @@ async function start() {
   let place = "", saved = "", told = false;
   /** Everything round the picture that follows from where the Cartographer stands. */
   function showWorld(events) {
-    const { state } = world, voice = state[11], awake = world.world.stars.filter((_, i) => world.isAwake(i)).length;
-    if (events & DEEDS.VOICE) whisper(world.world.conches[voice].voice);
+    const { state } = world, awake = world.world.stars.filter((_, i) => world.isAwake(i)).length;
+    // Goes by what was heard, and not by where one stands: a frame can be long enough to have walked on.
+    if (events & DEEDS.VOICE) world.world.conches.forEach(({ voice }, i) => { if (world.isHeard(i) && !save.lore.includes(voice)) whisper(voice); });
     if (!ui.whisper.hidden && performance.now() > hushed) ui.whisper.hidden = true;
     if (events && !state[5] || events & (DEEDS.VOICE | DEEDS.UNVEIL)) stash();
     const settled = !passage && !chart, star = settled ? world.star : -1, hinge = settled && state[9] === 2, land = LANDS[world.here];
@@ -655,8 +656,8 @@ async function start() {
   function travelOn(ms) {
     const { down } = passage, was = passage.t, t = (passage.t = calm.matches ? 1 : Math.min(was + ms / 440, 1)), half = 0.52, deep = down ? t : 1 - t;
     if (was < half && t >= half || calm.matches) cross(!down);
-    if (outside) world.camera.dive = { to: world.heart(), t: smooth(0, half, deep) };
-    camera.approach = outside ? 1 : 1 - 0.36 * (1 - smooth(half, 1, deep));
+    if (outside) world.camera.dive = { to: world.heart(), t: eased(0, half, deep) };
+    camera.approach = outside ? 1 : 1 - 0.36 * (1 - eased(half, 1, deep));
     ui.mist.style.opacity = t === 1 ? 0 : Math.pow(1 - Math.min(Math.abs(deep - half) / 0.3, 1), 0.8).toFixed(3);
     if (t < 1) return;
     world.camera.dive = null;

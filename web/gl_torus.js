@@ -503,9 +503,9 @@ class TorusStage {
     return high;
   }
 
-  /** `view` is what Blood tells: { state, things, shafts, cells, marks }. `cover` is 1 while the clouds are to part slowly, and 0 to have them gone at once. */
+  /** `view` is what Blood tells: { state, things, shafts, cells, marks }. `slowly`: whether clouds take their time to part. */
   pose({ state, things, shafts, cells, marks }, ms, time, slowly = true) {
-    const { globe, parts } = this, { world } = globe, { width, height } = world, ease = (speed) => (this.still ? 1 : 1 - Math.exp(-ms / speed));
+    const { globe, parts } = this, { world } = globe, { width, height } = world, ease = (speed) => (this.still ? 1 : 1 - Math.exp(-ms / speed)), clearing = this.#cleared(cells);
     const items = (this.items = []);
     this.beams = [];
     this.patches = [];
@@ -521,7 +521,7 @@ class TorusStage {
       this.light[i] += (lit - this.light[i]) * ease(90);
       if (Math.abs(lit - this.light[i]) < 0.004) this.light[i] = lit;
       this.cells[i * 4 + 3] = Math.round(this.light[i] * 255);
-      const clear = (cells[i] >> 2) & 1, was = this.parted[i];
+      const clear = clearing[i], was = this.parted[i];
       const now = was < 0 || !slowly || this.still ? clear : was + clamp(clear - was, -1, ms / 1500);
       if (now !== was) { this.parted[i] = now; this.seen[i] = Math.round(smooth(0, 1, now) * 255); this.fresh = true; }
     }
@@ -630,6 +630,22 @@ class TorusStage {
     this.#splashes = this.#splashes.filter(({ age }) => age < 1);
     for (const [cell, strength] of [[this.hover, 0.55], [this.target, 1]]) if (cell) this.patches.push({ at: [cell.col, this.level(cell.col, cell.row) + 0.035, cell.row], size: 0.5, kind: 1, look: [1.3, 1.05, 0.55, strength] });
     this.mark = `${items.filter(({ shadow }) => shadow).map(({ model }) => Array.from(model, (n) => n.toFixed(3)).join()).join(";")}`;
+  }
+
+  #apart = new Uint8Array(0);
+  #parting = new Uint8Array(0);
+  /** Which cells are free of cloud: those that the rules say, and what little would be left between two of them, as no bank is so thin. */
+  #cleared(cells) {
+    const { world } = this.globe, { width, height } = world, own = this.#parting.length ? this.#parting : (this.#parting = new Uint8Array(cells.length).fill(2));
+    let same = true;
+    for (let i = 0; i < cells.length; i++) { const now = (cells[i] >> 2) & 1; if (own[i] !== now) { own[i] = now; same = false; } }
+    if (same) return this.#apart;
+    const out = own.slice(), reach = (col, row, dx, dy) => { for (let k = 1; k <= 3; k++) if (own[world.at(col + dx * k, row + dy * k)]) return k; return 9; };
+    for (let row = 0; row < height; row++) for (let col = 0; col < width; col++) {
+      if (own[row * width + col]) continue;
+      if (reach(col, row, 1, 0) + reach(col, row, -1, 0) <= 4 || reach(col, row, 0, 1) + reach(col, row, 0, -1) <= 4) out[row * width + col] = 1;
+    }
+    return (this.#apart = out);
   }
 
   /** Whether any cloud is left over a square, or right beside it. */
