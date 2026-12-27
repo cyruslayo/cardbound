@@ -152,6 +152,23 @@ cast rays. `lighthouse` has 678 triangles, `foundry_anvil` 438, `confluence_cair
 - The boulder's moss is a small cap. The first one covered the whole crown, and in the game it looked like a bush.
 - To build only these: `node assets/baku/build.mjs archipelago_kit shoals_kit`. The older models were not rebuilt.
 
+## The landmarks of the overworld (Grand Phase 3)
+
+`assets/baku/torus_props.js` builds one file, `web/assets/torus_props.glb`: 2,002 triangles, 156,412 bytes. `build.mjs` refuses more than 2,200.
+
+| Piece | Triangles | What it is |
+| --- | --- | --- |
+| spire | 644 | The Compass Spire, with its lantern of brass |
+| needle | 76 | Its needle, which the game turns |
+| pedestal | 216 | The compass under a star |
+| bloom | 64 | The star itself: rose while it sleeps, gold once it is awake |
+| conch | 324 | A Resonant Conch, on its plaque of brass |
+| arch | 582 | The Antipode Arch, a leg for each of the four lands |
+| keystone | 96 | Its keystone, which the game lights |
+
+- Shade in the corners is cast by rays, and kept in the colours. Every base stands at 0.
+- To build only this: `node assets/baku/build.mjs torus_props`. The other models were not rebuilt, and are the same to the byte.
+
 ## Quirks
 
 - `budget.textures: 0` is refused: `budget.textures must be a positive integer`. Leave it out.

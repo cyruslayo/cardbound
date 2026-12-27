@@ -387,14 +387,16 @@ async function start() {
     put(you, { col: world.state[0], row: world.state[1] }, 0.2);
   }
 
-  let place = "", saved = "", told = false;
+  let place = "", saved = "", told = false, stirred = false;
   /** Everything round the picture that follows from where the Cartographer stands. */
   function showWorld(events) {
     const { state } = world, awake = world.world.stars.filter((_, i) => world.isAwake(i)).length;
     // Goes by what was heard, and not by where one stands: a frame can be long enough to have walked on.
     if (events & DEEDS.VOICE) world.world.conches.forEach(({ voice }, i) => { if (world.isHeard(i) && !save.lore.includes(voice)) whisper(voice); });
     if (!ui.whisper.hidden && performance.now() > hushed) ui.whisper.hidden = true;
-    if (events && !state[5] || events & (DEEDS.VOICE | DEEDS.UNVEIL)) stash();
+    // Kept as soon as everything has come to rest, and at once if something was found.
+    if (events || state[5]) stirred = true;
+    if (stirred && !state[5] || events & (DEEDS.VOICE | DEEDS.UNVEIL)) { stirred = Boolean(state[5]); stash(); }
     const settled = !passage && !chart, star = settled ? world.star : -1, hinge = settled && state[9] === 2, land = LANDS[world.here];
     const key = [star, hinge, chart, land, awake, state[7], state[12], world.resettable(), star >= 0 && world.isAwake(star), state[5] && hinge].join();
     if (key === place) return;
@@ -433,6 +435,9 @@ async function start() {
     told = save.lore.length;
     keep();
   }
+
+  addEventListener("pagehide", stash);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stash(); });
 
   /** Shown once the Cartographer has come to rest on the star. */
   function celebrate(state) {

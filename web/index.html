@@ -141,6 +141,8 @@
       #cast button { flex: 0 1 auto; min-width: 0; padding-inline: 9px; font-size: 14px; }
       #tools button { flex: 1 1 auto; gap: 5px; padding-inline: 7px; font-size: 14px; }
       #hint { font-size: 14px; }
+      /* The letter needs that place, and matters more. */
+      body:has(#whisper:not([hidden])) #hint { visibility: hidden; }
       #act { font-size: 16px; padding-inline: 13px 17px; }
       #whisper { bottom: calc(var(--bar, 60px) + 24px); width: auto; right: var(--side); }
       #act:not([hidden]) ~ #whisper { bottom: calc(var(--bar, 60px) + 88px); }

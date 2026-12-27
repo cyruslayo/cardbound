@@ -343,9 +343,7 @@ function buildGlobe(world, parts, upload, summits = []) {
     if (own === ARCHIPELAGO || own === CITADEL) for (const [i, name] of ["cypress", "pine"].entries()) solid.stamp(parts[name], multiply(at, translate(i ? 0.22 : -0.2, 0, i ? 0.1 : -0.15), scale(0.75 + 0.3 * chance(col, row, 55 + i))));
     else if (own === CANYON) solid.stamp(parts.canyon_wall, multiply(at, scale(0.5, 1.3, 0.5)));
     else solid.stamp(parts.rock, at);
-    plain.colour = paving[own].map((c) => c * 0.8);
-    plain.surface = 8;
-    plain.at(at, () => block(plain, [-0.5, 0.5], [-0.9, 0], [-0.5, 0.5], [0.9, 0]));
+    // The map leaves them out: from straight above they would look like places to go to.
   };
 
   for (let z = 0; z < height; z += EDGE) {

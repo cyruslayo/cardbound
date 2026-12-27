@@ -718,6 +718,45 @@ cannot be solved without. `blood test` fails if a stored par is not the exact sh
 
   The GPU changes its own clock with the load, so a bigger picture does not always take longer. Compare the columns roughly.
 
+## The overworld (Grand Phase 3)
+
+The map of 32 by 24 cells has no edges: column 31 lies beside column 0, and row 23 beside row 0. All of its rules are in Blood.
+
+| File | What is in it |
+| --- | --- |
+| `core/torus_world.blood` | The world: its grounds, lands, stars, conches, things and bridges, and how to go round its edges |
+| `core/torus_atlas.blood` | The one drawn world |
+| `core/torus_rules.blood` | Light, pushes, reflections, bridges: the rules of the rooms, on a map that wraps |
+| `core/torus_game.blood` | A play: motion, undo, reset, clouds, whispers, stars that wake |
+| `core/torus_survey.blood` | What can be come to with some of the laws switched off. Only tests use it |
+| `core/torus_api.blood` | The exports, and the format of a saved play |
+| `web/overworld.js` | Keys, taps, routes and frame times to Blood, and its numbers back |
+| `web/gl_torus.js`, `web/gl_torus_shaders.js` | The renderer, the banks of cloud and the glint of a star |
+| `web/journal_folded.js` | The seven letters, and the compass |
+
+- **Blood tells two places**: the cell of the map, and an endless place that never jumps (`lifted`). The camera follows the endless one, and the renderer draws each square of the map at every
+  image that is in sight. So there is no seam to hide.
+- What is drawn on the map repeats with it. The clouds, the swell and the falls do not: their noise runs over the endless plane.
+- Saved in `folded_atlas_v1`, beside what was there: `world` (Blood's bytes as base64, refused if they are not from this very world), `lore` and `read` (conches). Which stars are awake follows from
+  `best`, so older saves need no change.
+- **Triangles cost more than pixels on the UHD 620.** The first version drew 408,000 triangles a frame, took 27 ms, and took nearly as long at 640x360. Three things brought it down to 117,000: leaving out faces that no view can ever show,
+  an index with each corner once, and corners packed in 32 bytes instead of 52 (`pack` in `gl_torus.js`).
+- An element with an `id` is also a global: a mistaken `view` in a module was not an error until it was used, as `<main id="view">` is a window property of that name.
+- A play is saved whenever everything comes to rest, and on `pagehide`. Saving only on events missed most pushes.
+
+Checked with a clock moved by hand: over both edges, the picture never changes more from one frame to the next than elsewhere, and a whole lap further on every stone and shadow is the same to the pixel.
+
+GPU ms / fps, headless Edge, Intel UHD 620:
+
+| Scene | 1280x800 Crisp | 1280x800 High | 1920x1080 Crisp | 1920x1080 High |
+| --- | --- | --- | --- | --- |
+| Overworld, at the start under clouds | 10.3 / 60 | 10.9 / 60 | 9.8 / 60 | 12.8 / 60, 1536 wide |
+| Overworld, clouds gone | 9.3 / 60 | 13.1 / 60 | 7.3 / 60 | 9.4 / 60, 1536 wide |
+| Tapestry Map | 9.4 / 60 | 13.7 / 60 | 8.7 / 60 | 14.2 / 56, 1344 wide |
+| Room XII | 5.1 / 60 | 10.1 / 60 | 8.3 / 60 | 12.9 / 56, 1728 wide |
+
+  The dearest place found in Crisp at 1920x1080 is the Canyons, with 10.1 ms. Crisp draws 1632 wide there, as before.
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.
