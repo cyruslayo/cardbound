@@ -1,0 +1,102 @@
+// What only the overworld draws: the banks of cloud over what nobody has seen yet, and the glint of a star.
+
+import { HAZE } from "./gl_folded_shaders.js";
+import { HEAD, NOISE } from "./gl_shaders.js";
+
+/** How high the banks reach, and how deep they go. */
+const TOP = 1.15, FOOT = -2.4;
+
+// A sheet over the whole view, at the height of the tops of the clouds. Each pixel looks down through a few decks, so that a bank has a side
+// as well as a top, and whatever stands taller than it looks out.
+export const VEIL = {
+  top: TOP,
+  vertex: `${HEAD}
+layout(location = 0) in vec2 aPlace;
+uniform mat4 uView;
+uniform vec4 uAt;       // The middle, and half its size.
+out vec3 vWorld;
+void main() {
+  vWorld = vec3(uAt.x + aPlace.x * uAt.w, uAt.y, uAt.z + (aPlace.y * 2.0 - 1.0) * uAt.w);
+  gl_Position = uView * vec4(vWorld, 1.0);
+}`,
+  fragment: `${HEAD}
+in vec3 vWorld;
+uniform sampler2D uSeen;  // For each cell of the map, how far its cloud has parted.
+uniform vec3 uEye;
+uniform vec4 uFrame;      // The part of the endless map that is shown clearly: its middle, and half its size.
+uniform float uTime, uEdge, uPuff, uGrain; // uEdge: how much of a frame of cloud there is. uPuff: cloud everywhere.
+out vec4 outColour;
+${NOISE}${HAZE}
+#ifdef CRISP
+const int DECKS = 4;
+#else
+const int DECKS = 6;
+#endif
+float veiled(vec2 p) {
+  float c = 1.0 - texture(uSeen, (p + 0.5) / vec2(textureSize(uSeen, 0))).r;
+  vec2 over = abs(p - uFrame.xy) - uFrame.zw;
+  c = max(c, uEdge * smoothstep(-0.5, 2.5, max(over.x, over.y)));
+  return max(c, uPuff);
+}
+void main() {
+  vec3 d = normalize(vWorld - uEye), sum = vec3(0.0);
+  float left = 1.0;
+  for (int i = 0; i < DECKS; i++) {
+    float deep = float(i) / float(DECKS - 1), high = mix(${TOP.toFixed(2)}, ${FOOT.toFixed(2)}, deep * deep);
+    vec2 p = uEye.xz + d.xz * ((high - uEye.y) / d.y);
+    float c = veiled(p);
+    if (c < 0.03) continue;
+    vec2 q = p * uGrain + vec2(uTime * 0.045, uTime * 0.018);
+    float big = noise(q), small = noise(q * 2.6 + 7.3), puff = big * 0.66 + small * 0.34;
+    float body = puff - mix(0.58, 0.10, sqrt(deep)) - (1.0 - c) * 1.25;
+    if (body <= 0.0) continue;
+    float toward = noise(q + vec2(-0.34, 0.20)) * 0.66 + noise(q * 2.6 + 7.3 + vec2(-0.5, 0.3)) * 0.34;
+    float lit = clamp(0.66 + (puff - toward) * 2.3 - deep * 0.55, 0.0, 1.0);
+    vec3 cloud = mix(vec3(0.46, 0.60, 0.96), vec3(1.86, 1.62, 1.34), lit * lit * (3.0 - 2.0 * lit));
+    float share = smoothstep(0.0, 0.30, body) * left;
+    sum += cloud * share;
+    left -= share;
+    if (left < 0.03) break;
+  }
+  // Nothing at all shows through the heart of a bank.
+  vec2 ground = uEye.xz - d.xz * (uEye.y / d.y);
+  float heart = smoothstep(0.75, 1.0, veiled(ground)) * left;
+  sum += vec3(0.50, 0.65, 0.98) * heart;
+  left -= heart;
+  float a = 1.0 - left;
+  if (a < 0.004) discard;
+  #ifdef TORUS
+  sum = hazed(sum / a, -d, length(vWorld - uEye)) * a;
+  #endif
+  outColour = vec4(sum, a);
+}`,
+};
+
+// A star, seen from anywhere: it always faces the camera.
+export const GLINT = {
+  vertex: `${HEAD}
+layout(location = 0) in vec2 aPlace;
+uniform mat4 uView;
+uniform vec4 uAt;       // The middle, and half its size.
+uniform vec2 uLens;
+out vec2 vPlace;
+void main() {
+  vPlace = vec2(aPlace.x, aPlace.y * 2.0 - 1.0);
+  gl_Position = uView * vec4(uAt.xyz, 1.0);
+  gl_Position.xy += vPlace * uLens * uAt.w;
+}`,
+  fragment: `${HEAD}
+in vec2 vPlace;
+uniform vec4 uLook;     // Colour, and brightness.
+uniform float uTime, uSeed;
+out vec4 outColour;
+float flare(vec2 p, float thin) { return exp(-abs(p.x) * thin) * exp(-abs(p.y) * 4.2) + exp(-abs(p.y) * thin) * exp(-abs(p.x) * 4.2); }
+void main() {
+  float beat = 0.5 + 0.5 * sin(uTime * 2.1 + uSeed * 5.0), r = length(vPlace);
+  vec2 turned = mat2(0.7071, 0.7071, -0.7071, 0.7071) * vPlace;
+  float light = flare(vPlace, 34.0) * (0.75 + 0.35 * beat) + flare(turned * 1.7, 30.0) * (0.55 - 0.3 * beat) + exp(-r * r * 26.0) * 0.8 + exp(-r * 5.5) * 0.28;
+  light *= smoothstep(1.0, 0.55, r) * uLook.a;
+  float white = exp(-r * r * 60.0);
+  outColour = vec4(mix(uLook.rgb, vec3(1.0), white * 0.7) * light * 1.6, light * 0.3);
+}`,
+};

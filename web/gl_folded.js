@@ -15,26 +15,27 @@ export const VOID = 0, FLOOR = 1, WALL = 2, PILLAR = 3, EXIT = 4, PLATE = 5, GIL
 /** Still water, and each kind that runs, north, east, south and west. */
 export const isWet = (floor) => floor >= WATER;
 const LEFT_FLAP = 1, PUSH_BLOCK = 3, MIRROR_SLASH = 4, MIRROR_BACK = 5, EMITTER = 6, MIRROR_VERT = 7, MIRROR_HORIZ = 8, ECHO_VERT = 9, ECHO_HORIZ = 10, BOULDER = 11, RAFT = 12;
-const PREFIXES = ["citadel_", "canyon_", "archipelago_", "shoals_"];
+export const PREFIXES = ["citadel_", "canyon_", "archipelago_", "shoals_"];
 const CITADEL = 0, ARCHIPELAGO = 2, SHOALS = 3;
 export const CARTOGRAPHER = 0, MASON = 1, WRAITH = 2;
 // Places in what `folded_read_state` writes.
 const CAST = 16, PROPS = 34, RAYS = 130, LIT = 514, PITCH = 16;
 
-const SHADOW_SIZE = 2048, PICTURE = 2, GLOW = 3, CELLS = 4, CHART = 5;
-const TO_SUN = normalize([-0.58, 0.74, 0.34]);
+export const SHADOW_SIZE = 2048, CELLS = 4, CHART = 5;
+const PICTURE = 2, GLOW = 3;
+export const TO_SUN = normalize([-0.58, 0.74, 0.34]);
 /** How thick a tile is, how far a folded flap lies above the floor round it, and the height it turns about. */
-const TILE = 0.12, LIP = 0.06, HINGE = LIP / 2 - TILE;
+export const TILE = 0.12, LIP = 0.06, HINGE = LIP / 2 - TILE;
 /** How high beams run. */
-const BEAM_HIGH = 0.33;
+export const BEAM_HIGH = 0.33;
 const TONES = [[1, 0.66, 0.16], [0.06, 0.92, 0.36], [0.5, 0.18, 1], [1, 0.07, 0.1]];
 const RINGS = [[1.25, 0.6, 0.02], [1.35, 0.26, 0.02], [0.02, 0.75, 1.05]];
 const WHITE = [1, 1, 1];
-const SILVER = [0.84, 0.94, 1.06], AMETHYST = [0.80, 0.58, 1.12];
+export const SILVER = [0.84, 0.94, 1.06], AMETHYST = [0.80, 0.58, 1.12];
 /** How high the tops of things in the water are: a sunken boulder, a stepping stone, and the deck of a raft. */
-const SUNK = -0.56, BOULDER_TOP = 0.08, ROCK = -0.27, ROCK_TOP = 0.01, RAFT_LOW = LEVEL - 0.07, DECK = RAFT_LOW + 0.165;
+export const SUNK = -0.56, BOULDER_TOP = 0.08, ROCK = -0.27, ROCK_TOP = 0.01, RAFT_LOW = LEVEL - 0.07, DECK = RAFT_LOW + 0.165;
 /** Where the middle of a mirror's pane is, which way it faces, and how small the world in it looks. */
-const PANE = [0.235, 0.43, 0], PANE_FACES = [0.868, 0.497, 0], IN_GLASS = 0.36;
+export const PANE = [0.235, 0.43, 0], PANE_FACES = [0.868, 0.497, 0], IN_GLASS = 0.36;
 
 export const FOLDED_MODELS = ["cartographer", "mason", "wraith", "citadel_kit", "canyon_kit", "arch_kit", "archipelago_kit", "shoals_kit"];
 
@@ -58,15 +59,41 @@ export function readFoldedParts(models) {
 }
 
 /** Always the same number from 0 to 1 for the same place. */
-const chance = (...n) => { const x = Math.sin(n.reduce((sum, v, i) => sum + v * (12.9898 + i * 65.137), 4.1)) * 43758.5453; return x - Math.floor(x); };
-const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+export const chance = (...n) => { const x = Math.sin(n.reduce((sum, v, i) => sum + v * (12.9898 + i * 65.137), 4.1)) * 43758.5453; return x - Math.floor(x); };
+export const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 
 /** The same triangles from the top down. A camera looks down on them, so what is hidden is found to be so before it is shaded. */
-function fromAbove({ floats }) {
+export function fromAbove({ floats }) {
   const long = STRIDE * 3, count = floats.length / long, high = Float32Array.from({ length: count }, (_, i) => floats[i * long + 1] + floats[i * long + STRIDE + 1] + floats[i * long + STRIDE * 2 + 1]);
   const all = Float32Array.from(floats), out = new Float32Array(floats.length);
   Array.from({ length: count }, (_, i) => i).sort((a, b) => high[b] - high[a]).forEach((from, to) => out.set(all.subarray(from * long, (from + 1) * long), to * long));
   return { floats: out };
+}
+
+/** A box whose corners all have the same place, for its roughness and metalness, or its place along a seam. */
+export function block(b, [x0, x1], [y0, y1], [z0, z1], place) {
+  const p = (x, y, z) => [x ? x1 : x0, y ? y1 : y0, z ? z1 : z0];
+  for (const [n, a, c, d, e] of [
+    [[0, 1, 0], [0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]], [[0, 0, 1], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], [[0, 0, -1], [1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]],
+    [[1, 0, 0], [1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]], [[-1, 0, 0], [0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]],
+  ]) for (const corner of [a, c, d, a, d, e]) b.corner(p(...corner), n, place);
+}
+
+/** A run of golden thread along x: a cord, stitches across it, and tails that hang down the cliff where it ends in the open. */
+export function stitch(b, matrix, open, from) {
+  b.surface = SEAM;
+  b.colour = [1, 1, 1];
+  b.glow = 0;
+  b.at(matrix, () => {
+    block(b, [-0.5, 0.5], [-0.05, 0.026], [-0.034, 0.034], [from, 0]);
+    for (let i = 0; i < 5; i++) b.at(multiply(translate(-0.4 + i * 0.2, 0, 0), turn(i % 2 ? 0.5 : -0.5)), () => block(b, [-0.028, 0.028], [-0.03, 0.04], [-0.17, 0.17], [from + i * 0.2, 0]));
+    open.forEach((is, i) => {
+      if (!is) return;
+      const end = i ? 0.5 : -0.5;
+      block(b, [end - 0.03, end + 0.03], [-0.62, 0.016], [-0.022, 0.022], [from + i, 0]);
+      for (let k = 0; k < 3; k++) block(b, [end - 0.035, end + 0.035], [-0.14 - k * 0.18, -0.1 - k * 0.18], [-0.11, 0.11], [from + i + k * 0.2, 0]);
+    });
+  });
 }
 
 /** The island of one room: its meshes, and where everything in it stands. */
@@ -190,7 +217,7 @@ class Island {
             if (folded && !cols.some((c) => this.landing(c))) continue;
             const group = folded ? "back" : cols.some((c) => this.onFlap(c)) ? "top" : cols.some((c) => this.landing(c)) ? "covered" : "base";
             const open = [-1, 1].map((way) => look(col + z * way, row + x * way) === VOID && look(col + x + z * way, row + z + x * way) === VOID);
-            this.#stitch(this.groups[group].floor, multiply(translate(col + x / 2 - this.half[0], isWet(look(col, row)) && isWet(look(col + x, row + z)) ? LEVEL + 0.035 : 0, row + z / 2 - this.half[1]), turn(x ? Math.PI / 2 : 0)), open, col * 3 + row, x === 1);
+            stitch(this.groups[group].floor, multiply(translate(col + x / 2 - this.half[0], isWet(look(col, row)) && isWet(look(col + x, row + z)) ? LEVEL + 0.035 : 0, row + z / 2 - this.half[1]), turn(x ? Math.PI / 2 : 0)), open, col * 3 + row, x === 1);
           }
         }
       }
@@ -204,36 +231,10 @@ class Island {
       b.surface = 8;
       for (let row = 0; row < height; row++) {
         if (floor(inner, row) === VOID || floor(outer, row) === VOID) continue;
-        for (const z of [-0.3, 0.3]) this.#block(b, [this.hinge - 0.05, this.hinge + 0.05], [-0.1, 0.022], [row - this.half[1] + z - 0.09, row - this.half[1] + z + 0.09], [0.3, 1]);
+        for (const z of [-0.3, 0.3]) block(b, [this.hinge - 0.05, this.hinge + 0.05], [-0.1, 0.022], [row - this.half[1] + z - 0.09, row - this.half[1] + z + 0.09], [0.3, 1]);
       }
     }
     for (const group of Object.values(this.groups)) for (const name of ["floor", "walls", "cliff", "sea"]) group[name] = group[name].floats.length ? upload(fromAbove(group[name])) : null;
-  }
-
-  /** A box whose corners all have the same place, for its roughness and metalness, or its place along a seam. */
-  #block(b, [x0, x1], [y0, y1], [z0, z1], place) {
-    const p = (x, y, z) => [x ? x1 : x0, y ? y1 : y0, z ? z1 : z0];
-    for (const [n, a, c, d, e] of [
-      [[0, 1, 0], [0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]], [[0, 0, 1], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], [[0, 0, -1], [1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]],
-      [[1, 0, 0], [1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]], [[-1, 0, 0], [0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]],
-    ]) for (const corner of [a, c, d, a, d, e]) b.corner(p(...corner), n, place);
-  }
-
-  /** A run of golden thread along x: a cord, stitches across it, and tails that hang down the cliff where it ends in the open. */
-  #stitch(b, matrix, open, from) {
-    b.surface = SEAM;
-    b.colour = [1, 1, 1];
-    b.glow = 0;
-    b.at(matrix, () => {
-      this.#block(b, [-0.5, 0.5], [-0.05, 0.026], [-0.034, 0.034], [from, 0]);
-      for (let i = 0; i < 5; i++) b.at(multiply(translate(-0.4 + i * 0.2, 0, 0), turn(i % 2 ? 0.5 : -0.5)), () => this.#block(b, [-0.028, 0.028], [-0.03, 0.04], [-0.17, 0.17], [from + i * 0.2, 0]));
-      open.forEach((is, i) => {
-        if (!is) return;
-        const end = i ? 0.5 : -0.5;
-        this.#block(b, [end - 0.03, end + 0.03], [-0.62, 0.016], [-0.022, 0.022], [from + i, 0]);
-        for (let k = 0; k < 3; k++) this.#block(b, [end - 0.035, end + 0.035], [-0.14 - k * 0.18, -0.1 - k * 0.18], [-0.11, 0.11], [from + i + k * 0.2, 0]);
-      });
-    });
   }
 
   /** Where each group is with the flap turned by `p`, from 0 to 1. */
@@ -620,6 +621,17 @@ export class FoldedRenderer {
     this.#bind(CHART, this.#chart);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 16, 24, gl.RED, gl.UNSIGNED_BYTE, this.stage.island.chart);
+  }
+
+  /** What the overworld is drawn with too: the same canvas, programs, shadow map and picture. */
+  lend() {
+    return {
+      gl: this.#gl, parts: this.#parts, corners: this.corners, strip: this.#strip, blank: this.#blank, noise: this.#noise, shadow: this.#shadow,
+      program: (...asked) => this.#program(...asked), upload: (builder) => this.#upload(builder), texture: (...asked) => this.#texture(...asked), drop: (mesh) => this.#drop(mesh),
+      bind: (unit, texture) => this.#bind(unit, texture), fit: (width, height, crisp) => { this.crisp = crisp; return this.#fit(width, height); }, develop: (screen) => this.#develop(screen),
+      /** To be called by whoever has drawn on the shadow map. */
+      used: () => { this.#marked = null; },
+    };
   }
 
   #drop(cut) {

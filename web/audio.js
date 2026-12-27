@@ -432,8 +432,10 @@ export class Foley {
 
 // ---- The Folded Atlas ----
 
-// Event bits, matching core/folded_game.blood.
-export const DEEDS = { STEP: 1, BUMP: 2, PUSH: 4, HEAVE: 8, PHASE: 16, LAUNCH: 32, FOLD: 64, PINNED: 128, SWAP: 256, UNDO: 512, RESET: 1024, WIN: 2048, GILDED: 4096, CRIMSON: 8192, UMBRAL: 16384, MIST: 32768, SPLASH: 65536, SAIL: 131072, REFLECT: 262144, ECHO: 524288, ECHO_GONE: 1048576, DULL: 2097152 };
+// Event bits, matching core/folded_game.blood and core/torus_game.blood.
+export const DEEDS = { STEP: 1, BUMP: 2, PUSH: 4, HEAVE: 8, PHASE: 16, LAUNCH: 32, FOLD: 64, PINNED: 128, SWAP: 256, UNDO: 512, RESET: 1024, WIN: 2048, GILDED: 4096, CRIMSON: 8192, UMBRAL: 16384, MIST: 32768, SPLASH: 65536, SAIL: 131072, REFLECT: 262144, ECHO: 524288, ECHO_GONE: 1048576, DULL: 2097152, VOICE: 4194304, UNVEIL: 8388608, ARRIVE: 16777216, UNSEAL: 33554432,
+  // These two are the shell's own: down into a star, and up over the map.
+  DIVE: 67108864, RISE: 134217728 };
 
 /** The sounds of the sunlit islands, for one input's events. */
 export function playFolded(ctx, out, events, now = ctx.currentTime) {
@@ -537,6 +539,23 @@ export function playFolded(ctx, out, events, now = ctx.currentTime) {
   }
   if (events & E.UMBRAL) ring(settled, [[138.6, 0.15, 1.3], [207.7, 0.08, 1.1], [329.6, 0.045, 0.9], [622.3, 0.022, 0.7]], 0.01);
   if (events & E.MIST) rustle(ctx, out, settled, { sweep: [700, 2400, 900], q: 0.5, gain: 0.11, attack: 0.16, length: 0.7 });
+  if (events & E.VOICE) {
+    // A shell held to the ear: the sea in it, and over that its own low note with every harmonic that a shell has.
+    rustle(ctx, out, now, { sweep: [420, 900, 520, 760, 380], q: 0.8, gain: 0.07, attack: 0.5, length: 3.2 });
+    [1, 2, 3, 4, 5, 6.02, 8.05].forEach((k, i) => tone(ctx, out, now + 0.05 + i * 0.085, { from: 146.8 * k, gain: 0.075 / (1 + i * 0.75), attack: 0.16 + i * 0.03, length: 3.1 - i * 0.24 }));
+    ring(now + 0.75, [[1174.7, 0.014, 1.6], [1761, 0.009, 1.3]], 0.05);
+  }
+  if (events & E.ARRIVE) ring(now + 0.06, [[1318.5, 0.022, 0.7], [1975.5, 0.012, 0.6]], 0.01);
+  if (events & E.UNVEIL) {
+    rustle(ctx, out, now, { sweep: [240, 900, 2600, 700], q: 0.5, gain: 0.13, attack: 0.9, length: 2.8 });
+    [196, 293.7, 392, 587.3, 784].forEach((hz, i) => tone(ctx, out, now + i * 0.22, { from: hz, gain: 0.05 - i * 0.005, attack: 0.35, length: 2.8 }));
+  }
+  if (events & E.UNSEAL) [293.7, 370, 440, 587.3, 740, 880, 1174.7].forEach((hz, i) => ring(now + 0.3 + i * 0.12, [[hz, 0.05 - i * 0.004, 1.9], [hz * 2.01, 0.014, 0.9]], 0.01));
+  if (events & E.DIVE) {
+    rustle(ctx, out, now, { sweep: [500, 2400, 700], q: 0.6, gain: 0.12, attack: 0.16, length: 0.46 });
+    ring(now + 0.1, [[587.3, 0.03, 0.8], [880, 0.024, 0.9], [1174.7, 0.014, 0.9]], 0.02);
+  }
+  if (events & E.RISE) rustle(ctx, out, now, { sweep: [380, 1300, 800], q: 0.5, gain: 0.10, attack: 0.18, length: 0.55 });
   if (events & E.WIN) {
     [392, 493.9, 587.3, 784, 987.8].forEach((hz, i) => {
       tone(ctx, out, now + 0.16 + i * 0.085, { from: hz, type: "triangle", gain: 0.085, attack: 0.005, length: 1.8 });

@@ -4,6 +4,7 @@
 // far it is to the nearest shore, which way the current runs, and where rafts and sunken boulders lie. So foam hugs whatever
 // moves, and nothing has to be built anew when it does.
 
+import { HAZE } from "./gl_folded_shaders.js";
 import { HEAD, NOISE } from "./gl_shaders.js";
 
 /** How low the water lies under the floors. */
@@ -21,8 +22,14 @@ void main() {
   vec4 world = uModel * vec4(aPosition, 1.0);
   vWorld = world.xyz;
   // Where it lies on the chart, which does not change while a flap turns.
+  #ifdef TORUS
+  // Unlike the chart, the swell must not know where the map begins again.
+  vFlat = world.xz;
+  vFall = vec2(aPlace.x, aPlace.y + uModel[3].x + uModel[3].z);
+  #else
   vFlat = aPosition.xz;
   vFall = aPlace;
+  #endif
   vShadow = (uLight * vec4(world.xyz + vec3(0, 0.03, 0), 1.0)).xyz * 0.5 + 0.5;
   gl_Position = uView * world;
 }`,
@@ -40,9 +47,13 @@ uniform float uTime;
 uniform vec4 uRocks[${ROCKS}];   // Place, half its width, and how much of it is in the water.
 uniform vec4 uRafts[${RAFTS}];   // Place, and how it is moving.
 out vec4 outColour;
-${NOISE}
+${NOISE}${HAZE}
 /** 0 void, 1 land, 2 still water, 3 to 6 running. */
 int chart(ivec2 at) {
+  #ifdef TORUS
+  ivec2 size = textureSize(uChart, 0);
+  return int(texelFetch(uChart, ((at % size) + size) % size, 0).r * 8.0 + 0.5) - 1;
+  #endif
   if (at.x < 0 || at.y < 0 || at.x > 15 || at.y > 11) return 0;
   return int(texelFetch(uChart, at + ivec2(0, 12 * uSide), 0).r * 8.0 + 0.5) - 1;
 }
@@ -55,7 +66,11 @@ void main() {
     float run = noise(vec2(vFall.y * 11.0, vFall.x * 1.5 - uTime * 2.3)) * 0.6 + noise(vec2(vFall.y * 27.0, vFall.x * 3.1 - uTime * 3.4)) * 0.4;
     if (run < 0.16 + vFall.x * 0.52) discard;
     vec3 fall = mix(vec3(0.05, 0.50, 0.60), white, smoothstep(0.38, 0.72, run + vFall.x * 0.22));
-    outColour = vec4(mix(fall, vec3(0.62, 0.76, 0.96), smoothstep(0.25, 1.0, vFall.x)), 0.0);
+    fall = mix(fall, vec3(0.62, 0.76, 0.96), smoothstep(0.25, 1.0, vFall.x));
+    #ifdef TORUS
+    fall = hazed(fall, toEye, length(uEye - vWorld));
+    #endif
+    outColour = vec4(fall, 0.0);
     return;
   }
   vec2 spot = vFlat + uHalf, p = vFlat;
@@ -81,7 +96,15 @@ void main() {
   int own = chart(cell);
   vec2 stream = own > 2 ? WAYS[own - 3] : (length(flow) > 0.01 ? normalize(flow) : vec2(0.0));
   float bank = shore, wobble = noise(p * 5.2 + uTime * 0.35) - 0.5;
-  for (int i = 0; i < ${ROCKS}; i++) if (uRocks[i].w > 0.01) bank = min(bank, mix(1.5, max(length(p - uRocks[i].xy) - uRocks[i].z, 0.0), uRocks[i].w));
+  for (int i = 0; i < ${ROCKS}; i++) {
+    if (uRocks[i].w <= 0.01) continue;
+    vec2 off = p - uRocks[i].xy;
+    #ifdef TORUS
+    vec2 size = vec2(textureSize(uChart, 0));
+    off -= size * round(off / size);
+    #endif
+    bank = min(bank, mix(1.5, max(length(off) - uRocks[i].z, 0.0), uRocks[i].w));
+  }
   float wake = 0.0;
   for (int i = 0; i < ${RAFTS}; i++) {
     if (uRafts[i].x > 90.0) continue;
@@ -166,8 +189,11 @@ void main() {
   foam = max(foam, wake * (0.55 + 0.6 * noise(p * 12.0 + uTime)));
   colour = mix(colour, white * (0.72 + 0.32 * sun), clamp(foam, 0.0, 0.96));
 
-  vec4 light = texture(uCells, (spot + 0.5) / vec2(16.0, 12.0));
+  vec4 light = texture(uCells, (spot + 0.5) / vec2(textureSize(uCells, 0)));
   colour += (vec3(1.0, 0.56, 0.06) * light.r * 0.4 + vec3(0.06, 0.92, 0.36) * light.g * 0.42 + vec3(0.50, 0.18, 1.0) * light.b * 0.5 + vec3(1.0, 0.07, 0.10) * light.a * 0.42) * 0.5;
+  #ifdef TORUS
+  colour = hazed(colour, toEye, length(uEye - vWorld));
+  #endif
   outColour = vec4(colour, spark * sun * 0.35);
 }`,
 };

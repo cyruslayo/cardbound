@@ -16,9 +16,9 @@ pub const UNSEAL: u32 = 33554432
 pub const STROLL_MS: f32 = 128.0
 pub const BRIDGE_MS: f32 = 1150.0
 /// How far one sees over the clouds, squared, from where one stands, round a star that has woken, and along a beam.
-priv const SIGHT: i32 = 34
-priv const STAR_SIGHT: i32 = 60
-priv const BEAM_SIGHT: i32 = 5
+priv const SIGHT: i32 = 58
+priv const STAR_SIGHT: i32 = 85
+priv const BEAM_SIGHT: i32 = 8
 /// How much of the Antipode stays hidden until there is a way to it, squared.
 priv const VEIL: i32 = 21
 

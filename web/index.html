@@ -45,17 +45,65 @@
     #biome[data-land="23"] { background: linear-gradient(90deg, #c5e6e0 45%, #f3dfb0 55%); color: #1d4f56; }
     #biome[data-land="0123"] { background: linear-gradient(90deg, #e9dcbd 20%, #f0c9a0 40%, #c5e6e0 65%, #f3dfb0 90%); color: #3c3f33; }
     #settings { display: flex; gap: 8px; }
-    #ribbon { display: flex; flex: none; gap: 9px; margin: 0; padding: 5px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 3px 14px rgb(35 52 79 / 0.16); pointer-events: auto; }
-    #ribbon div { display: flex; gap: 3px; }
-    #ribbon div + div { padding-left: 9px; border-left: 1px solid var(--line); }
-    #ribbon button { position: relative; min-width: 38px; padding: 4px; border-color: transparent; background: none; box-shadow: none; font: 600 17px Georgia, serif; }
-    #ribbon button:hover { background: #f4e7c8; }
+    #ribbon { display: flex; flex-direction: column; gap: 6px; }
+    #ribbon div { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+    #ribbon div + div { padding-top: 6px; border-top: 1px solid var(--line); }
+    #ribbon button { position: relative; min-width: 40px; padding: 4px; box-shadow: none; font: 600 17px Georgia, serif; }
+    #ribbon button:disabled { border-style: dashed; background: none; }
     #ribbon [aria-current] { background: #23344f; color: #ffe7ae; }
     #ribbon [aria-current]:hover { background: #2d4467; }
     #ribbon .done::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 16px; height: 3px; margin-left: -8px; border-radius: 2px; background: #c8922e; }
+    #drawer { position: absolute; top: 72px; right: var(--side); display: grid; gap: 10px; width: 320px; max-width: calc(100% - 20px); max-height: calc(100% - 150px); overflow: auto; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 14px; background: rgb(255 250 238 / 0.97); box-shadow: 0 10px 40px rgb(35 52 79 / 0.3); animation: settle 0.18s ease-out; }
+    #drawer h2 { margin: 0; font: 600 19px/1.2 Georgia, serif; }
+    #drawer p { margin: 0; color: var(--soft); font-size: 14px; }
+    #charts { justify-content: flex-end; }
+    #journal { position: relative; }
+    #journal.news { border-color: #d08a1c; animation: news 2.4s ease-in-out infinite; }
+    #journal.news::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #e0941f; }
+    @keyframes news { 50% { box-shadow: 0 0 0 6px rgb(240 165 50 / 0.42), 0 2px 8px rgb(35 52 79 / 0.14); } }
+    @keyframes settle { from { opacity: 0; transform: translateY(8px); } }
+    [aria-pressed="true"]:is(#map, #view) { background: #23344f; color: #ffe7ae; }
+    #mist { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(circle at 50% 48%, #fffdf2 0%, #ffedc4 38%, #f3d9b4 70%, #bcd4ee 100%); }
+    #act { position: absolute; left: 50%; bottom: calc(var(--bar, 60px) + 26px); transform: translateX(-50%); max-width: calc(100% - 20px); min-height: 50px; padding: 6px 20px 6px 15px; border: 1px solid #c8922e; border-radius: 25px; background: linear-gradient(180deg, #fffaf0, #ffe9bd); color: #4a3207; font: 600 17px/1.2 Georgia, serif; box-shadow: 0 0 0 3px rgb(255 226 160 / 0.6), 0 4px 18px rgb(35 52 79 / 0.3); animation: arrive 0.2s ease-out; }
+    #act:hover:not(:disabled) { background: #fff; }
+    #act svg { fill: #f0a637; stroke: #b9761a; stroke-width: 1; }
+    #act:not([hidden]) ~ #hint { bottom: calc(var(--bar, 60px) + 86px); }
+    #act.waking svg { fill: #f48f80; stroke: #c2574b; }
+    #pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+    #pins button { position: absolute; left: 0; top: 0; min-width: 34px; min-height: 30px; margin: -38px 0 0 -17px; padding: 1px 6px; border-radius: 15px; font: 600 14px Georgia, serif; }
+    #pins button.awake { border-color: #c8922e; background: #ffe6a8; color: #5d3e06; }
+    #pins button.asleep { border-color: #d77f73; background: #ffe5df; color: #7c2d24; }
+    #pins button.spire { border-color: #23344f; background: #23344f; color: #ffe7ae; }
+    #pins i { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px; border: 3px solid #fff; border-radius: 50%; background: #1f5fae; box-shadow: 0 0 0 2px rgb(31 95 174 / 0.6), 0 2px 8px rgb(35 52 79 / 0.6); }
+    #whisper { position: absolute; left: var(--side); bottom: calc(var(--bar, 60px) + 34px); width: 350px; max-width: calc(100% - 2 * var(--side)); padding: 14px 16px 8px 18px; border: 1px solid var(--line); border-left: 4px solid #5aa89c; border-radius: 4px 14px 14px 4px; background: rgb(255 250 238 / 0.95); box-shadow: 0 6px 24px rgb(35 52 79 / 0.24); animation: settle 0.7s ease-out; }
+    #whisper p { margin: 0; font: italic 16.500px/1.45 Georgia, serif; }
+    #whisper footer { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; color: var(--soft); font-size: 13px; }
+    #whisper button { border: 0; background: none; box-shadow: none; }
+    #book { position: absolute; inset: 0; margin: auto; display: flex; flex-direction: column; width: min(880px, calc(100% - 24px)); height: min(640px, calc(100% - 24px)); border: 1px solid #b79a5f; border-radius: 10px; background: radial-gradient(120% 90% at 50% 40%, #fbf1d6 0%, #f4e4bd 62%, #dfc48e 100%); color: #3b2c14; box-shadow: 0 0 0 5px rgb(92 62 24 / 0.72), 0 20px 70px rgb(35 40 60 / 0.55); animation: settle 0.22s ease-out; }
+    #book header { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 6px 24px; border-bottom: 1px solid rgb(120 88 38 / 0.35); }
+    #book h2 { margin: 0; font: 600 23px/1.2 Georgia, serif; }
+    #book header button { border: 0; background: none; box-shadow: none; }
+    #page { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 22px; flex: 1; min-height: 0; padding: 18px 24px; outline-offset: -4px; }
+    #page ol { margin: 0; padding: 0 6px 0 0; overflow: auto; list-style: none; }
+    #page li { padding: 0 0 14px; }
+    #page li + li { padding-top: 14px; border-top: 1px solid rgb(120 88 38 / 0.22); }
+    #page h3 { margin: 0 0 4px; font: 600 17px/1.25 Georgia, serif; color: #6d4310; }
+    #page li p { margin: 0 0 4px; font: 15.500px/1.5 Georgia, serif; }
+    #page small { color: #7d6440; font-size: 13px; }
+    #page .fresh h3::after { content: "new"; margin-left: 8px; padding: 1px 7px; border-radius: 8px; background: #e0941f; color: #fff; font: 600 11px/1.5 "Segoe UI", system-ui, sans-serif; vertical-align: 2px; }
+    #page .blank { font: italic 16px/1.5 Georgia, serif; color: #7d6440; }
+    .web { align-self: center; width: 100%; max-height: 100%; stroke: none; }
+    .web .rose :is(path, circle) { fill: none; stroke: #a07a3c; stroke-width: 0.35; }
+    .web .rose .major { fill: #c9a35c; stroke: #7d5a22; }
+    .web .rose .minor { fill: #ead6a4; stroke: #a07a3c; }
+    .web text { fill: #7d5a22; font: 600 5px Georgia, serif; text-anchor: middle; }
+    .web .thread { fill: none; stroke: #c07a14; stroke-width: 0.9; stroke-dasharray: 2.200 1.100; stroke-linecap: round; }
+    .web .rumour { fill: none; stroke: #8d7347; stroke-width: 0.45; stroke-dasharray: 0.400 1.800; stroke-linecap: round; }
+    .web .node circle { fill: #fff6dd; stroke: #7d4d10; stroke-width: 0.7; }
+    .web .node path { fill: none; stroke: #7d4d10; stroke-width: 3; stroke-linecap: round; }
+    .web .fresh circle { fill: #ffd684; }
+    .web .unheard { fill: #8d7347; opacity: 0.4; }
     #cast { justify-content: flex-end; }
-    /* Leaves its place free, so that the ribbon stays where it is from island to island. */
-    @media (min-width: 1261px) { #cast[hidden] { display: flex !important; visibility: hidden; } }
     #cast button { padding-inline: 11px 13px; }
     #cast i { width: 14px; height: 14px; border: 3px solid var(--ring); border-radius: 50%; }
     #cast [aria-pressed="true"] { border-color: var(--ring); background: #fffdf6; box-shadow: 0 0 0 2px var(--ring), 0 2px 8px rgb(35 52 79 / 0.2); font-weight: 600; }
@@ -73,12 +121,8 @@
     #trouble { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; background: #dfeefa; text-align: center; }
     .aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-    @media (max-width: 1420px) { #cast kbd { display: none; } #bottom button { padding-inline: 10px; } #bottom #ribbon button { padding-inline: 2px; min-width: 33px; } }
     @media (max-width: 1260px) {
       #settings .word, kbd { display: none; }
-      #bottom { flex-wrap: wrap; justify-content: center; }
-      #ribbon { order: 3; }
-      #bottom > #tools, #bottom > #cast { flex: 1 1 auto; }
     }
     @media (max-width: 560px) {
       :root { --side: max(10px, env(safe-area-inset-left), env(safe-area-inset-right)); }
@@ -89,23 +133,33 @@
       #settings { gap: 5px; }
       #settings > * { width: 44px; padding: 0; }
       #bottom { gap: 7px; }
-      #bottom > #tools, #bottom > #cast { flex: 1 1 100%; justify-content: center; gap: 6px; }
+      .roomy #bottom { flex-wrap: wrap; }
+      .roomy #bottom > div { flex: 1 1 100%; justify-content: center; gap: 6px; }
+      #bottom > div { gap: 6px; }
+      #charts button { flex: 1 1 auto; gap: 5px; padding-inline: 7px; font-size: 14px; }
       #cast { order: -1; }
       #cast button { flex: 0 1 auto; min-width: 0; padding-inline: 9px; font-size: 14px; }
       #tools button { flex: 1 1 auto; gap: 5px; padding-inline: 7px; font-size: 14px; }
-      /* Two rows of six, a chapter to each. */
-      #ribbon { flex-direction: column; width: 100%; gap: 3px; padding: 4px; }
-      #ribbon div + div { padding: 3px 0 0; border: 0; border-top: 1px solid var(--line); }
-      #bottom #ribbon button { flex: 1; min-width: 44px; min-height: 40px; }
       #hint { font-size: 14px; }
+      #act { font-size: 16px; padding-inline: 13px 17px; }
+      #whisper { bottom: calc(var(--bar, 60px) + 24px); width: auto; right: var(--side); }
+      #act:not([hidden]) ~ #whisper { bottom: calc(var(--bar, 60px) + 88px); }
+      #whisper p { font-size: 15.500px; }
+      #page { display: block; overflow: auto; padding: 10px 16px 18px; }
+      #page ol { overflow: visible; padding: 0; }
+      .web { display: block; width: min(100%, 38vh); height: auto; margin: 0 auto 12px; }
+      #book h2 { font-size: 20px; }
+      #book header { padding-left: 16px; }
     }
-    @media (max-width: 400px) { #tools svg { display: none; } #plaque p { gap: 2px 8px; } #biome { padding-inline: 7px; font-size: 12px; } }
+    @media (max-width: 400px) { :is(#tools, #charts) svg { display: none; } #plaque p { gap: 2px 8px; } #biome { padding-inline: 7px; font-size: 12px; } }
     @media (max-height: 480px) { #won { top: 6px; } #hint { display: none; } }
-    @media (prefers-reduced-motion: reduce) { #won, #reflect { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { #won, #reflect, #act, #whisper, #book, #drawer, #journal.news { animation: none; } }
   </style>
 </head>
 <body>
-  <canvas id="island" tabindex="0" aria-label="The island. Walk with the arrow keys, or press a cell to go there."></canvas>
+  <canvas id="island" tabindex="0" aria-label="The world. Walk with the arrow keys, or press a cell to go there."></canvas>
+  <div id="pins" hidden></div>
+  <div id="mist" aria-hidden="true"></div>
   <header id="top">
     <div id="plaque">
       <h1 id="name">The Folded Atlas</h1>
@@ -114,40 +168,60 @@
     <div id="settings">
       <button type="button" id="visuals" aria-label="Visuals: High" title="High has bloom and soft shadows. Crisp is leaner and faster."><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600l1.400 1.400M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/></svg><span class="word">Visuals: <span id="quality">High</span></span></button>
       <button type="button" id="sound" aria-pressed="false" aria-label="Mute"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h4l5 4v-13l-5 4z"/><path id="waves" d="M16 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/><path id="cross" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button>
-      <a class="button" id="classic" href="?mode=classic" aria-label="Classic Sunken Atlas" title="The Sunken Atlas and its 54 cards, as they were"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="11" height="15" rx="2"/><path d="M9 20.500l9.500-1.500a2 2 0 0 0 1.500-2.300L18.300 7"/></svg><span class="word">Classic Atlas</span></a>
+      <button type="button" id="menu" aria-expanded="false" aria-controls="drawer" aria-label="Rooms and the Classic Atlas" title="Rooms, and the Classic Atlas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
   </header>
+  <button type="button" id="act" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.200 6.800L21 12l-6.800 2.200L12 21l-2.200-6.800L3 12l6.800-2.200z"/></svg><span></span><kbd></kbd></button>
   <button type="button" id="reflect" title="E" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M9 7l-6 5 6 5zM15 7l6 5-6 5"/></svg><span>Reflect</span><kbd>E</kbd></button>
   <p id="hint" hidden></p>
   <section id="won" aria-labelledby="won-title" hidden>
     <h2 id="won-title">The way is open</h2>
     <p id="tally"></p>
-    <div><button type="button" id="next">Next island</button><button type="button" id="again">Play again</button></div>
+    <div><button type="button" id="next">Return to the world</button><button type="button" id="again">Play again</button></div>
   </section>
   <footer id="bottom">
     <div id="tools">
+      <button type="button" id="leave" title="Esc" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V6M6 11.500L12 5.500l6 6M5 20h14"/></svg><span>World</span></button>
       <button type="button" id="undo" title="Z or Backspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11h-4"/></svg><span>Undo</span></button>
       <button type="button" id="reset" title="R"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.200-5.100M19 3v4.500h-4.500"/></svg><span>Reset</span></button>
       <button type="button" id="fold" title="F or Space" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17h18M12 17V5l-8 3v6M12 5l5 2"/></svg><span>Fold</span></button>
       <button type="button" id="view" aria-pressed="false" title="V"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-4 9 4-9 4zM3 8v8l9 4 9-4V8M12 12v8"/></svg><span>Overhead</span></button>
     </div>
-    <nav id="ribbon" aria-label="Rooms"></nav>
     <div id="cast" role="group" aria-label="Companions"></div>
+    <div id="charts">
+      <button type="button" id="journal" title="J" aria-expanded="false" aria-controls="book"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.500h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8h6"/></svg><span>Journal</span></button>
+      <button type="button" id="map" title="M" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.500l6-2 6 2 6-2v13l-6 2-6-2-6 2zM9 4.500v13M15 6.500v13"/></svg><span>Map</span></button>
+    </div>
   </footer>
+  <aside id="whisper" role="status" hidden><p id="words"></p><footer><span>Master Orin, to Vesper</span><button type="button" id="hush" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></footer></aside>
+  <aside id="drawer" aria-label="Rooms and the Classic Atlas" hidden>
+    <h2>Rooms</h2>
+    <p>Any that you have stood before is open to you from here.</p>
+    <nav id="ribbon" aria-label="Rooms"></nav>
+    <a class="button" id="classic" href="?mode=classic" title="The Sunken Atlas and its 54 cards, as they were"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="11" height="15" rx="2"/><path d="M9 20.500l9.500-1.500a2 2 0 0 0 1.500-2.300L18.300 7"/></svg><span>Classic Sunken Atlas</span></a>
+  </aside>
+  <section id="book" role="dialog" aria-labelledby="book-title" hidden>
+    <header><h2 id="book-title">Cartographer’s Journal</h2><button type="button" id="shut" aria-label="Close the journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <div id="page" tabindex="0"></div>
+  </section>
   <div id="trouble" hidden><div><h2>The island did not appear</h2><p id="reason">One of the game's files did not arrive. Check that the local server is running, then reload the page.</p><p><a class="button" href="classic.html">Open the Classic Sunken Atlas</a></p></div></div>
   <p id="aloud" class="aloud" role="status"></p>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=28",
-    "./gl_camera.js": "./gl_camera.js?v=28",
-    "./gl_folded.js": "./gl_folded.js?v=28",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=28",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=28",
-    "./gl_gltf.js": "./gl_gltf.js?v=28",
-    "./gl_math.js": "./gl_math.js?v=28",
-    "./gl_meshes.js": "./gl_meshes.js?v=28",
-    "./gl_shaders.js": "./gl_shaders.js?v=28"
+    "./audio.js": "./audio.js?v=29",
+    "./gl_camera.js": "./gl_camera.js?v=29",
+    "./gl_folded.js": "./gl_folded.js?v=29",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=29",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=29",
+    "./gl_gltf.js": "./gl_gltf.js?v=29",
+    "./gl_math.js": "./gl_math.js?v=29",
+    "./gl_meshes.js": "./gl_meshes.js?v=29",
+    "./gl_shaders.js": "./gl_shaders.js?v=29",
+    "./gl_torus.js": "./gl_torus.js?v=29",
+    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=29",
+    "./journal_folded.js": "./journal_folded.js?v=29",
+    "./overworld.js": "./overworld.js?v=29"
   } }</script>
-  <script type="module" src="./folded.js?v=28" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./folded.js?v=29" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

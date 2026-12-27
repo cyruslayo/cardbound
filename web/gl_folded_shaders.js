@@ -3,6 +3,19 @@
 
 import { DEVELOP, HEAD, NOISE } from "./gl_shaders.js";
 
+/** The same shader for the overworld: it goes on for ever, its charts repeat, and what is far off is lost in the haze. */
+export const onTorus = ({ vertex, fragment }) => Object.fromEntries(Object.entries({ vertex, fragment }).map(([part, text]) => [part, text.replace(HEAD, `${HEAD}#define TORUS\n`)]));
+/** Haze over what is far away, the colour of the sky behind it. */
+export const HAZE = `
+#ifdef TORUS
+uniform vec2 uHaze;   // Where it begins, and where nothing else is left.
+vec3 hazed(vec3 colour, vec3 toEye, float far) {
+  float up = smoothstep(-0.70, -0.16, -toEye.y);
+  return mix(colour, mix(vec3(0.62, 0.78, 1.08), vec3(1.40, 1.04, 0.84), up), smoothstep(uHaze.x, uHaze.y, far));
+}
+#endif
+`;
+
 /** A surface beside MODEL: the glowing stitch between two biomes. */
 export const SEAM = 20;
 
@@ -56,8 +69,12 @@ uniform vec2 uHalf;         // From the middle of the island to the middle of it
 uniform vec4 uFade;         // Glow, opacity, which walls (0 all, 1 those of stone, 2 those bathed in emerald) or 3 a ghost of silver or 4 of amethyst, and how much beams tint it.
 uniform float uTime;
 out vec4 outColour;
-${NOISE}${TONES}${AROUND}
+${NOISE}${TONES}${AROUND}${HAZE}
 float sunlit() {
+  #ifdef TORUS
+  vec2 aside = abs(vShadow.xy - 0.5);
+  if (max(aside.x, aside.y) > 0.495) return 1.0;
+  #endif
   #ifdef CRISP
   return texture(uShadowMap, vec3(vShadow.xy, vShadow.z - 0.0007));
   #else
@@ -114,7 +131,7 @@ void main() {
 
   // Beams tint whatever is near them.
   if (vWorld.y > -0.5) {
-    vec4 light = texture(uCells, (cell + 0.5) / vec2(16.0, 12.0));
+    vec4 light = texture(uCells, (cell + 0.5) / vec2(textureSize(uCells, 0)));
     float near = exp(-max(vWorld.y - 0.35, 0.0) * 2.5) * smoothstep(-0.5, -0.05, vWorld.y);
     colour += (albedo * 0.8 + 0.06) * near * (GOLD * light.r * 0.55 + EMERALD * light.g * 0.6 + VIOLET * light.b * 0.75 + CRIMSON * light.a * 0.62) * uFade.w;
   }
@@ -127,6 +144,9 @@ void main() {
     outColour = vec4(colour, mix(1.0, 0.20 + 0.22 * veil + 0.3 * rim, bathed));
     return;
   }
+  #ifdef TORUS
+  colour = hazed(colour, toEye, length(uEye - vWorld));
+  #endif
   outColour = vec4(colour, uFade.y < 1.0 ? uFade.y + (1.0 - uFade.y) * fresnel : clamp(glow * 0.45, 0.0, 1.0));
 }`,
 };
@@ -164,7 +184,11 @@ vec2 deck(vec3 d, float height, float size, float drift, float cover) {
 void main() {
   vec3 d = normalize(vWay);
   // The haze begins well below the true horizon, so that the usual view has a golden far side.
+  #ifdef TORUS
+  float far = smoothstep(-0.90, -0.12, d.y);
+  #else
   float far = smoothstep(-0.95, -0.40, d.y);
+  #endif
   vec3 colour = mix(vec3(0.045, 0.27, 0.62), vec3(0.24, 0.56, 0.88), smoothstep(0.0, 0.55, far));
   vec3 gold = vec3(1.7, 1.0, 0.46);
   if (d.y < -0.08) {
@@ -206,7 +230,7 @@ void main() {
   fragment: `${HEAD}
 in vec2 vPlace;
 in float vLong;
-uniform int uKind;       // 0 gold, 1 emerald, 2 violet, 3 crimson, 4 the light that stands over the Exit, 5 a line of sight, 6 the same to an Echo.
+uniform int uKind;       // 0 gold, 1 emerald, 2 violet, 3 crimson, 4 the light that stands over the Exit, 5 a line of sight, 6 the same to an Echo, 7 the light over a star that sleeps.
 uniform float uBright, uTime, uStart;
 out vec4 outColour;
 ${NOISE}${TONES}
@@ -237,7 +261,7 @@ void main() {
     float one = (noise(vec2(u * 5.0, uTime * 11.0)) - 0.5) * 1.3, two = (noise(vec2(u * 9.0 + 40.0, uTime * 15.0)) - 0.5) * 1.6;
     core = smoothstep(0.15, 0.02, abs(v - one)) + 0.7 * smoothstep(0.10, 0.01, abs(v - two));
     more = 0.35 * smoothstep(0.3, 0.1, away);
-  } else if (uKind > 4) {
+  } else if (uKind == 5 || uKind == 6) {
     // Gossamer: a hair of light, with motes that drift towards the image.
     vec3 pale = uKind == 5 ? vec3(0.50, 0.80, 1.18) : vec3(0.68, 0.40, 1.20);
     float hair = smoothstep(0.16, 0.02, away) * 0.55, mote = fract(u * 1.6 - uTime * 0.55) - 0.5;
@@ -247,7 +271,7 @@ void main() {
     return;
   } else {
     float up = vPlace.y / vLong, soft = pow(1.0 - up, 1.6) * smoothstep(1.0, 0.0, away);
-    outColour = vec4(vec3(1.0, 0.78, 0.36) * soft * uBright, soft * uBright * 0.42);
+    outColour = vec4((uKind == 7 ? vec3(1.12, 0.52, 0.46) : vec3(1.0, 0.78, 0.36)) * soft * uBright, soft * uBright * 0.42);
     return;
   }
   vec3 colour = tone * (halo * 0.75 + more * 1.3) + mix(tone, vec3(1.0), uKind == 3 ? 0.06 : 0.36) * core * 1.7;

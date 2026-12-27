@@ -1,11 +1,15 @@
 // The shell of the Folded Atlas: sends codes and frame times to Blood, reads flat numbers back, and hands them to the renderer.
-// Every rule, route and easing is in core/folded_*.blood.
+// Every rule, route and easing is in core/folded_*.blood. The overworld round the rooms has a shell of its own, in overworld.js: this holds
+// the two together, and everything that stands round the picture.
 
 import { DEEDS, Foley, Meadow, playFolded } from "./audio.js";
 import { Camera } from "./gl_camera.js";
 import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
 import { loadGlb } from "./gl_gltf.js";
-import { apply } from "./gl_math.js";
+import { apply, smooth } from "./gl_math.js";
+import { TORUS_MODELS, readTorusParts } from "./gl_torus.js";
+import { LETTERS, fillJournal } from "./journal_folded.js";
+import { Overworld, WAYS } from "./overworld.js";
 
 const UNDO = 5, RESET = 6, FOLD = 7, REFLECT = 8, CYCLE = 9, CHOOSE = 10;
 const KEYS = { w: 1, arrowup: 1, d: 2, arrowright: 2, s: 3, arrowdown: 3, a: 4, arrowleft: 4, z: UNDO, backspace: UNDO, r: RESET, f: FOLD, " ": FOLD, e: REFLECT, tab: CYCLE, 1: 10, 2: 11, 3: 12 };
@@ -39,11 +43,14 @@ const setText = (element, text) => { if (element.textContent !== text) element.t
 
 const SAVE_KEY = "folded_atlas_v1";
 function readSave() {
-  const save = { best: {}, muted: false, crisp: false };
+  const save = { best: {}, muted: false, crisp: false, world: "", lore: [], read: [] };
   try {
     const stored = JSON.parse(localStorage.getItem(SAVE_KEY)) ?? {};
     save.muted = stored.muted === true;
     save.crisp = stored.crisp === true;
+    // Where things stand in the overworld, which only Blood can read, and the voices of the conches: those heard, and those looked up since.
+    if (typeof stored.world === "string") save.world = stored.world;
+    for (const list of ["lore", "read"]) if (Array.isArray(stored[list])) save[list] = [...new Set(stored[list].filter((voice) => Number.isInteger(voice) && LETTERS[voice]))];
     for (const [id, moves] of Object.entries(stored.best ?? {})) if (Number.isInteger(moves) && moves > 0) save.best[id] = moves;
   } catch {
     // Unreadable or blocked storage: start afresh.
@@ -72,7 +79,7 @@ async function start() {
       if (!response.ok) throw new Error(`HTTP ${response.status} loading cardbound.wasm`);
       return response.arrayBuffer();
     }),
-    ...FOLDED_MODELS.map((name) => loadGlb(`./assets/${name}.glb${version}`)),
+    ...[...FOLDED_MODELS, ...TORUS_MODELS].map((name) => loadGlb(`./assets/${name}.glb${version}`)),
   ]);
   const blood = (await WebAssembly.instantiate(code, {})).instance.exports;
   blood.__wasm_call_ctors?.();
@@ -94,9 +101,14 @@ async function start() {
   };
   const readBytes = (length) => new Uint8Array(blood.memory.buffer, bytes, length).slice();
 
-  const parts = readFoldedParts(Object.fromEntries(FOLDED_MODELS.map((name, i) => [name, models[i]])));
-  let renderer = new FoldedRenderer(canvas, parts), room = null, current = 0, route = [], shown = "", won = false, clock = 0, mirrored = false;
+  const files = Object.fromEntries([...FOLDED_MODELS, ...TORUS_MODELS].map((name, i) => [name, models[i]])), parts = readFoldedParts(files);
+  let renderer = new FoldedRenderer(canvas, parts), room = null, lands = [], current = 0, route = [], shown = "", won = false, clock = 0, mirrored = false;
   const count = blood.folded_atlas_count();
+  const titles = Array.from({ length: count }, (_, id) => { blood.folded_open_room(game, id); return new TextDecoder().decode(readBytes(blood.folded_read_title(game, bytes, BYTES))); });
+  const world = new Overworld({ blood, alloc, foley, parts: readTorusParts(files), solved: Object.keys(save.best).map(Number), heard: save.lore, left: save.world });
+  world.furnish(renderer.lend());
+  /** Where one is: out in the world, or down in a room. And the way between the two, as { down, t, then }, while on it. */
+  let outside = true, passage = null, chart = false;
 
   // ---- The room in play ----
 
@@ -120,13 +132,19 @@ async function start() {
     mirrored = kinds.some((kind) => kind >= 7 && kind <= 10);
     camera.home = kinds.some((kind) => kind === 7 || kind === 9) ? (canvas.clientWidth < 760 ? ASIDE_NARROW : ASIDE) * DEGREE : 0;
     camera.look(camera.overhead);
-    const lands = [...new Set([...room.floors, ...room.backs].filter((cell) => cell & 15).map((cell) => cell >> 4))].sort();
+    lands = [...new Set([...room.floors, ...room.backs].filter((cell) => cell & 15).map((cell) => cell >> 4))].sort();
     // The trees of the Archipelago lean out past its edge.
     camera.reach = [room.width / 2 + (lands.includes(2) ? 0.35 : 0), room.height / 2];
     halt();
     shown = "";
     won = false;
     ui.won.hidden = true;
+    if (!outside) dress();
+  }
+
+  /** What stands round the room in play: its name, and the buttons that it has a use for. */
+  function dress() {
+    const state = readState();
     const title = new TextDecoder().decode(readBytes(blood.folded_read_title(game, bytes, BYTES)));
     ui.name.replaceChildren(Object.assign(document.createElement("span"), { textContent: state[12] < 0 ? "✦" : NUMERALS[current] }), ` · ${title.replaceAll("-", "-\u2060")}`);
     document.title = `${title} · Cardbound: The Folded Atlas`;
@@ -134,7 +152,6 @@ async function start() {
     ui.biome.dataset.land = lands.join("");
     setText(ui.biome, lands.length > 3 ? "Four Lands" : lands.length > 1 ? lands.map((land) => LANDS[land]?.split(" ")[1]).join(" × ") : LANDS[lands[0]] ?? "Uncharted");
     ui.fold.hidden = room.foldMode === 0;
-    [...ui.ribbon.querySelectorAll("button")].forEach((button, i) => (i === current && state[12] >= 0 ? button.setAttribute("aria-current", "true") : button.removeAttribute("aria-current")));
     const here = CAST.map((_, who) => state[16 + who * 6] === 1);
     [...ui.cast.children].forEach((button, who) => { button.hidden = !here[who]; });
     ui.cast.hidden = here.filter(Boolean).length < 2;
@@ -143,7 +160,6 @@ async function start() {
       : room.foldMode && !save.best[current] ? (touch ? "This island is hinged. Fold turns its edge over." : "This island is hinged. F turns its edge over.") : "";
     setText(ui.hint, hint);
     ui.hint.hidden = !hint;
-    showRibbon();
     setText(ui.aloud, `Room ${NUMERALS[current]}, ${title}`);
   }
 
@@ -160,12 +176,12 @@ async function start() {
 
   // ---- What stands round the island ----
 
-  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "waves", "cross", "hint", "won", "tally", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom"].map((id) => [id, $(`#${id}`)]));
+  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "waves", "cross", "hint", "won", "tally", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "act", "pins", "mist", "whisper", "words", "hush", "book", "page", "shut"].map((id) => [id, $(`#${id}`)]));
   // Six rooms to a chapter.
   for (let id = 0; id < count; id++) {
     if (id % 6 === 0) ui.ribbon.append(document.createElement("div"));
     const button = Object.assign(document.createElement("button"), { type: "button", textContent: NUMERALS[id] ?? id + 1 });
-    button.addEventListener("click", () => { foley.unlock(); deal(id); });
+    button.addEventListener("click", () => { foley.unlock(); openDrawer(false); enter(id); });
     ui.ribbon.lastElementChild.append(button);
   }
   CAST.forEach(({ name, ring }, who) => {
@@ -179,9 +195,12 @@ async function start() {
   });
   function showRibbon() {
     [...ui.ribbon.querySelectorAll("button")].forEach((button, id) => {
-      const done = Boolean(save.best[id]);
+      const done = Boolean(save.best[id]), star = world.world.stars.findIndex(({ room }) => room === id), open = done || star < 0 || world.isKnown(star);
       button.classList.toggle("done", done);
-      button.setAttribute("aria-label", `Room ${NUMERALS[id]}${done ? ", complete" : ""}`);
+      button.disabled = !open;
+      button.title = open ? titles[id] : "";
+      button.setAttribute("aria-label", open ? `Room ${NUMERALS[id]}, ${titles[id]}${done ? ", complete" : ""}` : `Room ${NUMERALS[id]}, not found yet`);
+      if (!outside && id === current) button.setAttribute("aria-current", "true"); else button.removeAttribute("aria-current");
     });
   }
   function showSettings() {
@@ -190,18 +209,25 @@ async function start() {
     ui.sound.setAttribute("aria-pressed", save.muted);
     ui.waves.style.display = save.muted ? "none" : "";
     ui.cross.style.display = save.muted ? "" : "none";
-    renderer.crisp = save.crisp;
+    renderer.crisp = world.renderer.crisp = save.crisp;
     foley.setMuted(save.muted);
   }
   ui.visuals.addEventListener("click", () => { save.crisp = !save.crisp; keep(); freshPace(); showSettings(); });
   ui.sound.addEventListener("click", () => { save.muted = !save.muted; keep(); foley.unlock(); showSettings(); });
-  ui.undo.addEventListener("click", () => send(UNDO));
-  ui.reset.addEventListener("click", () => send(RESET));
+  ui.undo.addEventListener("click", () => (outside ? world.undo() : send(UNDO)));
+  ui.reset.addEventListener("click", () => (outside ? world.reset() : send(RESET)));
   ui.again.addEventListener("click", () => { send(RESET); canvas.focus({ preventScroll: true }); });
   ui.fold.addEventListener("click", () => send(FOLD));
-  ui.reflect.addEventListener("click", (event) => { send(REFLECT); if (event.detail > 0) canvas.focus({ preventScroll: true }); });
+  ui.reflect.addEventListener("click", (event) => { if (outside) world.reflect(); else send(REFLECT); if (event.detail > 0) canvas.focus({ preventScroll: true }); });
   ui.view.addEventListener("click", () => camera.look(!camera.overhead));
-  ui.next.addEventListener("click", () => { deal((current + 1) % count); canvas.focus({ preventScroll: true }); });
+  ui.next.addEventListener("click", () => { leave(); canvas.focus({ preventScroll: true }); });
+  ui.leave.addEventListener("click", leave);
+  ui.map.addEventListener("click", () => openMap(!chart));
+  ui.journal.addEventListener("click", () => openBook(ui.book.hidden));
+  ui.shut.addEventListener("click", () => openBook(false));
+  ui.menu.addEventListener("click", () => openDrawer(ui.drawer.hidden));
+  ui.hush.addEventListener("click", () => { ui.whisper.hidden = true; canvas.focus({ preventScroll: true }); });
+  ui.act.addEventListener("click", (event) => { if (event.detail > 0) canvas.focus({ preventScroll: true }); act(); });
 
   // A button pressed with a mouse or a finger hands the keys back to the island. One pressed from the keyboard keeps them.
   for (const bar of [ui.top, ui.bottom]) bar.addEventListener("click", (event) => { if (event.detail > 0) canvas.focus({ preventScroll: true }); });
@@ -225,16 +251,199 @@ async function start() {
     if (state[5] !== 1) { won = false; ui.won.hidden = true; }
   }
 
+  // ---- Out in the world ----
+
+  /** What Enter does where the Cartographer stands. */
+  function act() {
+    if (!outside || passage || chart) return;
+    if (world.star >= 0) enter(world.world.stars[world.star].room);
+    else if (world.state[9] === 2) world.turnBridge();
+  }
+
+  /** Down into a room. Its island is built while the world is still on screen. */
+  function enter(id) {
+    if (passage) return;
+    if (chart) openMap(false);
+    ui.whisper.hidden = true;
+    world.halt();
+    world.held = [];
+    // A room that was left half way is as it was.
+    const same = room && id === current && !won && blood.folded_read_state(game, floats, STATE_FLOATS) && readState()[12] === id && readState()[5] !== 1;
+    if (same) { halt(); shown = ""; } else deal(id);
+    if (!outside) return;
+    foley.play(DEEDS.DIVE);
+    passage = { down: true, t: 0 };
+  }
+
+  /** Back up, onto the very cell that one went down from. */
+  function leave() {
+    if (outside || passage) return;
+    halt();
+    ui.won.hidden = true;
+    foley.play(DEEDS.RISE);
+    passage = { down: false, t: 0 };
+  }
+
+  function cross(out) {
+    outside = out;
+    freshPace();
+    document.body.classList.toggle("roomy", !out);
+    for (const id of ["leave", "view"]) ui[id].hidden = out;
+    ui.charts.hidden = !out;
+    if (out) {
+      for (const id of ["fold", "cast", "won", "hint", "reflect"]) ui[id].hidden = true;
+      ui.undo.title = "Z or Backspace";
+      document.title = "Cardbound: The Folded Atlas";
+      place = "";
+    } else {
+      for (const id of ["act", "hint"]) ui[id].hidden = true;
+      shown = "";
+      dress();
+    }
+    framed = "";
+    showRibbon();
+    margins();
+  }
+
+  function openMap(open) {
+    if (!outside || passage || chart === open) return;
+    chart = world.camera.overhead = open;
+    foley.unlock();
+    foley.play(DEEDS.RISE);
+    world.halt();
+    world.held = [];
+    ui.map.setAttribute("aria-pressed", open);
+    setText(ui.map.lastElementChild, open ? "Back" : "Map");
+    ui.act.hidden = ui.reflect.hidden = true;
+    place = "";
+    setText(ui.aloud, open ? "The map of the world. Choose a star that you have stood on to go there." : "Back in the world");
+  }
+
+  function openBook(open) {
+    if (ui.book.hidden === !open) return;
+    foley.unlock();
+    openDrawer(false);
+    ui.book.hidden = !open;
+    ui.journal.setAttribute("aria-expanded", open);
+    if (!open) return void canvas.focus({ preventScroll: true });
+    ui.whisper.hidden = true;
+    fillJournal(ui.page, save.lore, save.lore.filter((voice) => !save.read.includes(voice)));
+    save.read = [...save.lore];
+    keep();
+    ui.journal.classList.remove("news");
+    ui.shut.focus({ preventScroll: true });
+  }
+  function openDrawer(open) {
+    if (ui.drawer.hidden === !open) return;
+    if (open) { showRibbon(); openBook(false); }
+    ui.drawer.hidden = !open;
+    ui.menu.setAttribute("aria-expanded", open);
+  }
+
+  /** A conch has spoken: its words stand in the margin for a while, and stay in the journal. */
+  let hushed = 0;
+  function whisper(voice) {
+    const { name, text } = LETTERS[voice];
+    setText(ui.words, `“${text}”`);
+    ui.whisper.hidden = false;
+    hushed = performance.now() + 5000 + text.length * 62;
+    if (save.lore.includes(voice)) return;
+    save.lore.push(voice);
+    ui.journal.classList.add("news");
+    setText(ui.aloud, `${name}. ${text}`);
+  }
+
+  // One button on the map for each star that is known of, one for the Spire, and a dot for the Cartographer.
+  const pins = world.world.stars.map(({ room: id }, star) => {
+    const button = Object.assign(document.createElement("button"), { type: "button", textContent: NUMERALS[id] ?? id + 1 });
+    button.addEventListener("click", () => travel(star));
+    ui.pins.append(button);
+    return button;
+  });
+  const spire = Object.assign(document.createElement("button"), { type: "button", textContent: "Spire", className: "spire" });
+  spire.style.margin = "-46px 0 0 -28px";
+  spire.addEventListener("click", () => travel(-1));
+  const you = document.createElement("i");
+  ui.pins.append(spire, you);
+  function travel(star) {
+    if (!chart || !world.travel(star)) return void foley.play(DEEDS.BUMP);
+    openMap(false);
+    canvas.focus({ preventScroll: true });
+  }
+  function showPins() {
+    ui.pins.hidden = !chart || world.camera.risen < 0.75;
+    if (ui.pins.hidden) return;
+    const wide = canvas.clientWidth, high = canvas.clientHeight, put = (element, spot, tall) => { const { x, y } = world.whereIs(spot, wide, high, tall); element.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; };
+    world.world.stars.forEach((star, i) => {
+      const known = world.isKnown(i), awake = world.isAwake(i);
+      pins[i].hidden = !known;
+      if (!known) return;
+      pins[i].className = awake ? "awake" : "asleep";
+      const label = `Go to ${NUMERALS[star.room]}, ${titles[star.room]}${awake ? ", awake" : ""}`;
+      if (pins[i].title !== label) { pins[i].title = label; pins[i].setAttribute("aria-label", label); }
+      put(pins[i], star, 0.6);
+    });
+    put(spire, world.world.home, 0.2);
+    put(you, { col: world.state[0], row: world.state[1] }, 0.2);
+  }
+
+  let place = "", saved = "", told = false;
+  /** Everything round the picture that follows from where the Cartographer stands. */
+  function showWorld(events) {
+    const { state } = world, voice = state[11], awake = world.world.stars.filter((_, i) => world.isAwake(i)).length;
+    if (events & DEEDS.VOICE) whisper(world.world.conches[voice].voice);
+    if (!ui.whisper.hidden && performance.now() > hushed) ui.whisper.hidden = true;
+    if (events && !state[5] || events & (DEEDS.VOICE | DEEDS.UNVEIL)) stash();
+    const settled = !passage && !chart, star = settled ? world.star : -1, hinge = settled && state[9] === 2, land = LANDS[world.here];
+    const key = [star, hinge, chart, land, awake, state[7], state[12], world.resettable(), star >= 0 && world.isAwake(star), state[5] && hinge].join();
+    if (key === place) return;
+    const before = ui.act.hidden;
+    place = key;
+    ui.name.replaceChildren(chart ? "The World, Entire" : "The Folded Atlas");
+    ui.biome.hidden = chart;
+    ui.biome.dataset.land = world.here;
+    setText(ui.biome, land);
+    setText(ui.moves, awake ? `✦ ${awake} awake` : "");
+    ui.undo.disabled = !state[7] || chart;
+    ui.reset.disabled = !world.resettable() || chart;
+    ui.reset.title = "R: puts what was moved in this land back where it was. Stars and letters stay yours.";
+    ui.act.hidden = star < 0 && !hinge;
+    ui.reflect.hidden = !settled || !state[12] || !ui.act.hidden;
+    setText(ui.reflect.querySelector("span"), "Reflect");
+    if (star >= 0) {
+      const { room: id } = world.world.stars[star];
+      ui.act.classList.toggle("waking", !world.isAwake(star));
+      setText(ui.act.children[1], `${NUMERALS[id]} · ${titles[id].replaceAll("-", "\u2011")}`);
+      setText(ui.act.children[2], "Enter");
+      ui.act.setAttribute("aria-label", `Enter room ${NUMERALS[id]}, ${titles[id]}`);
+      if (before) setText(ui.aloud, `A Star-Blossom: room ${NUMERALS[id]}, ${titles[id]}`);
+    } else if (hinge) {
+      ui.act.classList.remove("waking");
+      setText(ui.act.children[1], "Turn the bridge");
+      setText(ui.act.children[2], "F");
+      ui.act.setAttribute("aria-label", "Turn the bridge on its hinge");
+    }
+    margins();
+  }
+  function stash() {
+    const file = world.file();
+    if (file === saved && told === save.lore.length) return;
+    saved = save.world = file;
+    told = save.lore.length;
+    keep();
+  }
+
   /** Shown once the Cartographer has come to rest on the star. */
   function celebrate(state) {
     won = true;
     const moves = state[3], built = state[12] >= 0, last = built && current === count - 1;
     if (built && !(save.best[current] <= moves)) { save.best[current] = moves; keep(); }
+    // Its star wakes, out in the world.
+    if (built && world.awaken(current)) stash();
     showRibbon();
     const all = built && Array.from({ length: count }, (_, id) => save.best[id]).every(Boolean);
-    setText($("#won-title"), all && last ? "The Atlas is whole again" : "The way is open");
+    setText($("#won-title"), all && last ? "The Atlas is whole again" : "The star is awake");
     setText(ui.tally, `${ui.name.textContent} in ${moves} moves`);
-    setText(ui.next, last ? "Back to the first island" : "Next island");
     ui.won.hidden = false;
     ui.next.focus({ preventScroll: true });
     setText(ui.aloud, `Room complete in ${moves} moves`);
@@ -245,9 +454,35 @@ async function start() {
   window.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const key = event.key.toLowerCase(), on = event.target instanceof Element && event.target.closest("button, a");
+    if (key === "escape") {
+      if (!ui.book.hidden) openBook(false);
+      else if (!ui.drawer.hidden) openDrawer(false);
+      else if (chart) openMap(false);
+      else if (!outside) leave();
+      else ui.whisper.hidden = true;
+      return;
+    }
+    if (key === "j" && !event.repeat && (outside || !ui.book.hidden)) return openBook(ui.book.hidden);
+    if (!ui.book.hidden || passage) return;
     // Whoever tabs through the buttons with Shift, or presses one, means the button.
     if (key === "tab" && (event.shiftKey || on)) return;
     if ((key === " " || key === "enter") && on) return;
+    if (outside) {
+      if (key === "m") { if (!event.repeat) openMap(!chart); return; }
+      if (chart) return;
+      if (WAYS[key]) {
+        event.preventDefault();
+        if (!event.repeat) world.press(WAYS[key]);
+      } else if (event.repeat) {
+        if (key === " ") event.preventDefault();
+      } else if (key === "enter" || key === " " || key === "f") {
+        event.preventDefault();
+        if (key !== "f" || world.state[9] === 2) act();
+      } else if (key === "e") world.reflect();
+      else if (key === "z" || key === "backspace") world.undo();
+      else if (key === "r") world.reset();
+      return;
+    }
     if (key === "v") { if (!event.repeat) camera.look(!camera.overhead); return; }
     if (key === "enter" && !ui.won.hidden) return void ui.next.click();
     const action = KEYS[key];
@@ -258,6 +493,9 @@ async function start() {
     if (event.repeat && (action > UNDO || readState()[10])) return;
     send(action);
   });
+
+  window.addEventListener("keyup", (event) => { const way = WAYS[event.key.toLowerCase()]; if (way) world.release(way); });
+  window.addEventListener("blur", () => { world.held = []; });
 
   const at = (event) => { const box = canvas.getBoundingClientRect(); return [event.clientX - box.left, event.clientY - box.top]; };
   /** What is under a point of the page: a companion, or a cell. */
@@ -311,6 +549,20 @@ async function start() {
     else foley.play(DEEDS.BUMP);
   }
 
+  /** Closer, or further off. Out in the world, far enough off is the map, and close enough to that is the world again. */
+  function pinch(by) {
+    if (!outside) return camera.pinch(by);
+    if (passage) return;
+    const own = world.camera;
+    if (chart) {
+      own.lens = Math.min(Math.max(own.lens * by, 0.9), 2.2);
+      if (own.lens > 2.15 && by > 1) { openMap(false); own.zoom = 1; }
+    } else {
+      own.zoom = Math.min(Math.max(own.zoom * by, 0.72), 1.6);
+      if (own.zoom < 0.75 && by < 1) { openMap(true); own.zoom = 1; }
+    }
+  }
+
   const fingers = new Map();
   let spread = 0, moved = false;
   canvas.addEventListener("pointerdown", (event) => {
@@ -324,15 +576,18 @@ async function start() {
   canvas.addEventListener("pointermove", (event) => {
     const finger = fingers.get(event.pointerId), here = at(event);
     if (!finger) {
-      if (event.pointerType === "mouse" && room) renderer.stage.hover = pick(here).cell;
+      if (event.pointerType !== "mouse" || passage) return;
+      if (outside) world.renderer.stage.hover = chart ? null : world.pick(here, canvas.clientWidth, canvas.clientHeight);
+      else renderer.stage.hover = pick(here).cell;
       return;
     }
     if (Math.hypot(here[0] - finger.from[0], here[1] - finger.from[1]) > WOBBLE) moved = true;
-    if (moved && fingers.size === 1) camera.drag((finger.last[0] - here[0]) * 0.005, (here[1] - finger.last[1]) * 0.005);
+    if (moved && fingers.size === 1 && outside && chart) world.camera.slide((here[0] - finger.last[0]) / canvas.clientHeight, (here[1] - finger.last[1]) / canvas.clientHeight);
+    else if (moved && fingers.size === 1) (outside ? world.camera : camera).drag((finger.last[0] - here[0]) * 0.005, (here[1] - finger.last[1]) * 0.005);
     finger.last = here;
     if (fingers.size === 2) {
       const [a, b] = [...fingers.values()].map(({ last }) => last), wide = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (spread) camera.pinch(wide / spread);
+      if (spread) pinch(wide / spread);
       spread = wide;
     }
   });
@@ -340,17 +595,22 @@ async function start() {
     const finger = fingers.get(event.pointerId);
     fingers.delete(event.pointerId);
     spread = 0;
-    if (finger && !moved) tap(at(event));
+    if (!finger || moved || passage) return;
+    openDrawer(false);
+    if (!outside) return tap(at(event));
+    if (chart) return void foley.unlock();
+    if (world.tap(at(event), canvas.clientWidth, canvas.clientHeight)) act();
   });
   canvas.addEventListener("pointercancel", (event) => { fingers.delete(event.pointerId); spread = 0; });
-  canvas.addEventListener("pointerleave", () => { renderer.stage.hover = null; });
-  canvas.addEventListener("wheel", (event) => { event.preventDefault(); camera.pinch(Math.exp(-event.deltaY * 0.001)); }, { passive: false });
+  canvas.addEventListener("pointerleave", () => { renderer.stage.hover = world.renderer.stage.hover = null; });
+  canvas.addEventListener("wheel", (event) => { event.preventDefault(); pinch(Math.exp(-event.deltaY * 0.001)); }, { passive: false });
 
   let lost = false;
   canvas.addEventListener("webglcontextlost", (event) => { event.preventDefault(); lost = true; });
   canvas.addEventListener("webglcontextrestored", () => {
     renderer = new FoldedRenderer(canvas, parts);
-    renderer.load(room);
+    if (room) renderer.load(room);
+    world.furnish(renderer.lend());
     showSettings();
     lost = false;
   });
@@ -381,6 +641,9 @@ async function start() {
   function margins() {
     const high = canvas.clientHeight, narrow = canvas.clientWidth < 760;
     const above = (narrow ? ui.top.offsetHeight + 26 : camera.overhead ? ui.top.offsetHeight + 24 : 44) / high, under = (ui.bottom.offsetHeight + (narrow ? 24 : 30) + (mirrored ? 40 : 0)) / high;
+    const { camera: far } = world;
+    // The middle of the play lies between the bars, and a little low, as there is more to see ahead than behind.
+    far.shift = [(narrow ? 0.02 : 0.10) - (ui.bottom.offsetHeight / high) * (narrow ? 0.9 : 0.5), ((ui.top.offsetHeight - ui.bottom.offsetHeight) / high) * 0.9];
     camera.room = [Math.min(above, 0.24), Math.min(under, narrow ? 0.42 : 0.3)];
     document.body.style.setProperty("--bar", `${ui.bottom.offsetHeight}px`);
   }
@@ -388,10 +651,33 @@ async function start() {
   for (const bar of [ui.top, ui.bottom]) new ResizeObserver(margins).observe(bar);
 
   let previous = performance.now(), framed = "";
+  /** The way down into a star, and up again: half of it out in the world, half over the island, and light in between. */
+  function travelOn(ms) {
+    const { down } = passage, was = passage.t, t = (passage.t = calm.matches ? 1 : Math.min(was + ms / 440, 1)), half = 0.52, deep = down ? t : 1 - t;
+    if (was < half && t >= half || calm.matches) cross(!down);
+    if (outside) world.camera.dive = { to: world.heart(), t: smooth(0, half, deep) };
+    camera.approach = outside ? 1 : 1 - 0.36 * (1 - smooth(half, 1, deep));
+    ui.mist.style.opacity = t === 1 ? 0 : Math.pow(1 - Math.min(Math.abs(deep - half) / 0.3, 1), 0.8).toFixed(3);
+    if (t < 1) return;
+    world.camera.dive = null;
+    camera.approach = 1;
+    passage = null;
+    place = "";
+  }
   function frame(now) {
     const ms = Math.max(now - previous, 0);
     previous = now;
     if (lost) return void requestAnimationFrame(frame);
+    if (passage) travelOn(ms);
+    pace(ms);
+    resize();
+    if (!calm.matches) clock += Math.min(ms, 100) / 1000;
+    if (outside) {
+      showWorld(world.tick(ms * glimpse.rate, Boolean(passage) || chart));
+      world.draw(Math.min(ms, 100), clock, canvas.width / canvas.height, calm.matches);
+      showPins();
+      return void requestAnimationFrame(frame);
+    }
     blood.folded_tick(game, ms * glimpse.rate);
     const events = blood.folded_take_events(game);
     if (events) foley.play(events);
@@ -407,29 +693,31 @@ async function start() {
     showState(state);
     if (state[5] === 1 && !state[10] && !won) celebrate(state);
 
-    pace(ms);
-    resize();
-    if (!calm.matches) clock += Math.min(ms, 100) / 1000;
     const { stage } = renderer;
     stage.still = calm.matches;
     stage.pose(state, Math.min(ms, 100), clock, readShores());
     camera.tick(ms);
     camera.corners = stage.corners;
     // Finding the right distance takes a while, and most frames stand where the last one did.
-    const framing = [canvas.width / canvas.height, camera.pitch, camera.yaw, camera.zoom, camera.room, camera.reach, camera.corners].join();
+    const framing = [canvas.width / canvas.height, camera.pitch, camera.yaw, camera.zoom, camera.approach, camera.room, camera.reach, camera.corners].join();
     if (framing !== framed) camera.frame(canvas.width / canvas.height);
     framed = framing;
     renderer.draw(camera, clock);
     requestAnimationFrame(frame);
   }
 
-  Object.assign(glimpse, { blood, game, camera, readState, readShores, pick, deal, draw: () => renderer.draw(camera, clock), size: () => [canvas.width, canvas.height], stage: () => renderer.stage,
+  Object.assign(glimpse, { blood, game, camera, readState, readShores, pick, world, enter, leave, openMap, outside: () => outside, busy: () => Boolean(passage),
+    deal: (id) => { if (outside) { deal(id); passage = null; world.camera.dive = null; cross(false); } else deal(id); }, draw: () => renderer.draw(camera, clock), size: () => [canvas.width, canvas.height], stage: () => renderer.stage,
     /** Deals a room from the bytes of any FOLD file. */
     deck(file) { new Uint8Array(blood.memory.buffer, bytes, BYTES).set(file); const ok = blood.folded_load_binary(game, bytes, file.length); if (ok) show(); return ok === 1; } });
   showSettings();
-  // On to the first island that is still unsolved.
-  deal(Math.max(Array.from({ length: count }, (_, id) => id).findIndex((id) => !save.best[id]), 0));
-  margins();
+  if (save.lore.some((voice) => !save.read.includes(voice))) ui.journal.classList.add("news");
+  cross(true);
+  if (!save.world) {
+    setText(ui.hint, matchMedia("(pointer: coarse)").matches ? "Tap the ground to walk." : "Arrow keys or a click to walk. M for the map.");
+    ui.hint.hidden = false;
+    setTimeout(() => { if (outside) ui.hint.hidden = true; }, 7000);
+  }
   requestAnimationFrame(frame);
 }
 
