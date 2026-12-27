@@ -1,0 +1,31 @@
+/// Made by tools/build_pack.mjs from worlds/constellation_01/, and not to be changed by hand: the bytes of web/packs/constellation_01.foldpack as they are shipped, for the
+/// proofs in `pack_tests.blood`. **This file gives the puzzles away.**
+namespace cardbound.folded
+
+/// In pieces of 90 bytes, as no code may be longer than that of a room.
+const CONSTELLATION_01: [str; 10] = [
+    "UEFDSwEUCAAIAENvbnN0ZWxsYXRpb24gV2F2ZSAxDABSAEZPTEQBCAYAAA0EAAAAAQEBAAABAQIBAgIAAAEBAQEFAQIAAQEDAwICAAABAQYBAQQAAAUBAAAA",
+    "AAAAAAMBQAMiAyNDb3VudGVyd2VpZ2h0e5ANAGkARk9MRAIJBgICEgQAAAEBAAAABgQAAQEBAQEBAQAAAQELAQEBAQUAAQEAAAAAAAAAAQEBAAAAAAAAAAEB",
+    "AAAAAAAAAAEBAQsAAAAAAAAAQRsjIyU7JlRoZSBIaWRkZW4gUmV2ZXJzZUhGDgBbAEZPTEQBCQYAABADEREQEBAQEhQSERERERIQEBcSEREQEBAQEBESERER",
+    "ERIREREQEREQEBIQEBAQEREREREQEBAQADAGEgcGUgFDcm9zc2VkIFNwZWN0cnVt0TEPAGEARk9MRAEJBwAADAQQEBAQEBAUEBARERERERAYEBARERASEBIR",
+    "EBARERMSGhgRERARERMSGRIRERARERERERERERAQEBAQERAQEBAAQAI3BBIWZABTaGFkb3cgUmVsYXkdVBAAWgBGT0xEAgkGAAARAysrKysrKyEhJCEhISsr",
+    "KysrKyEhISEhISErKyErKyErKysrKyErKyErKyErKysrKysrKysrKwARCCMHM0RvdWJsZSBSZWZsZWN0aW9utwQRAHAARk9MRAIKBwAAFAQrKysrKxAQEBAQ",
+    "ISEhISsREREQECEhISErERAQEBAhISEhIREREhEVISEhISsQEBAQECAmICsrEBAQEBAgJCArIBAQEBAQAEEZNAM4BhYJRWNobyBBY3Jvc3MgdGhlIFdhbGyb",
+    "0RIAYQBGT0xEAgkHAAANBDAxMTAwMDAwMDAxOz09PT0-MDAxPDQxMTE-MDAxPD8_Pz8_MDAyMjIyMjsyMAABAQsLCwsDAAABAQEBAQEAAAARAVEMEgtSVGhl",
+    "IElyb24gUmVlZjloEwBvAEZPTEQCCgcAABIEEBERERERETAwMBARExEREBAwNDEQERMRERASOzsxEBEQEBEQEjs7OxAQEBAQEBI7OzsQEBAQEBAQOzs7EBAQ",
+    "EBAQEDA7MAADCyQGEQYGBAlUaGUgUHJpc20gQ3Jvc3NpbmcYkhYDDAAACgENAAACDQ4AAQsKDwABGggQAAIfDBEABAcXEgAEBxATAARzzg",
+]
+
+fn constellation_01() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for line in CONSTELLATION_01 {
+        let letters: Vec<u8> = []
+        for i in 0..line.len() { letters.push(line.byte(i)) }
+        let .Some(piece) = from_code(letters) else {
+            assert false
+            return []
+        }
+        for byte in piece { out.push(byte) }
+    }
+    out
+}

@@ -20,7 +20,10 @@ pub fn torus_init(handle: u64) -> u64 {
         return std.hot.box_new<Globe>(Globe { journey: Journey.begin(move world) })
     }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    if decode_world(globe.journey.world.encode()) is .Some(world) { globe.journey = Journey.begin(move world) }
+    if decode_world(globe.journey.world.encode()) is .Some(world) {
+        world.bound = globe.journey.world.bound
+        globe.journey = Journey.begin(move world)
+    }
     handle
 }
 
@@ -266,19 +269,51 @@ pub fn torus_read_marks(handle: u64, mut out: [u8]) -> u32 {
     (stars + conches).to_u32()
 }
 
+/// Puts up a star for a room from outside, on bare floor. `region_tag` is its land, 0 to 3, or 4 where lands meet. Returns 1, or 0 for a bad handle or a place
+/// where it can not stand, which changes nothing. To be called before `torus_restore`, though it may be called after.
+@export("torus_bind_star")
+pub fn torus_bind_star(handle: u64, col: u32, row: u32, room_slot_id: u32, region_tag: u32) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    if globe.bind(col, row, room_slot_id, region_tag) { 1 } else { 0 }
+}
+
+priv fn Globe.bind(mut globe: Globe, col: u32, row: u32, room: u32, land: u32) -> bool {
+    if col.to_u64() >= globe.journey.world.width || row.to_u64() >= globe.journey.world.height || room < FIRST_SLOT || room >= SLOTS || land > NO_LAND.to_u32() { return false }
+    let at = globe.journey.world.cell(col.to_u64(), row.to_u64())
+    globe.journey.bind(Star { at, room, land: land.to_u8() })
+}
+
+/// Puts up all the stars of a pack that can stand where it says. Returns how many. The rooms themselves are registered with `folded_register_pack`.
+@export("torus_bind_pack")
+pub fn torus_bind_pack(handle: u64, data: [u8]) -> u32 {
+    let pack = read_pack(data)
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let count: u32 = 0
+    for star in pack.stars { if globe.bind(star.col.to_u32(), star.row.to_u32(), star.slot, star.land.to_u32()) { count += 1 } }
+    count
+}
+
 // ---- What is saved: where everything stands, and which clouds have parted ----
 //
-//   "TP", version 1, unveiled, the checksum of the world, the Cartographer's cell, that of each thing, each bridge, whether each star was
-//   visited, whether each conch was heard, the cells without clouds, 8 to a byte, and a checksum. Which stars are awake follows from the
-//   rooms that were solved, and is not part of it.
+//   "TP", version 2, unveiled, the mark of the world, the Cartographer's cell, that of each thing, each bridge, whether each conch was heard, the cells
+//   without clouds, 8 to a byte, how many stars were visited, the room of each of them, and a checksum. Which stars are awake follows from the rooms that
+//   were solved, and is not part of it.
+//
+// Version 1 is from Phase 3. It had whether each of its twelve stars was visited before the conches, and none of what comes after the clouds. Such a play is
+// still taken up if it is from the world of that phase, whose cells have the same numbers.
+
+/// The mark of the overworld as Phase 3 drew it, with star VII behind the Crimson Gate.
+priv const MARK_OF_PHASE_3: u64 = 52326
+priv const STARS_OF_PHASE_3: u64 = 12
 
 pub fn Journey.write(j: Journey) -> Vec<u8> {
-    let out: Vec<u8> = [84, 80, 1, if j.unveiled { 1u8 } else { 0u8 }]
-    let file = j.world.encode()
-    put(mut out, checksum(file, file.len()).to_u64())
+    let out: Vec<u8> = [84, 80, 2, if j.unveiled { 1u8 } else { 0u8 }]
+    put(mut out, j.world.mark())
     put(mut out, j.place.at)
     for at in j.place.things { put(mut out, at) }
-    for list in [j.place.turned.clone(), j.visited.clone(), j.heard.clone()] { for is in list { out.push(if is { 1 } else { 0 }) } }
+    for list in [j.place.turned.clone(), j.heard.clone()] { for is in list { out.push(if is { 1 } else { 0 }) } }
     let byte: u64 = 0
     for i in 0..j.world.area() {
         if j.seen[i] { byte += 1u64 << (i % 8).to_u32() }
@@ -287,39 +322,46 @@ pub fn Journey.write(j: Journey) -> Vec<u8> {
             byte = 0
         }
     }
+    let rooms = j.absent.clone()
+    for i in 0..j.visited.len() { if j.visited[i] { rooms.push(j.world.stars[i].room) } }
+    put(mut out, rooms.len())
+    for room in rooms { put(mut out, room.to_u64()) }
     let sum = checksum(out, out.len()).to_u64()
     put(mut out, sum)
     out
 }
 
-/// Goes back to where an earlier play was left. Returns false, and changes nothing, if the bytes are not from this very world, or tell of a place
-/// that can not be.
+/// Goes back to where an earlier play was left. Returns false, and changes nothing, if the bytes are not from this very world. If they are, but somebody or
+/// something can not stand where they say, as the land has changed since, everything is put back where it begins, and nothing that was found is lost.
 pub fn Journey.read(mut j: Journey, data: [u8]) -> bool {
     let things = j.world.things.len()
     let bridges = j.world.bridges.len()
-    let stars = j.world.stars.len()
+    let conches = j.heard.len()
     let area = j.world.area()
-    let marks = SAVE_HEAD + things * 2
-    let clouds = marks + bridges + stars + j.heard.len()
-    let body = clouds + (area + 7) / 8
-    if data.len() != body + 2 || data[0] != 84 || data[1] != 80 || data[2] != 1 { return false }
+    if data.len() < SAVE_HEAD + 2 || data[0] != 84 || data[1] != 80 { return false }
+    let old = data[2] == 1
+    if !old && data[2] != 2 { return false }
+    let body = data.len() - 2
     if checksum(data, body).to_u64() != take(data, body) { return false }
-    let file = j.world.encode()
-    if checksum(file, file.len()).to_u64() != take(data, 4) { return false }
+    if old {
+        let home = world_file()
+        if take(data, 4) != MARK_OF_PHASE_3 || j.world.mark() != take(home, home.len() - 2) { return false }
+    } else if take(data, 4) != j.world.mark() {
+        return false
+    }
+    let marks = SAVE_HEAD + things * 2
+    let shells = marks + bridges + (if old { STARS_OF_PHASE_3 } else { 0 })
+    let clouds = shells + conches
+    let rooms = clouds + (area + 7) / 8
+    if old && body != rooms { return false }
+    if !old && (body < rooms + 2 || body != rooms + 2 + take(data, rooms) * 2) { return false }
     let place = j.world.start()
     place.unsealed = j.place.unsealed
     place.at = take(data, 6)
-    if place.at >= area { return false }
-    for i in 0..things {
-        place.things[i] = take(data, SAVE_HEAD + i * 2)
-        if place.things[i] >= area || place.things[i] == place.at && j.world.ground[place.at] != WATER { return false }
-        if j.world.things[i].fixed && place.things[i] != j.world.things[i].at { return false }
-        for k in 0..i { if place.things[k] == place.things[i] { return false } }
-    }
+    for i in 0..things { place.things[i] = take(data, SAVE_HEAD + i * 2) }
     for i in 0..bridges { place.turned[i] = data[marks + i] == 1 }
-    let light = j.world.glow(place)
-    if light.who[place.at] != NONE || !j.world.allows(place, light, CARTOGRAPHER, place.at) { return false }
-    for i in 0..things { if light.who[place.things[i]] == i && !j.world.allows(place, light, j.world.things[i].kind, place.things[i]) { return false } }
+    if !j.world.can_be(place) { place = j.world.start() }
+    place.unsealed = j.place.unsealed
     j.place = place.clone()
     j.shown = place
     j.scenes = []
@@ -327,11 +369,41 @@ pub fn Journey.read(mut j: Journey, data: [u8]) -> bool {
     j.elapsed = 0.0
     j.lifted = Hop { x: j.world.col(j.place.at).to_i32(), y: j.world.row(j.place.at).to_i32() }
     j.unveiled = j.unveiled || data[3] == 1
-    for i in 0..stars { if data[marks + bridges + i] == 1 { j.visited[i] = true } }
-    for i in 0..j.heard.len() { if data[marks + bridges + stars + i] == 1 { j.heard[i] = true } }
+    if old {
+        // The stars of that time were in the order of their rooms.
+        for i in 0..STARS_OF_PHASE_3 { if data[marks + bridges + i] == 1 { j.recall(i.to_u32()) } }
+    } else {
+        for i in 0..take(data, rooms) { j.recall(take(data, rooms + 2 + i * 2).to_u32()) }
+    }
+    for i in 0..conches { if data[shells + i] == 1 { j.heard[i] = true } }
     for i in 0..area { if data[clouds + i / 8].to_u64() / (1u64 << (i % 8).to_u32()) % 2 == 1 { j.seen[i] = true } }
     j.look_round()
     j.events = 0
+    true
+}
+
+/// Notes that the star of a room was visited, wherever it is now, and even if it is not here at all.
+priv fn Journey.recall(mut j: Journey, room: u32) {
+    for i in 0..j.world.stars.len() {
+        if j.world.stars[i].room != room { continue }
+        j.visited[i] = true
+        return
+    }
+    if !j.absent.contains(room) { j.absent.push(room) }
+}
+
+/// Whether everything can stand where it is said to. The numbers may be any at all.
+pub fn World.can_be(w: World, s: Place) -> bool {
+    let area = w.area()
+    if s.at >= area { return false }
+    for i in 0..w.things.len() {
+        if s.things[i] >= area || s.things[i] == s.at && w.ground[s.at] != WATER { return false }
+        if w.things[i].fixed && s.things[i] != w.things[i].at { return false }
+        for k in 0..i { if s.things[k] == s.things[i] { return false } }
+    }
+    let light = w.glow(s)
+    if light.who[s.at] != NONE || !w.allows(s, light, CARTOGRAPHER, s.at) { return false }
+    for i in 0..w.things.len() { if light.who[s.things[i]] == i && !w.allows(s, light, w.things[i].kind, s.things[i]) { return false } }
     true
 }
 

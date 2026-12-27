@@ -83,6 +83,14 @@ pub fn Room.start(room: Room) -> State {
     begun.state
 }
 
+/// Everything where it was drawn, before any light or water has moved it, on one side of the flap or the other. The Studio shows this.
+pub fn Room.laid_out(room: Room, folded: bool) -> State {
+    let s = State { cast: room.cast, folded }
+    for i in 0..room.count { s.props[i] = room.props[i].at }
+    if !folded { for i in 0..room.count { if room.props[i].back && !room.props[i].fixed { s.asleep += 1 << i.to_u32() } } }
+    s
+}
+
 /// Whether somebody can stand in a cell, if nobody else does. `kind` is a companion or a kind of prop.
 pub fn Room.admits(room: Room, s: State, light: Light, kind: u8, cell: u8) -> bool {
     let held = light.who[cell.to_u64()] != NOBODY
@@ -220,7 +228,8 @@ pub fn Room.settle(room: Room, mut done: Stride) {
             done.state = room.after(done.state, flight)
         }
     }
-    done.state.won = room.floor_at(done.state.cast[0], done.state.folded) == EXIT
+    // Only a draft can be without the Cartographer.
+    done.state.won = done.state.cast[0] != NOWHERE && room.floor_at(done.state.cast[0], done.state.folded) == EXIT
 }
 
 priv fn Room.has_violet(room: Room, s: State) -> bool {

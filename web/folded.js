@@ -3,21 +3,21 @@
 // the two together, and everything that stands round the picture.
 
 import { DEEDS, Foley, Meadow, playFolded } from "./audio.js";
+import { readPack, writePack } from "./fold_file.js";
 import { Camera } from "./gl_camera.js";
 import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
 import { loadGlb } from "./gl_gltf.js";
-import { apply, smooth as eased } from "./gl_math.js";
+import { smooth as eased } from "./gl_math.js";
 import { TORUS_MODELS, readTorusParts } from "./gl_torus.js";
 import { LETTERS, fillJournal } from "./journal_folded.js";
 import { Overworld, WAYS } from "./overworld.js";
+import { ASKING, CAST, CHOOSE, CYCLE, FOLD, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
 
-const UNDO = 5, RESET = 6, FOLD = 7, REFLECT = 8, CYCLE = 9, CHOOSE = 10;
-const KEYS = { w: 1, arrowup: 1, d: 2, arrowright: 2, s: 3, arrowdown: 3, a: 4, arrowleft: 4, z: UNDO, backspace: UNDO, r: RESET, f: FOLD, " ": FOLD, e: REFLECT, tab: CYCLE, 1: 10, 2: 11, 3: 12 };
-const STATE_FLOATS = 706, SHORE_FLOATS = 16, BYTES = 512, NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
-const CAST = [{ name: "Cartographer", ring: "#c8922e" }, { name: "Iron Mason", ring: "#d9601a" }, { name: "Glass Wraith", ring: "#1593a8" }];
 const LANDS = ["Paper Citadel", "Prism Canyons", "Mirror Archipelago", "Tiderunner Shoals"];
-/** What asking a mirror would do, by what `folded_read_shores` calls it. */
-const ASKING = ["", "Reflect", "Call Echo", "Release Echo"];
+/** The constellations that come with the game. Their rooms and stars are read from there, and it plays on without any that does not arrive. */
+const PACKS = ["constellation_01"];
+/** From this slot on lie the rooms that a player has brought along. */
+const GUESTS = 512;
 /** Said once on an island that has not been solved yet: with keys, and with a finger. */
 const HINTS = {
   0: ["Arrow keys or a click to walk. Tab changes who you lead.", "Tap the floor to walk, and tap a companion to lead them."],
@@ -27,16 +27,11 @@ const HINTS = {
   9: ["Foam shows which way a Current runs. Whatever floats goes with it.", "Foam shows which way a Current runs. Whatever floats goes with it."],
   10: ["A raft carries whatever is put on it.", "A raft carries whatever is put on it."],
 };
-/** How far round the camera stands where a mirror faces left and right, so that its glass can be looked into. Less on a phone, where width is dear. */
-const ASIDE = -17, ASIDE_NARROW = -10;
-/** How far a finger may wobble in a tap, and how close to a companion one has to land, in pixels of the page. */
-const WOBBLE = 10, NEAR = 30;
-const DEGREE = Math.PI / 180;
-/** From this width on, Crisp draws a little under one pixel for each of the page's: integrated graphics can not fill more in time. */
-const WIDE = 1440, WIDE_SHARE = 0.85;
-
 const $ = (selector) => document.querySelector(selector), canvas = $("#island");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const roman = (n) => [[10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]].reduce(([left, text], [worth, letter]) => { while (left >= worth) [left, text] = [left - worth, text + letter]; return [left, text]; }, [n, ""])[1];
+/** What a room is called for short: its number, or a star for one from outside. */
+const numeral = (id) => (id < 0 || id >= GUESTS ? "✦" : roman(id + 1));
 const setText = (element, text) => { if (element.textContent !== text) element.textContent = text; };
 
 // ---- What is saved: under one key, that nothing else uses ----
@@ -66,76 +61,53 @@ function keep() {
   }
 }
 
+// Rooms that were brought along are no progress, and lie under a key of their own: the bytes of one pack.
+const GUEST_KEY = "folded_atlas_guests_v1";
+const toText = (bytes) => btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""));
+const toBytes = (text) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
+
 /** For the checks in a browser: what is on screen, and how to time a frame. Nothing in the game uses it. */
 export const glimpse = { rate: 1 };
 
 async function start() {
-  const foley = new Foley(playFolded, Meadow), camera = new Camera();
-  camera.limits = { diorama: 47 * DEGREE, overhead: 88 * DEGREE, yaw: 40 * DEGREE, lowest: 20 * DEGREE, highest: 84 * DEGREE, reach: 120 };
-  camera.pitch = camera.limits.diorama;
-  const version = new URL(import.meta.url).search;
-  const [code, ...models] = await Promise.all([
-    fetch("./cardbound.wasm", { cache: "no-store" }).then((response) => {
-      if (!response.ok) throw new Error(`HTTP ${response.status} loading cardbound.wasm`);
-      return response.arrayBuffer();
-    }),
-    ...[...FOLDED_MODELS, ...TORUS_MODELS].map((name) => loadGlb(`./assets/${name}.glb${version}`)),
-  ]);
-  const blood = (await WebAssembly.instantiate(code, {})).instance.exports;
-  blood.__wasm_call_ctors?.();
-  const game = blood.folded_init(0n);
-  const alloc = (bytes) => {
-    const pointer = blood.blood_alloc(bytes, 16) >>> 0;
-    if (pointer === 0) throw new Error("blood_alloc failed");
-    return pointer;
-  };
-  const floats = alloc(STATE_FLOATS * 4), tides = alloc(SHORE_FLOATS * 4), bytes = alloc(BYTES);
-  // Views are made fresh each time: older ones break if WebAssembly memory grows.
-  const readState = () => {
-    blood.folded_read_state(game, floats, STATE_FLOATS);
-    return new Float32Array(blood.memory.buffer, floats, STATE_FLOATS);
-  };
-  const readShores = () => {
-    blood.folded_read_shores(game, tides, SHORE_FLOATS);
-    return new Float32Array(blood.memory.buffer, tides, SHORE_FLOATS);
-  };
-  const readBytes = (length) => new Uint8Array(blood.memory.buffer, bytes, length).slice();
+  const foley = new Foley(playFolded, Meadow), camera = new Camera(), version = new URL(import.meta.url).search;
+  const fetchPack = (name) => fetch(`./packs/${name}.foldpack${version}`).then((response) => (response.ok ? response.arrayBuffer() : null)).then((data) => data && new Uint8Array(data)).catch(() => null);
+  const [heart, files, ...packs] = await Promise.all([wakeBlood(), fetchModels([...FOLDED_MODELS, ...TORUS_MODELS], loadGlb, version), ...PACKS.map(fetchPack)]);
+  const { blood, alloc, give } = heart, parts = readFoldedParts(files), play = new RoomPlay({ blood, alloc, give, foley, camera, canvas }), links = codes(heart);
+  const { game } = play, readState = () => play.readState();
+  play.renderer = new FoldedRenderer(canvas, parts);
 
-  const files = Object.fromEntries([...FOLDED_MODELS, ...TORUS_MODELS].map((name, i) => [name, models[i]])), parts = readFoldedParts(files);
-  let renderer = new FoldedRenderer(canvas, parts), room = null, lands = [], current = 0, route = [], shown = "", won = false, clock = 0, mirrored = false;
-  const count = blood.folded_atlas_count();
-  const titles = Array.from({ length: count }, (_, id) => { blood.folded_open_room(game, id); return new TextDecoder().decode(readBytes(blood.folded_read_title(game, bytes, BYTES))); });
-  const world = new Overworld({ blood, alloc, foley, parts: readTorusParts(files), solved: Object.keys(save.best).map(Number), heard: save.lore, left: save.world });
-  world.furnish(renderer.lend());
+  // ---- Every room there is ----
+
+  /** The rooms that come with the game, by their numbers, and what they are called. Those of a constellation have the numbers of their slots. */
+  const chapters = [{ rooms: Array.from({ length: blood.folded_atlas_count() }, (_, id) => id) }], titles = {};
+  const good = packs.filter((data) => data && give(data, (at, long) => blood.folded_register_pack(game, at, long)));
+  for (const data of good) { const { title, rooms } = readPack(data); chapters.push({ title, rooms: rooms.map(({ slot }) => slot) }); }
+  const count = chapters[0].rooms.length, atlas = chapters.flatMap(({ rooms }) => rooms);
+  for (const id of atlas) { play.open(id); titles[id] = play.title; }
+  /** Those that a player has brought along, as { slot, file }. */
+  let guests = [];
+
+  let current = 0, shown = "", won = false, clock = 0;
+  /** The code of the room that a link led to, while that is in play. */
+  let shared = null;
+  const world = new Overworld({ blood, alloc, give, packs: good, foley, parts: readTorusParts(files), solved: Object.keys(save.best).map(Number), heard: save.lore, left: save.world });
+  world.furnish(play.renderer.lend());
   /** Where one is: out in the world, or down in a room. And the way between the two, as { down, t, then }, while on it. */
   let outside = true, passage = null, chart = false;
 
   // ---- The room in play ----
 
-  function readRoom() {
-    const data = readBytes(blood.folded_read_room(game, bytes, BYTES)), [width, height, foldMode, flap] = data, area = width * height;
-    return { width, height, foldMode, flap, floors: data.subarray(4, 4 + area), backs: data.subarray(4 + area, 4 + area * 2) };
-  }
-
   function deal(id) {
-    if (!blood.folded_open_room(game, id)) return;
+    if (!play.open(id)) return;
     current = id;
     show();
   }
 
   /** Puts whatever room Blood holds on the screen. */
   function show() {
-    const state = readState();
-    room = readRoom();
-    renderer.load(room);
-    const kinds = Array.from({ length: state[11] }, (_, i) => state[34 + i * 6]);
-    mirrored = kinds.some((kind) => kind >= 7 && kind <= 10);
-    camera.home = kinds.some((kind) => kind === 7 || kind === 9) ? (canvas.clientWidth < 760 ? ASIDE_NARROW : ASIDE) * DEGREE : 0;
-    camera.look(camera.overhead);
-    lands = [...new Set([...room.floors, ...room.backs].filter((cell) => cell & 15).map((cell) => cell >> 4))].sort();
-    // The trees of the Archipelago lean out past its edge.
-    camera.reach = [room.width / 2 + (lands.includes(2) ? 0.35 : 0), room.height / 2];
-    halt();
+    play.show();
+    shared = null;
     shown = "";
     won = false;
     ui.won.hidden = true;
@@ -144,45 +116,42 @@ async function start() {
 
   /** What stands round the room in play: its name, and the buttons that it has a use for. */
   function dress() {
-    const state = readState();
-    const title = new TextDecoder().decode(readBytes(blood.folded_read_title(game, bytes, BYTES)));
-    ui.name.replaceChildren(Object.assign(document.createElement("span"), { textContent: state[12] < 0 ? "✦" : NUMERALS[current] }), ` · ${title.replaceAll("-", "-\u2060")}`);
+    const state = readState(), { title, lands } = play, built = state[12] >= 0, own = built && state[12] < GUESTS;
+    ui.name.replaceChildren(Object.assign(document.createElement("span"), { textContent: numeral(state[12]) }), ` · ${title.replaceAll("-", "-\u2060")}`);
     document.title = `${title} · Cardbound: The Folded Atlas`;
     ui.biome.hidden = false;
     ui.biome.dataset.land = lands.join("");
-    setText(ui.biome, lands.length > 3 ? "Four Lands" : lands.length > 1 ? lands.map((land) => LANDS[land]?.split(" ")[1]).join(" × ") : LANDS[lands[0]] ?? "Uncharted");
-    ui.fold.hidden = room.foldMode === 0;
+    setText(ui.biome, nameLands(lands));
+    ui.shared.hidden = !shared;
+    ui.fold.hidden = play.room.foldMode === 0;
     const here = CAST.map((_, who) => state[16 + who * 6] === 1);
     [...ui.cast.children].forEach((button, who) => { button.hidden = !here[who]; });
     ui.cast.hidden = here.filter(Boolean).length < 2;
     const touch = matchMedia("(pointer: coarse)").matches;
-    const hint = state[12] >= 0 && HINTS[current] && !save.best[current] ? HINTS[current][touch ? 1 : 0]
-      : room.foldMode && !save.best[current] ? (touch ? "This island is hinged. Fold turns its edge over." : "This island is hinged. F turns its edge over.") : "";
+    const hint = own && HINTS[current] && !save.best[current] ? HINTS[current][touch ? 1 : 0]
+      : play.room.foldMode && !(own && save.best[current]) ? (touch ? "This island is hinged. Fold turns its edge over." : "This island is hinged. F turns its edge over.") : "";
     setText(ui.hint, hint);
     ui.hint.hidden = !hint;
-    setText(ui.aloud, `Room ${NUMERALS[current]}, ${title}`);
+    setText(ui.aloud, own ? `Room ${numeral(current)}, ${title}` : `${title}, a room that ${shared ? "was shared with you" : "you brought along"}`);
   }
 
-  function halt() {
-    route = [];
-    renderer.stage.target = null;
-  }
-
-  function send(action) {
-    halt();
-    foley.unlock();
-    blood.folded_input(game, action);
-  }
+  const send = (action) => play.send(action);
 
   // ---- What stands round the island ----
 
-  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "waves", "cross", "hint", "won", "tally", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "act", "pins", "mist", "whisper", "words", "hush", "book", "page", "shut"].map((id) => [id, $(`#${id}`)]));
-  // Six rooms to a chapter.
-  for (let id = 0; id < count; id++) {
-    if (id % 6 === 0) ui.ribbon.append(document.createElement("div"));
-    const button = Object.assign(document.createElement("button"), { type: "button", textContent: NUMERALS[id] ?? id + 1 });
-    button.addEventListener("click", () => { foley.unlock(); openDrawer(false); enter(id); });
-    ui.ribbon.lastElementChild.append(button);
+  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "waves", "cross", "hint", "won", "tally", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "act", "pins", "mist", "whisper", "words", "hush", "book", "page", "shut", "shared", "remix", "onward", "notice", "news", "dismiss", "guests", "bring", "bringing", "forget", "wonder"].map((id) => [id, $(`#${id}`)]));
+  // Six rooms to a line in the Atlas itself, and a chapter for each constellation.
+  const buttons = new Map();
+  const openFrom = (id) => () => { foley.unlock(); openDrawer(false); enter(id); };
+  for (const { title, rooms } of chapters) {
+    if (title) ui.ribbon.append(Object.assign(document.createElement("h3"), { textContent: title }));
+    rooms.forEach((id, i) => {
+      if (i % 6 === 0 && !title || i === 0) ui.ribbon.append(Object.assign(document.createElement("div"), { className: title ? "wide" : "" }));
+      const button = Object.assign(document.createElement("button"), { type: "button", textContent: numeral(id) });
+      button.addEventListener("click", openFrom(id));
+      ui.ribbon.lastElementChild.append(button);
+      buttons.set(id, button);
+    });
   }
   CAST.forEach(({ name, ring }, who) => {
     const button = Object.assign(document.createElement("button"), { type: "button", title: `${who + 1}, or Tab` });
@@ -194,14 +163,14 @@ async function start() {
     ui.cast.append(button);
   });
   function showRibbon() {
-    [...ui.ribbon.querySelectorAll("button")].forEach((button, id) => {
+    for (const [id, button] of buttons) {
       const done = Boolean(save.best[id]), star = world.world.stars.findIndex(({ room }) => room === id), open = done || star < 0 || world.isKnown(star);
       button.classList.toggle("done", done);
       button.disabled = !open;
       button.title = open ? titles[id] : "";
-      button.setAttribute("aria-label", open ? `Room ${NUMERALS[id]}, ${titles[id]}${done ? ", complete" : ""}` : `Room ${NUMERALS[id]}, not found yet`);
-      if (!outside && id === current) button.setAttribute("aria-current", "true"); else button.removeAttribute("aria-current");
-    });
+      button.setAttribute("aria-label", open ? `Room ${numeral(id)}, ${titles[id]}${done ? ", complete" : ""}` : `Room ${numeral(id)}, not found yet`);
+      if (!outside && !shared && id === current) button.setAttribute("aria-current", "true"); else button.removeAttribute("aria-current");
+    }
   }
   function showSettings() {
     setText(ui.quality, save.crisp ? "Crisp" : "High");
@@ -209,10 +178,10 @@ async function start() {
     ui.sound.setAttribute("aria-pressed", save.muted);
     ui.waves.style.display = save.muted ? "none" : "";
     ui.cross.style.display = save.muted ? "" : "none";
-    renderer.crisp = world.renderer.crisp = save.crisp;
+    play.renderer.crisp = world.renderer.crisp = pace.crisp = save.crisp;
     foley.setMuted(save.muted);
   }
-  ui.visuals.addEventListener("click", () => { save.crisp = !save.crisp; keep(); freshPace(); showSettings(); });
+  ui.visuals.addEventListener("click", () => { save.crisp = !save.crisp; keep(); pace.fresh(); showSettings(); });
   ui.sound.addEventListener("click", () => { save.muted = !save.muted; keep(); foley.unlock(); showSettings(); });
   ui.undo.addEventListener("click", () => (outside ? world.undo() : send(UNDO)));
   ui.reset.addEventListener("click", () => (outside ? world.reset() : send(RESET)));
@@ -229,12 +198,100 @@ async function start() {
   ui.hush.addEventListener("click", () => { ui.whisper.hidden = true; canvas.focus({ preventScroll: true }); });
   ui.act.addEventListener("click", (event) => { if (event.detail > 0) canvas.focus({ preventScroll: true }); act(); });
 
+  // ---- Rooms from outside ----
+
+  /** Says something in passing, over whatever is on screen. */
+  function notify(text, bad = false) {
+    setText(ui.news, text);
+    ui.notice.classList.toggle("bad", bad);
+    ui.notice.hidden = false;
+  }
+  ui.dismiss.addEventListener("click", () => { ui.notice.hidden = true; canvas.focus({ preventScroll: true }); });
+  const tidyAddress = () => { if (location.hash) history.replaceState(null, "", location.pathname + location.search); };
+  const toStudio = () => { location.href = `./studio.html#room=${shared}`; };
+  ui.remix.addEventListener("click", toStudio);
+  ui.wonder.addEventListener("click", toStudio);
+  ui.onward.addEventListener("click", leave);
+
+  /** Goes straight into the room that a link carries. One that is damaged changes nothing, and is said in words. */
+  function followLink() {
+    const file = links.fromHash(location.hash);
+    if (file === undefined) return;
+    if (!file || !play.deal(file)) {
+      tidyAddress();
+      return notify("That link does not hold a whole room. A letter may have been lost on the way: ask for it again. Your own Atlas is untouched.", true);
+    }
+    ui.notice.hidden = ui.whisper.hidden = true;
+    openBook(false);
+    openDrawer(false);
+    if (chart) openMap(false);
+    world.halt();
+    world.held = [];
+    passage = world.camera.dive = null;
+    camera.approach = 1;
+    ui.mist.style.opacity = 0;
+    show();
+    shared = links.write(file);
+    if (outside) cross(false); else { dress(); showRibbon(); }
+    margins();
+  }
+  addEventListener("hashchange", followLink);
+
+  /** Lists the rooms that were brought along. They are played like any other, but wake no star and are not part of the Atlas. */
+  function showGuests() {
+    ui.guests.replaceChildren(...guests.map(({ slot, name }) => {
+      const button = Object.assign(document.createElement("button"), { type: "button", textContent: name });
+      button.addEventListener("click", openFrom(slot));
+      return button;
+    }));
+    $("#shelf").hidden = ui.guests.hidden = ui.forget.hidden = !guests.length;
+  }
+  /** Takes the rooms of a FOLD file or a pack in, next to those already there. Returns how many were new, or -1 if Blood finds anything wrong. */
+  function welcome(data) {
+    const single = give(data, (at, long) => blood.folded_room_fault(at, long)) === 0;
+    if (!single && give(data, (at, long) => blood.folded_pack_fault(at, long)) !== 0) return -1;
+    let fresh = 0;
+    for (const file of single ? [data] : readPack(data).rooms.map(({ file }) => file)) {
+      const slot = GUESTS + guests.length;
+      if (guests.some((own) => own.file.length === file.length && own.file.every((byte, i) => byte === file[i]))) continue;
+      if (!give(file, (at, long) => blood.folded_register_room_slot(game, slot, at, long))) break;
+      guests.push({ slot, file, name: nameOf(file) });
+      fresh++;
+    }
+    return fresh;
+  }
+  const nameOf = (file) => new TextDecoder().decode(file.subarray(file.length - 2 - file[9], file.length - 2)) || "Untitled";
+  function keepGuests() {
+    try {
+      if (guests.length) localStorage.setItem(GUEST_KEY, toText(writePack("Brought along", guests))); else localStorage.removeItem(GUEST_KEY);
+    } catch (error) {
+      console.warn("The rooms that were brought along could not be kept:", error);
+    }
+  }
+  ui.bring.addEventListener("click", () => ui.bringing.click());
+  ui.bringing.addEventListener("change", async () => {
+    let fresh = 0, bad = 0;
+    for (const file of ui.bringing.files) { const got = welcome(new Uint8Array(await file.arrayBuffer())); if (got < 0) bad++; else fresh += got; }
+    ui.bringing.value = "";
+    if (fresh) keepGuests();
+    showGuests();
+    if (bad) notify(`${bad === 1 ? "That file is" : "Some of those files are"} not a whole room or constellation, and ${bad === 1 ? "was" : "were"} left out.`, true);
+    else notify(fresh ? `${fresh} ${fresh === 1 ? "room has" : "rooms have"} joined your shelf.` : "Those rooms are on your shelf already.");
+  });
+  ui.forget.addEventListener("click", () => {
+    if (!outside && readState()[12] >= GUESTS) leave();
+    guests = [];
+    keepGuests();
+    showGuests();
+    ui.bring.focus({ preventScroll: true });
+  });
+
   // A button pressed with a mouse or a finger hands the keys back to the island. One pressed from the keyboard keeps them.
   for (const bar of [ui.top, ui.bottom]) bar.addEventListener("click", (event) => { if (event.detail > 0) canvas.focus({ preventScroll: true }); });
 
   function showState(state) {
     // The button is there only while a mirror would answer, and stays while whoever asked is still on the way across.
-    const asking = readShores()[6];
+    const asking = play.readShores()[6];
     if (state[5] || asking || !state[10]) ui.reflect.hidden = !asking || state[5] === 1;
     if (asking) setText(ui.reflect.querySelector("span"), ASKING[asking]);
     const key = `${state[1]} ${state[2]} ${state[3]} ${state[4]} ${state[5]} ${camera.overhead}`;
@@ -268,8 +325,9 @@ async function start() {
     world.halt();
     world.held = [];
     // A room that was left half way is as it was.
-    const same = room && id === current && !won && blood.folded_read_state(game, floats, STATE_FLOATS) && readState()[12] === id && readState()[5] !== 1;
-    if (same) { halt(); shown = ""; } else deal(id);
+    const same = play.room && !shared && id === current && !won && readState()[12] === id && readState()[5] !== 1;
+    if (same) { play.halt(); shown = ""; } else deal(id);
+    tidyAddress();
     if (!outside) return;
     foley.play(DEEDS.DIVE);
     passage = { down: true, t: 0 };
@@ -278,20 +336,21 @@ async function start() {
   /** Back up, onto the very cell that one went down from. */
   function leave() {
     if (outside || passage) return;
-    halt();
-    ui.won.hidden = true;
+    play.halt();
+    tidyAddress();
+    ui.won.hidden = ui.shared.hidden = true;
     foley.play(DEEDS.RISE);
     passage = { down: false, t: 0 };
   }
 
   function cross(out) {
     outside = out;
-    freshPace();
+    pace.fresh();
     document.body.classList.toggle("roomy", !out);
     for (const id of ["leave", "view"]) ui[id].hidden = out;
     ui.charts.hidden = !out;
     if (out) {
-      for (const id of ["fold", "cast", "won", "hint", "reflect"]) ui[id].hidden = true;
+      for (const id of ["fold", "cast", "won", "hint", "reflect", "shared"]) ui[id].hidden = true;
       ui.undo.title = "Z or Backspace";
       document.title = "Cardbound: The Folded Atlas";
       place = "";
@@ -300,7 +359,7 @@ async function start() {
       shown = "";
       dress();
     }
-    framed = "";
+    play.reframe();
     showRibbon();
     margins();
   }
@@ -355,7 +414,7 @@ async function start() {
 
   // One button on the map for each star that is known of, one for the Spire, and a dot for the Cartographer.
   const pins = world.world.stars.map(({ room: id }, star) => {
-    const button = Object.assign(document.createElement("button"), { type: "button", textContent: NUMERALS[id] ?? id + 1 });
+    const button = Object.assign(document.createElement("button"), { type: "button", textContent: numeral(id) });
     button.addEventListener("click", () => travel(star));
     ui.pins.append(button);
     return button;
@@ -379,7 +438,7 @@ async function start() {
       pins[i].hidden = !known;
       if (!known) return;
       pins[i].className = awake ? "awake" : "asleep";
-      const label = `Go to ${NUMERALS[star.room]}, ${titles[star.room]}${awake ? ", awake" : ""}`;
+      const label = `Go to ${numeral(star.room)}, ${titles[star.room]}${awake ? ", awake" : ""}`;
       if (pins[i].title !== label) { pins[i].title = label; pins[i].setAttribute("aria-label", label); }
       put(pins[i], star, 0.6);
     });
@@ -416,10 +475,10 @@ async function start() {
     if (star >= 0) {
       const { room: id } = world.world.stars[star];
       ui.act.classList.toggle("waking", !world.isAwake(star));
-      setText(ui.act.children[1], `${NUMERALS[id]} · ${titles[id].replaceAll("-", "\u2011")}`);
+      setText(ui.act.children[1], `${numeral(id)} · ${titles[id].replaceAll("-", "\u2011")}`);
       setText(ui.act.children[2], "Enter");
-      ui.act.setAttribute("aria-label", `Enter room ${NUMERALS[id]}, ${titles[id]}`);
-      if (before) setText(ui.aloud, `A Star-Blossom: room ${NUMERALS[id]}, ${titles[id]}`);
+      ui.act.setAttribute("aria-label", `Enter room ${numeral(id)}, ${titles[id]}`);
+      if (before) setText(ui.aloud, `A Star-Blossom: room ${numeral(id)}, ${titles[id]}`);
     } else if (hinge) {
       ui.act.classList.remove("waking");
       setText(ui.act.children[1], "Turn the bridge");
@@ -442,14 +501,17 @@ async function start() {
   /** Shown once the Cartographer has come to rest on the star. */
   function celebrate(state) {
     won = true;
-    const moves = state[3], built = state[12] >= 0, last = built && current === count - 1;
-    if (built && !(save.best[current] <= moves)) { save.best[current] = moves; keep(); }
+    const moves = state[3], id = state[12], own = id >= 0 && id < GUESTS, first = own && !save.best[id];
+    if (own && !(save.best[id] <= moves)) { save.best[id] = moves; keep(); }
     // Its star wakes, out in the world.
-    if (built && world.awaken(current)) stash();
+    if (own && world.awaken(id)) stash();
     showRibbon();
-    const all = built && Array.from({ length: count }, (_, id) => save.best[id]).every(Boolean);
-    setText($("#won-title"), all && last ? "The Atlas is whole again" : "The star is awake");
-    setText(ui.tally, `${ui.name.textContent} in ${moves} moves`);
+    const done = (rooms) => rooms.every((room) => save.best[room]);
+    const whole = own && (id === count - 1 && done(chapters[0].rooms) || first && done(atlas));
+    setText($("#won-title"), whole ? "The Atlas is whole again" : own ? "The star is awake" : "The way is open");
+    setText(ui.tally, `${ui.name.textContent} in ${moves} ${moves === 1 ? "move" : "moves"}`);
+    setText(ui.next, shared ? "Enter Toroidal World" : "Return to the world");
+    ui.wonder.hidden = !shared;
     ui.won.hidden = false;
     ui.next.focus({ preventScroll: true });
     setText(ui.aloud, `Room complete in ${moves} moves`);
@@ -495,66 +557,13 @@ async function start() {
     if (!action) return;
     if (action === CYCLE && ui.cast.hidden) return;
     event.preventDefault();
-    // A key held down goes on once the last step is over, but folds and switches only once.
-    if (event.repeat && (action > UNDO || readState()[10])) return;
-    send(action);
+    play.press(action, event.repeat);
   });
 
   window.addEventListener("keyup", (event) => { const way = WAYS[event.key.toLowerCase()]; if (way) world.release(way); });
   window.addEventListener("blur", () => { world.held = []; });
 
   const at = (event) => { const box = canvas.getBoundingClientRect(); return [event.clientX - box.left, event.clientY - box.top]; };
-  /** What is under a point of the page: a companion, or a cell. */
-  function pick([x, y]) {
-    const state = readState(), { stage } = renderer, wide = canvas.clientWidth, high_ = canvas.clientHeight;
-    let who = -1, least = NEAR;
-    for (let i = 0; i < 3; i++) {
-      const spot = stage.spot(state, i);
-      if (!spot) continue;
-      const [sx, sy] = apply(camera.view, spot), far = Math.hypot((sx + 1) / 2 * wide - x, (1 - sy) / 2 * high_ - y);
-      // On a small screen a cell may be narrower than that, and its neighbours have to stay in reach: above all the one behind,
-      // whose middle is hardly further from this chest than the companion's own feet.
-      const [ex] = apply(camera.view, [spot[0] + 0.5, spot[1], spot[2]]), limit = Math.min(least, Math.max((ex - sx) / 2 * wide * 0.8, 10));
-      if (far < limit) [who, least] = [i, far];
-    }
-    const { from, way } = camera.screenToWorldRay(x, y, wide, high_), t = -from[1] / way[1];
-    const col = Math.round(from[0] + way[0] * t + (room.width - 1) / 2), row = Math.round(from[2] + way[2] * t + (room.height - 1) / 2);
-    const inside = t > 0 && col >= 0 && row >= 0 && col < room.width && row < room.height && stage.island.floorAt(col, row, state[1] === 1) !== 0;
-    // The cell somebody stands on is theirs too, down to their feet.
-    if (who < 0) who = [0, 1, 2].findIndex((i) => state[16 + i * 6] && Math.round(state[17 + i * 6]) === col && Math.round(state[18 + i * 6]) === row);
-    // The silver ghost, and the glass that leads to it, stand taller than their cells.
-    const { ghost } = stage, half = stage.island.half;
-    const near = ({ col: c, row: r }, high) => {
-      const spot = [c - half[0], high, r - half[1]], [sx, sy] = apply(camera.view, spot), [ex] = apply(camera.view, [spot[0] + 0.5, high, spot[2]]);
-      return Math.hypot((sx + 1) / 2 * wide - x, (1 - sy) / 2 * high_ - y) < Math.max((ex - sx) / 2 * wide * 0.8, 10);
-    };
-    const own = 16 + state[2] * 6, beside = ghost && Math.abs(ghost.mirror.col - state[own + 1]) + Math.abs(ghost.mirror.row - state[own + 2]) < 1.5;
-    const is = (place) => inside && col === place.col && row === place.row;
-    // Right beside a mirror, a tap on it leans on it, as on anything else that can be pushed.
-    const across = Boolean(ghost) && (is(ghost) || near(ghost, 0.42) || (!beside && (is(ghost.mirror) || near(ghost.mirror, 0.42))));
-    return { who, cell: inside ? { col, row } : null, state, across };
-  }
-
-  function tap(point) {
-    foley.unlock();
-    const { who, cell, state, across } = pick(point);
-    if (who >= 0 && who !== state[2]) return send(CHOOSE + who);
-    if (state[5]) return;
-    if (across) return send(REFLECT);
-    if (!cell) return;
-    const steps = blood.folded_find_walk_path(game, cell.col, cell.row, bytes, BYTES);
-    if (steps) {
-      halt();
-      route = [...readBytes(steps)];
-      renderer.stage.target = cell;
-      return;
-    }
-    // Right beside whoever has the move, lean on it, to show that it will not give.
-    const own = 16 + state[2] * 6, dx = cell.col - Math.round(state[own + 1]), dy = cell.row - Math.round(state[own + 2]);
-    if (Math.abs(dx) + Math.abs(dy) === 1) send(dx === 1 ? 2 : dx === -1 ? 4 : dy === 1 ? 3 : 1);
-    else foley.play(DEEDS.BUMP);
-  }
-
   /** Closer, or further off. Out in the world, far enough off is the map, and close enough to that is the world again. */
   function pinch(by) {
     if (!outside) return camera.pinch(by);
@@ -584,7 +593,7 @@ async function start() {
     if (!finger) {
       if (event.pointerType !== "mouse" || passage) return;
       if (outside) world.renderer.stage.hover = chart ? null : world.pick(here, canvas.clientWidth, canvas.clientHeight);
-      else renderer.stage.hover = pick(here).cell;
+      else play.renderer.stage.hover = play.pick(here).cell;
       return;
     }
     if (Math.hypot(here[0] - finger.from[0], here[1] - finger.from[1]) > WOBBLE) moved = true;
@@ -603,60 +612,42 @@ async function start() {
     spread = 0;
     if (!finger || moved || passage) return;
     openDrawer(false);
-    if (!outside) return tap(at(event));
+    if (!outside) return play.tap(at(event));
     if (chart) return void foley.unlock();
     if (world.tap(at(event), canvas.clientWidth, canvas.clientHeight)) act();
   });
   canvas.addEventListener("pointercancel", (event) => { fingers.delete(event.pointerId); spread = 0; });
-  canvas.addEventListener("pointerleave", () => { renderer.stage.hover = world.renderer.stage.hover = null; });
+  canvas.addEventListener("pointerleave", () => { play.renderer.stage.hover = world.renderer.stage.hover = null; });
   canvas.addEventListener("wheel", (event) => { event.preventDefault(); pinch(Math.exp(-event.deltaY * 0.001)); }, { passive: false });
 
   let lost = false;
   canvas.addEventListener("webglcontextlost", (event) => { event.preventDefault(); lost = true; });
   canvas.addEventListener("webglcontextrestored", () => {
-    renderer = new FoldedRenderer(canvas, parts);
-    if (room) renderer.load(room);
-    world.furnish(renderer.lend());
+    play.renderer = new FoldedRenderer(canvas, parts);
+    if (play.room) play.renderer.load(play.room);
+    world.furnish(play.renderer.lend());
     showSettings();
     lost = false;
   });
 
   // ---- Every frame ----
 
-  // High gives up some of its sharpness if frames come late, and takes it back when they have not for a while.
-  const LATE_MS = 1000 / 48, LOT = 45;
-  let sharpness = 1, seen = 0, late = 0, smooth = 0, patience = 4;
-  function freshPace() { sharpness = 1; seen = late = smooth = 0; patience = 4; }
-  function pace(ms) {
-    if (save.crisp || document.hidden || ms > 250) return;
-    seen++;
-    if (ms > LATE_MS) late++;
-    if (seen < LOT) return;
-    const share = late / seen;
-    seen = late = 0;
-    smooth = share < 0.03 ? smooth + 1 : 0;
-    if (share > 0.1 && sharpness > 0.65) sharpness -= 0.1;
-    else if (smooth >= patience && sharpness < 0.95) { sharpness += 0.1; smooth = 0; patience *= 2; }
-  }
-  function resize() {
-    const dense = window.devicePixelRatio || 1, ratio = save.crisp ? Math.min(dense, 1) * (canvas.clientWidth > WIDE ? WIDE_SHARE : 1) : Math.min(dense, 2) * sharpness;
-    const width = Math.max(1, Math.round(canvas.clientWidth * ratio)), height = Math.max(1, Math.round(canvas.clientHeight * ratio));
-    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
-  }
+  const pace = new Pace(canvas);
   /** Keeps the island clear of what stands above and below it. */
   function margins() {
     const high = canvas.clientHeight, narrow = canvas.clientWidth < 760;
-    const above = (narrow ? ui.top.offsetHeight + 26 : camera.overhead ? ui.top.offsetHeight + 24 : 44) / high, under = (ui.bottom.offsetHeight + (narrow ? 24 : 30) + (mirrored ? 40 : 0)) / high;
+    const above = (narrow ? ui.top.offsetHeight + (shared ? 74 : 26) : camera.overhead ? ui.top.offsetHeight + 24 : shared ? ui.top.offsetHeight + 66 : 44) / high, under = (ui.bottom.offsetHeight + (narrow ? 24 : 30) + (play.mirrored ? 40 : 0)) / high;
     const { camera: far } = world;
     // The middle of the play lies between the bars, and a little low, as there is more to see ahead than behind.
     far.shift = [(narrow ? 0.02 : 0.10) - (ui.bottom.offsetHeight / high) * (narrow ? 0.9 : 0.5), ((ui.top.offsetHeight - ui.bottom.offsetHeight) / high) * 0.9];
-    camera.room = [Math.min(above, 0.24), Math.min(under, narrow ? 0.42 : 0.3)];
+    camera.room = [Math.min(above, shared ? 0.32 : 0.24), Math.min(under, narrow ? 0.42 : 0.3)];
     document.body.style.setProperty("--bar", `${ui.bottom.offsetHeight}px`);
+    document.body.style.setProperty("--head", `${$("#plaque").offsetHeight}px`);
   }
-  new ResizeObserver(() => { margins(); freshPace(); }).observe(document.body);
+  new ResizeObserver(() => { margins(); pace.fresh(); }).observe(document.body);
   for (const bar of [ui.top, ui.bottom]) new ResizeObserver(margins).observe(bar);
 
-  let previous = performance.now(), framed = "";
+  let previous = performance.now();
   /** The way down into a star, and up again: half of it out in the world, half over the island, and light in between. */
   function travelOn(ms) {
     const { down } = passage, was = passage.t, t = (passage.t = calm.matches ? 1 : Math.min(was + ms / 440, 1)), half = 0.52, deep = down ? t : 1 - t;
@@ -675,8 +666,7 @@ async function start() {
     previous = now;
     if (lost) return void requestAnimationFrame(frame);
     if (passage) travelOn(ms);
-    pace(ms);
-    resize();
+    pace.tick(ms);
     if (!calm.matches) clock += Math.min(ms, 100) / 1000;
     if (outside) {
       showWorld(world.tick(ms * glimpse.rate, Boolean(passage) || chart));
@@ -684,42 +674,24 @@ async function start() {
       showPins();
       return void requestAnimationFrame(frame);
     }
-    blood.folded_tick(game, ms * glimpse.rate);
-    const events = blood.folded_take_events(game);
-    if (events) foley.play(events);
-    // A step at a time, and no further once anything out of the ordinary has happened.
-    if (events & (DEEDS.LAUNCH | DEEDS.BUMP | DEEDS.REFLECT | DEEDS.SAIL)) halt();
-    let state = readState();
-    if (route.length && !state[10]) {
-      blood.folded_input(game, route.shift());
-      state = readState();
-    } else if (!route.length && renderer.stage.target && !state[10]) {
-      halt();
-    }
+    const state = play.tick(ms * glimpse.rate);
     showState(state);
     if (state[5] === 1 && !state[10] && !won) celebrate(state);
-
-    const { stage } = renderer;
-    stage.still = calm.matches;
-    stage.pose(state, Math.min(ms, 100), clock, readShores());
-    camera.tick(ms);
-    camera.corners = stage.corners;
-    // Finding the right distance takes a while, and most frames stand where the last one did.
-    const framing = [canvas.width / canvas.height, camera.pitch, camera.yaw, camera.zoom, camera.approach, camera.room, camera.reach, camera.corners].join();
-    if (framing !== framed) camera.frame(canvas.width / canvas.height);
-    framed = framing;
-    renderer.draw(camera, clock);
+    play.draw(ms, clock, calm.matches, state);
     requestAnimationFrame(frame);
   }
 
-  Object.assign(glimpse, { blood, game, camera, readState, readShores, pick, world, enter, leave, openMap, outside: () => outside, busy: () => Boolean(passage),
-    deal: (id) => { if (outside) { deal(id); passage = null; world.camera.dive = null; cross(false); } else deal(id); }, draw: () => renderer.draw(camera, clock), size: () => [canvas.width, canvas.height], stage: () => renderer.stage,
+  Object.assign(glimpse, { blood, game, camera, readState, play, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, links, outside: () => outside, busy: () => Boolean(passage),
+    deal: (id) => { if (outside) { deal(id); passage = null; world.camera.dive = null; cross(false); } else deal(id); }, draw: () => play.renderer.draw(camera, clock), size: () => [canvas.width, canvas.height], stage: () => play.renderer.stage,
     /** Deals a room from the bytes of any FOLD file. */
-    deck(file) { new Uint8Array(blood.memory.buffer, bytes, BYTES).set(file); const ok = blood.folded_load_binary(game, bytes, file.length); if (ok) show(); return ok === 1; } });
+    deck(file) { const ok = play.deal(file); if (ok) show(); return ok; } });
   showSettings();
   if (save.lore.some((voice) => !save.read.includes(voice))) ui.journal.classList.add("news");
+  try { const kept = localStorage.getItem(GUEST_KEY); if (kept) welcome(toBytes(kept)); } catch { /* Unreadable: the shelf starts empty. */ }
+  showGuests();
   cross(true);
-  if (!save.world) {
+  followLink();
+  if (!save.world && outside) {
     setText(ui.hint, matchMedia("(pointer: coarse)").matches ? "Tap the ground to walk." : "Arrow keys or a click to walk. M for the map.");
     ui.hint.hidden = false;
     setTimeout(() => { if (outside) ui.hint.hidden = true; }, 7000);

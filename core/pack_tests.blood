@@ -1,0 +1,692 @@
+/// The proofs of rooms from outside: the pack, the codes of links, the live referee, slots and stars, and the eight rooms of Constellation Wave 1.
+/// `constellation_01_tests.blood` holds the bytes of that pack as they are shipped. **This file gives the puzzles away.**
+namespace cardbound.folded
+
+// ---- The rooms of the pack, from its own bytes ----
+
+const WAVE_1: u64 = 8
+
+fn part(data: [u8], from: u64, to: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in from..to { out.push(data[i]) }
+    out
+}
+
+fn wave_file(i: u64) -> Vec<u8> {
+    let data = constellation_01()
+    let pack = read_pack(data)
+    assert pack.fault == FAULT_NONE && pack.rooms[i].slot == FIRST_SLOT + i.to_u32()
+    part(data, pack.rooms[i].from, pack.rooms[i].from + pack.rooms[i].long)
+}
+
+fn wave(i: u64) -> Room {
+    let .Some(room) = decode(wave_file(i)) else {
+        assert false
+        return Room {}
+    }
+    room
+}
+
+/// Exact par, every state seen, no dead end, light that comes to rest, and the author's own way in as many moves as par.
+fn prove(i: u64, title: str, par: u32, states: u64, moves: str) {
+    let room = wave(i)
+    assert room.title == title
+    let report = room.explore(true, 100000)
+    assert report.solvable && !report.cut_short
+    assert report.min_moves == par && report.states == states
+    assert report.dead_ends == 0 && report.unsteady == 0
+    let played = room.play(moves)
+    assert played.state.won && played.refused == 0 && played.unsteady == 0 && played.state.moves == par
+    // The referee of the Studio says the same.
+    let v = verify(wave_file(i), MAX_LIVE_STATES)
+    assert v.status == VERIFIED && v.par == par && v.states.to_u64() == states && v.dead_ends == 0 && !v.restless
+}
+
+test "Wave 1, XIII: par, no dead end, steady" { prove(0, "Counterweight", 21, 388, "CvM^^>>><CvM<C<MvC<MvCvMvCvM<C>>>>") }
+test "Wave 1, XIV: par, no dead end, steady" { prove(1, "The Hidden Reverse", 23, 180, "C^^^>>>F>>v<^<<vF>>>>^^>") }
+test "Wave 1, XV: par, no dead end, steady" { prove(2, "Crossed Spectrum", 26, 131, "C>vv>><<^^^^>><<vv>>>>>>^^^") }
+test "Wave 1, XVI: par, no dead end, steady" { prove(3, "Shadow Relay", 25, 1854, "C^^^>>><<vvvv>>>W<<<C>>^^^^^") }
+test "Wave 1, XVII: par, no dead end, steady" { prove(4, "Double Reflection", 18, 77, "C>v>>><<v^<<<vvEE>>") }
+test "Wave 1, XVIII: par, no dead end, steady" { prove(5, "Echo Across the Wall", 16, 266, "C^>>E^^<vv<EEv<>vv") }
+test "Wave 1, XIX: par, no dead end, steady" { prove(6, "The Iron Reef", 14, 186, "C>M>v>>>>^C><^<<<") }
+test "Wave 1, XX: par, no dead end, steady" { prove(7, "The Prism Crossing", 17, 157, "C<<vv^^>>>><vvv^^<") }
+
+fn wave_without(i: u64, laws: Laws) -> bool {
+    let room = wave(i)
+    room.laws = laws
+    room.can_win()
+}
+
+fn wave_without_companion(i: u64, who: u8) -> bool {
+    let room = wave(i)
+    assert room.cast[who.to_u64()] != NOWHERE
+    room.cast[who.to_u64()] = NOWHERE
+    room.can_win()
+}
+
+/// Whether every loose thing of a room has to be moved, taken one at a time.
+fn each_thing_counts(i: u64, things: u64) -> bool {
+    let whole = wave(i)
+    let loose: u64 = 0
+    for k in 0..whole.count {
+        if whole.props[k].fixed { continue }
+        loose += 1
+        let room = wave(i)
+        room.props[k].fixed = true
+        if room.can_win() { return false }
+    }
+    loose == things
+}
+
+test "Wave 1, XIII needs the Mason, his push of two at once, his weight and both stones" {
+    assert !wave_without(0, Laws { chain: 1 })
+    assert !wave_without(0, Laws { mason_weighs: false })
+    assert !wave_without_companion(0, MASON)
+    assert each_thing_counts(0, 2)
+}
+
+test "Wave 1, XIV needs the fold, the stone on the back, and to be stood on where it sinks" {
+    assert !wave_without(1, Laws { folding: false })
+    assert !wave_without(1, Laws { stepping: false })
+    assert each_thing_counts(1, 1)
+}
+
+test "Wave 1, XV needs emerald, crimson and the way through stone, and both lamps to move" {
+    assert !wave_without(2, Laws { colours: all_but(EMERALD) })
+    assert !wave_without(2, Laws { colours: all_but(CRIMSON) })
+    assert !wave_without(2, Laws { phasing: false })
+    assert each_thing_counts(2, 2)
+}
+
+test "Wave 1, XVI needs gold, the mirror, the Cartographer's shadow and the Wraith that has none" {
+    assert !wave_without(3, Laws { colours: all_but(GOLD) })
+    assert !wave_without(3, Laws { cartographer_shades: false })
+    assert !wave_without_companion(3, WRAITH)
+    assert each_thing_counts(3, 1)
+}
+
+test "Wave 1, XVII needs both mirrors to be moved, and one after the other" {
+    assert !wave_without(4, Laws { reflecting: false })
+    assert each_thing_counts(4, 2)
+}
+
+test "Wave 1, XVIII needs the Echo, emerald, the way through stone, the lamp and the far stone" {
+    assert !wave_without(5, Laws { echoing: false })
+    assert !wave_without(5, Laws { colours: all_but(EMERALD) })
+    assert !wave_without(5, Laws { phasing: false })
+    assert each_thing_counts(5, 2)
+}
+
+test "Wave 1, XIX needs the Mason, the boulder to skip and to be stood on, and the raft" {
+    assert !wave_without(6, Laws { skipping: false })
+    assert !wave_without(6, Laws { stepping: false })
+    assert !wave_without(6, Laws { sailing: false })
+    assert !wave_without_companion(6, MASON)
+}
+
+test "Wave 1, XX needs violet to throw both of them, emerald across it, and the boulder to skip" {
+    assert !wave_without(7, Laws { throws_stone: false })
+    assert !wave_without(7, Laws { throws_cast: false })
+    assert !wave_without(7, Laws { colours: all_but(VIOLET) })
+    assert !wave_without(7, Laws { colours: all_but(EMERALD) })
+    assert !wave_without(7, Laws { overlap: false })
+    assert !wave_without(7, Laws { skipping: false })
+    assert each_thing_counts(7, 3)
+}
+
+test "Wave 1: one tap wins none of the rooms, and each lies in the lands that it should" {
+    let lands: [[bool; 4]; 8] = [
+        [true, false, false, false], [true, false, false, false], [false, true, false, false], [false, true, false, false],
+        [false, false, true, false], [false, true, true, false], [true, false, false, true], [false, true, false, true],
+    ]
+    let exits: u64 = 0
+    for i in 0..WAVE_1 {
+        let room = wave(i)
+        let seen: [bool; 4] = [false; 4]
+        for cell in 0..192u8 {
+            if !room.holds(cell) || room.floor_at(cell, false) == VOID { continue }
+            seen[room.biome_at(cell, false).to_u64()] = true
+            if room.floor_at(cell, false) != EXIT { continue }
+            exits += 1
+            assert room.find_route(room.start(), cell).steps.is_empty()
+        }
+        assert seen == lands[i]
+    }
+    assert exits == WAVE_1
+}
+
+// ---- Codes ----
+
+/// All twenty rooms, as their files.
+fn every_file() -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    for id in 0..ALL_ROOMS { out.push(room_file(id)) }
+    for i in 0..WAVE_1 { out.push(wave_file(i)) }
+    out
+}
+
+test "all twenty rooms go through a code and come back byte for byte" {
+    let count: u64 = 0
+    for file in every_file() {
+        let code = to_code(file)
+        assert code.len() == (file.len() * 4 + 2) / 3 && code.len() < 300
+        for letter in code { assert six_of(letter) is .Some(_) }
+        let .Some(back) = from_code(code) else {
+            assert false
+            continue
+        }
+        assert back == file
+        let .Some(room) = decode(back) else {
+            assert false
+            continue
+        }
+        assert room.encode() == file
+        count += 1
+    }
+    assert count == 20
+}
+
+fn letters_of(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..text.len() { out.push(text.byte(i)) }
+    out
+}
+
+test "the alphabet is that of links, and every length comes back" {
+    assert to_code([251, 255, 191]) == letters_of("-_-_") && to_code([255]) == letters_of("_w") && to_code([0, 16]) == letters_of("ABA")
+    let file: Vec<u8> = []
+    for i in 0..MOST_BYTES {
+        file.push((i * 37 % 256).to_u8())
+        assert from_code(to_code(file)) == .Some(file.clone())
+    }
+    assert to_code(file).len() == MOST_LETTERS
+    file.push(1)
+    assert from_code(to_code(file)) is .None
+}
+
+test "text that is no code is refused, and so is a second spelling of a good one" {
+    for bad in ["", "A", "AAAAA", "CORRUPT!!!", "AA==", "AA+A", "AA/A", "AA A", "Zg\n", "AB", "AAB"] { assert from_code(letters_of(bad)) is .None }
+    assert from_code(letters_of("AA")) is .Some(_)
+    assert folded_code_fault(letters_of("CORRUPT!!!")) == FAULT_CODE && folded_code_fault([]) == FAULT_CODE && folded_code_fault(letters_of("AAAA")) == FAULT_SHORT + 255 * 256
+}
+
+fn is_good(code: [u8]) -> bool {
+    let .Some(data) = from_code(code) else { return false }
+    inspect(data, false).fault == FAULT_NONE
+}
+
+/// Every code cut short anywhere, and with each letter changed for a few others. Fletcher's checksum finds any single byte that changed.
+fn mangle(from: u64, to: u64) {
+    let files = every_file()
+    let refused: u64 = 0
+    for k in from..to {
+        let code = to_code(files[k])
+        for long in 0..code.len() {
+            assert !is_good(code[0..long])
+            refused += 1
+        }
+        for i in 0..code.len() {
+            for letter in [65u8, 95, 33, 0, 255, 52] {
+                if letter == code[i] { continue }
+                let bad = code.clone()
+                bad[i] = letter
+                // The one change that the checksum does not see is 0 for 255, which no floor and no thing is.
+                assert !is_good(bad)
+                refused += 1
+            }
+        }
+    }
+    assert refused > (to - from) * 500
+}
+
+test "mangled codes never trap, rooms I to VII" { mangle(0, 7) }
+test "mangled codes never trap, rooms VIII to XIV" { mangle(7, 14) }
+test "mangled codes never trap, rooms XV to XX" { mangle(14, 20) }
+
+// ---- The pack ----
+
+fn whole_pack() -> (Vec<u8>, Vec<Vec<u8>>, Vec<u32>, Vec<Binding>) {
+    let files = every_file()
+    let slots: Vec<u32> = []
+    let stars: Vec<Binding> = []
+    for i in 0..files.len() {
+        slots.push(FIRST_SLOT + i.to_u32() * 50)
+        stars.push(Binding { col: i.to_u8(), row: 3, slot: FIRST_SLOT + i.to_u32() * 50, land: (i % 5).to_u8() })
+    }
+    (write_pack("Every Room There Is", slots, files, stars), files, slots, stars)
+}
+
+test "all twenty rooms go through a pack and come back byte for byte" {
+    let made = whole_pack()
+    let pack = read_pack(made.0)
+    assert pack.fault == FAULT_NONE && pack.title == "Every Room There Is" && pack.rooms.len() == 20 && pack.stars == made.3
+    for i in 0..20u64 {
+        let entry = pack.rooms[i]
+        assert entry.slot == made.2[i] && made.0[entry.from..entry.from + entry.long] == made.1[i]
+    }
+    assert read_pack(write_pack("", [], [], [])).fault == FAULT_NONE
+}
+
+test "the shipped pack is Wave 1: eight rooms, eight stars" {
+    let data = constellation_01()
+    let pack = read_pack(data)
+    assert pack.fault == FAULT_NONE && pack.title == "Constellation Wave 1" && pack.rooms.len() == WAVE_1 && pack.stars.len() == WAVE_1
+    let files: Vec<Vec<u8>> = []
+    let slots: Vec<u32> = []
+    for i in 0..WAVE_1 {
+        assert pack.stars[i].slot == FIRST_SLOT + i.to_u32()
+        files.push(wave_file(i))
+        slots.push(pack.rooms[i].slot)
+    }
+    assert write_pack(pack.title, slots, files, pack.stars) == data
+}
+
+/// Puts what a file says about itself right again, so that everything behind the checksum is reached too.
+fn reseal(mut data: Vec<u8>) { seal_up(mut data) }
+
+test "a pack that is cut short or too long is refused" {
+    let data = constellation_01()
+    for long in 0..data.len() {
+        assert read_pack(data[0..long]).fault != FAULT_NONE
+        let short = part(data, 0, long)
+        if long < 12 { continue }
+        reseal(mut short)
+        assert read_pack(short).fault != FAULT_NONE
+    }
+    let longer = data.clone()
+    longer.push(0)
+    assert read_pack(longer).fault != FAULT_NONE
+    reseal(mut longer)
+    assert read_pack(longer).fault == FAULT_PACK_LENGTH
+}
+
+/// Every byte of the shipped pack changed, with the old checksum and with the right one. What is read then can be registered and played.
+fn spoil_pack(part: u64) {
+    let data = constellation_01()
+    let refused: u64 = 0
+    for i in 0..data.len() - 2 {
+        if i % 4 != part { continue }
+        for value in [0u8, 1, 12, 16, 31, 127, 200, 255] {
+            if value == data[i] { continue }
+            let bad = data.clone()
+            bad[i] = value
+            if value % 255 != data[i] % 255 { assert read_pack(bad).fault == (if i < 4 { FAULT_PACK_MAGIC } else if i == 4 { FAULT_PACK_VERSION } else { FAULT_PACK_CHECKSUM }) }
+            reseal(mut bad)
+            let library = Library {}
+            let pack = read_pack(bad)
+            let count = library.shelve_all(bad)
+            if pack.fault != FAULT_NONE {
+                assert count == 0 && library.files.len() == 0
+                refused += 1
+                continue
+            }
+            assert count == pack.rooms.len().to_u32()
+            for entry in pack.rooms { assert library.file(entry.slot).len() == entry.long }
+        }
+    }
+    assert refused > 300
+}
+
+test "spoiled packs never trap, part 1" { spoil_pack(0) }
+test "spoiled packs never trap, part 2" { spoil_pack(1) }
+test "spoiled packs never trap, part 3" { spoil_pack(2) }
+test "spoiled packs never trap, part 4" { spoil_pack(3) }
+
+test "noise is never a pack" (seed: u64) {
+    let n = seed * 6151 + 29
+    let refused: u64 = 0
+    for i in 0..300u64 {
+        let data: Vec<u8> = [80, 65, 67, 75, 1]
+        for k in 0..n % 400 {
+            n = (n * 48271 + 11) % 2147483647
+            data.push((n % 256).to_u8())
+        }
+        n = (n * 48271 + i) % 2147483647
+        if data.len() > 8 { reseal(mut data) }
+        if read_pack(data).fault != FAULT_NONE { refused += 1 }
+    }
+    assert refused == 300
+}
+
+test "a pack says what is wrong with it, and where" {
+    let star = Binding { col: 1, row: 1, slot: 12, land: 0 }
+    assert read_pack(write_pack("A", [11], [room_file(0)], [])).fault == FAULT_PACK_SLOT
+    assert read_pack(write_pack("A", [1024], [room_file(0)], [])).fault == FAULT_PACK_SLOT
+    let twice = read_pack(write_pack("A", [12, 12], [room_file(0), room_file(0)], []))
+    assert twice.fault == FAULT_PACK_SLOT && twice.which == 1
+    let hollow = read_pack(write_pack("A", [12, 13], [room_file(0), []], []))
+    assert hollow.fault == FAULT_SHORT && hollow.which == 1
+    assert read_pack(write_pack("A", [12], [room_file(0)], [Binding { col: 1, row: 1, slot: 13, land: 0 }])).fault == FAULT_PACK_STAR
+    assert read_pack(write_pack("A", [12], [room_file(0)], [Binding { col: 1, row: 1, slot: 12, land: 5 }])).fault == FAULT_PACK_STAR
+    let crowd = read_pack(write_pack("A", [12], [room_file(0)], [star, star]))
+    assert crowd.fault == FAULT_PACK_STAR && crowd.which == 1
+    assert read_pack(write_pack("A\n", [12], [room_file(0)], [star])).fault == FAULT_PACK_TITLE
+    assert read_pack(write_pack("A", [12], [room_file(0)], [star])).fault == FAULT_NONE
+}
+
+// ---- What is wrong with a room ----
+
+fn fault_of(room: Room) -> (u32, u8) {
+    let reading = inspect(room.encode(), false)
+    (reading.fault, reading.at)
+}
+
+test "a room says what is wrong with it, and in which cell" {
+    let good = draw("Sketch", 0, ["C...X", ".B...", ".....", "..~..", "....."])
+    assert fault_of(good).0 == FAULT_NONE
+    let file = good.encode()
+    assert inspect([], false).fault == FAULT_SHORT && inspect(file[0..9], false).fault == FAULT_SHORT
+    // Each byte of the head in turn, with the checksum right again.
+    let heads: [(u64, u8, u32); 12] = [
+        (0, 1, FAULT_MAGIC), (4, 0, FAULT_VERSION), (4, 3, FAULT_VERSION), (5, 4, FAULT_SIZE), (5, 17, FAULT_SIZE), (6, 0, FAULT_SIZE), (6, 13, FAULT_SIZE),
+        (7, 3, FAULT_FOLD), (7, 1, FAULT_FOLD), (8, 2, FAULT_FOLD), (9, 41, FAULT_TITLE), (5, 16, FAULT_LENGTH),
+    ]
+    for head in heads {
+        let bad = file.clone()
+        bad[head.0] = head.1
+        reseal(mut bad)
+        assert inspect(bad, false).fault == head.2 && inspect(bad, true).fault == head.2
+    }
+    let wide = good.clone()
+    wide.fold_mode = LEFT_FLAP
+    wide.flap = 3
+    assert fault_of(wide).0 == FAULT_FOLD
+    let strange = good.clone()
+    strange.biome[17] = 9
+    assert fault_of(strange) == (FAULT_BIOME, 17)
+    let shut = good.clone()
+    shut.floor[4] = FLOOR
+    assert fault_of(shut) == (FAULT_NO_EXIT, NOWHERE) && inspect(shut.encode(), true).fault == FAULT_NONE
+    let empty = good.clone()
+    empty.cast[0] = NOWHERE
+    assert fault_of(empty) == (FAULT_NO_CARTOGRAPHER, NOWHERE) && inspect(empty.encode(), true).fault == FAULT_NONE
+    let shared = good.clone()
+    shared.add(Prop { at: 17 })
+    assert fault_of(shared) == (FAULT_SHARED, 17)
+    let wet = good.clone()
+    wet.add(Prop { at: cell_of(2, 3) })
+    assert fault_of(wet) == (FAULT_GROUND, cell_of(2, 3))
+    let astray = good.clone()
+    astray.add(Prop { at: cell_of(9, 3) })
+    assert fault_of(astray).0 == FAULT_OUTSIDE
+    let strangers = good.clone()
+    strangers.add(Prop { kind: 13, at: 1 })
+    assert inspect(strangers.encode(), false).fault == FAULT_KIND
+    let two = good.clone()
+    two.add(Prop { kind: CARTOGRAPHER, at: 1 })
+    assert fault_of(two) == (FAULT_COMPANION, 1)
+    let folding = good.clone()
+    folding.fold_mode = LEFT_FLAP
+    folding.flap = 1
+    folding.add(Prop { at: 0 + 32, fixed: true })
+    assert fault_of(folding) == (FAULT_BOLTED, 32)
+}
+
+// ---- The referee ----
+
+test "the referee tells a flawless room, one with dead ends, one that can not be won, and none at all" {
+    let fine = verify(room_file(2), MAX_LIVE_STATES)
+    assert fine.status == VERIFIED && fine.par == 23 && fine.states == 107 && fine.dead_ends == 0 && !fine.restless && fine.fault == FAULT_NONE
+    // The stone can be pushed into the corner, and the gate never opens then.
+    let trap = verify(draw("Trap", 0, ["C....", ".B.p.", ".....", "###=#", "###X#"]).encode(), MAX_LIVE_STATES)
+    assert trap.status == VERIFIED && trap.par > 0 && trap.dead_ends > 0 && trap.dead_ends < trap.states
+    let shut = verify(draw("Shut", 0, ["C....", ".....", ".....", "#####", "###X#"]).encode(), MAX_LIVE_STATES)
+    assert shut.status == UNSOLVABLE && shut.par == 0 && shut.states == 13 + 2 && shut.dead_ends == 0
+    let none = verify([1, 2, 3], MAX_LIVE_STATES)
+    assert none.status == INVALID && none.fault == FAULT_SHORT && none.at == 255 && none.states == 0
+}
+
+test "the referee stops when it was told to, and knows par if it came upon the Exit before that" {
+    // The largest room of the game, whose 69,326 states are too many.
+    let large = verify(room_file(5), MAX_LIVE_STATES)
+    assert large.status == CAP_REACHED && large.states.to_u64() == MAX_LIVE_STATES && large.dead_ends == 0
+    let early = verify(room_file(5), 60000)
+    assert early.status == CAP_REACHED && early.par == 27
+    // Sixteen loose stones and three companions in the largest room that there is.
+    let vast = Room { title: "Vast", width: 16, height: 12 }
+    for cell in 0..192u64 { vast.floor[cell] = FLOOR }
+    vast.floor[191] = EXIT
+    vast.cast = [0, 1, 2]
+    for i in 0..16u8 { vast.add(Prop { at: cell_of(i % 8 + 4, i / 8 * 2 + 4) }) }
+    let v = verify(vast.encode(), MAX_LIVE_STATES)
+    assert v.status == CAP_REACHED && v.states.to_u64() == MAX_LIVE_STATES
+}
+
+test "the referee's export writes seven numbers, and none into a short buffer" {
+    let out: [u32; 7] = [9; 7]
+    assert folded_referee_verify(wave_file(0), mut out) == 7 && out == [VERIFIED, 0, 21, 388, 0, 0, 255]
+    let wet = draw("Wet", 0, ["C...X", ".....", ".....", ".....", "....."])
+    wet.floor[0] = WATER
+    assert folded_referee_verify(wet.encode(), mut out) == 7 && out == [INVALID, FAULT_GROUND, 0, 0, 0, 0, 0]
+    let small: [u32; 6] = [9; 6]
+    assert folded_referee_verify(wave_file(0), mut small) == 0 && small == [9; 6]
+}
+
+test "currents that chase each other round are found out by the referee" {
+    let v = verify(draw("Ring", 0, ["C>vX_", ".^<__", "_____", "_____", "R~~~~"]).encode(), MAX_LIVE_STATES)
+    assert v.status != INVALID
+    let ring = draw("Ring", 0, ["C....", ".>v..", ".^<..", ".....", "X...."])
+    ring.add(Prop { kind: RAFT, at: cell_of(1, 1) })
+    assert verify(ring.encode(), MAX_LIVE_STATES).restless
+}
+
+// ---- Slots ----
+
+test "a thousand rooms fit into the slots, and each is dealt from its own" {
+    let library = Library {}
+    let files = every_file()
+    let count: u64 = 0
+    for slot in FIRST_SLOT..SLOTS {
+        assert library.shelve(slot, files[slot.to_u64() % 20])
+        count += 1
+    }
+    assert count == 1012
+    for slot in [12u32, 500, 1023] { assert library.file(slot) == files[slot.to_u64() % 20] }
+    for id in 0..ALL_ROOMS { assert library.file(id) == room_file(id) }
+    // Nothing takes the place of a room that comes with the game, and nothing bad gets in.
+    assert !library.shelve(11, files[0]) && !library.shelve(1024, files[0]) && !library.shelve(4294967295, files[0]) && !library.shelve(40, [1, 2, 3])
+    assert library.file(40) == files[0] && library.file(1024) == [] && library.file(4294967295) == []
+}
+
+test "the exports register a pack, deal its rooms and keep them through anything" {
+    let handle = folded_init(0)
+    let data = constellation_01()
+    let state: [f32; 706] = [0.0; 706]
+    let file: [u8; 400] = [0; 400]
+    assert folded_open_room(handle, 12) == 0
+    assert folded_register_pack(handle, data[0..100]) == 0 && folded_open_room(handle, 12) == 0
+    assert folded_register_pack(handle, data) == 8 && folded_pack_fault(data) == 0
+    for i in 0..WAVE_1 {
+        let id = FIRST_SLOT + i.to_u32()
+        assert folded_open_room(handle, id) == 1 && folded_read_state(handle, mut state) == 706 && state[12] == id.to_f32()
+        assert folded_slot_file(handle, id, mut file).to_u64() == wave_file(i).len()
+    }
+    assert folded_open_room(handle, 20) == 0 && folded_register_room_slot(handle, 20, room_file(3)) == 1 && folded_open_room(handle, 20) == 1
+    assert folded_register_room_slot(handle, 20, [70]) == 0 && folded_open_room(handle, 20) == 1
+    assert folded_register_room_slot(handle, 3, room_file(0)) == 0 && folded_register_room_slot(99, 20, room_file(0)) == 0 && folded_register_pack(99, data) == 0
+    let list: [u32; 64] = [0; 64]
+    assert folded_read_pack(data, mut list) == 42 && list[0] == 8 && list[1] == 8 && list[2] == 12 && list[9] == 19 && list[10] == 22 && list[11] == 3 && list[12] == 12 && list[13] == 0
+    let tiny: [u32; 8] = [0; 8]
+    assert folded_read_pack(data, mut tiny) == 0
+}
+
+test "a draft may lack its Cartographer and its Exit, and is laid out as it was drawn" {
+    let handle = folded_init(0)
+    let state: [f32; 706] = [0.0; 706]
+    let shores: [f32; 16] = [0.0; 16]
+    let bare = draw("Bare", 0, [".....", "..B..", ".....", ".....", "....."])
+    assert folded_load_binary(handle, bare.encode()) == 0 && folded_load_draft(handle, bare.encode(), 0) == 1
+    assert folded_read_state(handle, mut state) == 706 && state[11] == 1.0 && state[5] == 0.0
+    // Whatever is pressed over a draft, nothing traps.
+    for action in 0..14i32 {
+        assert folded_input(handle, action) && folded_tick(handle, 500.0)
+        assert folded_read_state(handle, mut state) == 706 && folded_read_shores(handle, mut shores) == 16
+    }
+    let way: [u8; 192] = [0; 192]
+    assert folded_find_walk_path(handle, 2, 2, mut way) == 0
+    // A raft in a current stays where it was put, until it is played.
+    let stream = draw("Stream", 0, ["C...X", ".....", "R....", ".....", "....."])
+    stream.floor[cell_of(0, 2).to_u64()] = CURRENT_E
+    stream.floor[cell_of(1, 2).to_u64()] = CURRENT_E
+    stream.floor[cell_of(2, 2).to_u64()] = WATER
+    assert folded_load_draft(handle, stream.encode(), 0) == 1 && folded_read_state(handle, mut state) == 706 && state[35] == 0.0
+    assert folded_load_binary(handle, stream.encode()) == 1 && folded_read_state(handle, mut state) == 706 && state[35] == 2.0
+    // Both sides of a flap can be looked at.
+    assert folded_load_draft(handle, room_file(1), 1) == 1 && folded_read_state(handle, mut state) == 706 && state[1] == 1.0
+    assert folded_load_draft(handle, room_file(1), 0) == 1 && folded_read_state(handle, mut state) == 706 && state[1] == 0.0
+    assert folded_load_draft(handle, [1, 2], 0) == 0 && folded_load_draft(77, room_file(1), 0) == 0
+}
+
+// ---- Stars ----
+
+fn full_world() -> Journey {
+    let j = Journey.begin(overworld())
+    let count: u64 = 0
+    for star in read_pack(constellation_01()).stars {
+        assert j.bind(Star { at: j.world.cell(star.col.to_u64(), star.row.to_u64()), room: star.slot, land: star.land })
+        count += 1
+    }
+    assert count == WAVE_1
+    j
+}
+
+test "the eight stars of Wave 1 stand in the lands of their rooms, and on the seams between them" {
+    let j = full_world()
+    assert j.world.stars.len() == 20
+    let lands: [u8; 8] = [CITADEL, CITADEL, CANYON, CANYON, ARCHIPELAGO, NO_LAND, NO_LAND, NO_LAND]
+    let across: [(u8, u8); 3] = [(ARCHIPELAGO, CANYON), (SHOALS, CITADEL), (CANYON, SHOALS)]
+    for i in 0..WAVE_1 {
+        let star = j.world.stars[12 + i]
+        assert star.room == FIRST_SLOT + i.to_u32() && star.land == lands[i] && !star.sealed
+        if star.land != NO_LAND {
+            assert j.world.biome[star.at] == star.land
+            continue
+        }
+        let near: [bool; 4] = [false; 4]
+        near[j.world.biome[star.at].to_u64()] = true
+        for dir in 0..4u8 { near[j.world.biome[j.world.next(star.at, dir)].to_u64()] = true }
+        assert near[across[i - 5].0.to_u64()] && near[across[i - 5].1.to_u64()]
+    }
+}
+
+test "all twenty stars and all seven conches can be come to from the Spire, and nobody can ever get stuck" {
+    let w = full_world().world
+    let shut = w.survey(w.start(), 4000)
+    assert !shut.cut_short && shut.dead_ends == 0
+    for i in 0..20u64 { assert shut.stars[i] == !w.stars[i].sealed }
+    let open = w.start()
+    open.unsealed = true
+    let after = w.survey(open, 4000)
+    assert !after.cut_short && after.dead_ends == 0
+    for is in after.stars { assert is }
+    for is in after.conches { assert is }
+    // XVII is behind the red gate, with the court that it stands in.
+    w.laws = Laws { colours: 15 - bit(CRIMSON) }
+    assert !w.survey(w.start(), 4000).stars[16]
+}
+
+test "stars are bound to bare floor only, each room and cell once, and nothing traps" {
+    let handle = torus_init(0)
+    let state: [f32; 24] = [0.0; 24]
+    assert torus_bind_star(handle, 22, 3, 12, 0) == 1
+    // The same cell, the same room, the Spire, a star, the sea, a thing, off the map, a room of the game, no slot, no land, no handle.
+    assert torus_bind_star(handle, 22, 3, 13, 0) == 0 && torus_bind_star(handle, 10, 1, 12, 0) == 0
+    assert torus_bind_star(handle, 16, 12, 13, 0) == 0 && torus_bind_star(handle, 14, 6, 13, 0) == 0 && torus_bind_star(handle, 5, 10, 13, 0) == 0
+    assert torus_bind_star(handle, 32, 3, 13, 0) == 0 && torus_bind_star(handle, 4294967295, 4294967295, 13, 0) == 0
+    assert torus_bind_star(handle, 10, 1, 11, 0) == 0 && torus_bind_star(handle, 10, 1, 1024, 0) == 0 && torus_bind_star(handle, 10, 1, 13, 5) == 0
+    assert torus_bind_star(9, 10, 1, 13, 0) == 0
+    assert torus_bind_star(handle, 10, 1, 1023, 4) == 1
+    assert torus_awaken(handle, 1023) == 1 && torus_awaken(handle, 12) == 1 && torus_awaken(handle, 500) == 0
+    assert torus_read_state(handle, mut state) == 24 && state[20] == 2.0
+    // A new play keeps the stars, and wakes none.
+    assert torus_init(handle) == handle && torus_read_state(handle, mut state) == 24 && state[20] == 0.0 && torus_awaken(handle, 1023) == 1
+    let other = torus_init(0)
+    assert torus_bind_pack(other, constellation_01()) == 8 && torus_bind_pack(other, constellation_01()) == 0 && torus_bind_pack(other, [1, 2, 3]) == 0 && torus_bind_pack(9, constellation_01()) == 0
+}
+
+// ---- What was saved ----
+
+/// Bytes that the game of Phase 3 really wrote, as text. `folded_atlas_v1` holds them in the older alphabet, with `=` at the end.
+fn old_save(text: str) -> Vec<u8> {
+    let letters: Vec<u8> = []
+    for i in 0..text.len() {
+        let letter = text.byte(i)
+        if letter != 61 { letters.push(if letter == 43 { 45 } else if letter == 47 { 95 } else { letter }) }
+    }
+    let .Some(data) = from_code(letters) else {
+        assert false
+        return []
+    }
+    data
+}
+
+const FRESH: str = "VFABAGbMkAGyAFcB1wFNAo0CrQJFAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4A8AAPAfAAD4PwAA/H8AAP7/AAD+/wAA/v8AAP7/AAD+/wAA/v8AAP7/AAD8fwAA+D8AAPAfAADgDwAAAAAAAAAAAAAAAAAAAAAAhW0="
+/// Standing on star VII as it was then, behind the gate, with the lamp pushed.
+const ON_STAR_VII: str = "VFABAGbMGgGyAFcB1wFNAo0CrQIlAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAgA8AAMAP8AHgH/gP8D//////////////////////////////////////////////////////////////f////z/+//8f/OD/DwAAAAAAAAAAAAAAAAAAAAAA4GM="
+/// The bridge is down.
+const BRIDGE_DOWN: str = "VFABAWbMygK0AFcB1wFNAo0CrQIlAQEAAAAAAAABAAAAAAAAAQAAAQAA////////////////////////////////////////////////////////////////////////////////////////f////z/+//8f/v//D/7//wP///8f////////////UWU="
+/// All twelve stars awake, standing at the Antipode.
+const ALL_AWAKE: str = "VFABAWbMAAC0AFcB1wFNAo0CrQIlAQEAAAAAAAABAAAAAAEAAQAAAQAB////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////elw="
+
+test "plays saved in Phase 3 are taken up with nothing lost, with the pack and without it" {
+    let count: u64 = 0
+    for text in [FRESH, ON_STAR_VII, BRIDGE_DOWN, ALL_AWAKE] {
+        let data = old_save(text)
+        assert data.len() == 140 && data[2] == 1
+        for full in [false, true] {
+            let j = if full { full_world() } else { Journey.begin(overworld()) }
+            if text == ALL_AWAKE { for room in 0..12u32 { assert j.awaken(room) } }
+            assert j.read(data)
+            // The Cartographer, everything that was moved, the bridge, the letters, and the clouds.
+            assert j.place.at == take(data, 6)
+            for i in 0..j.world.things.len() { assert j.place.things[i] == take(data, 8 + i * 2) }
+            let bridge = 8 + j.world.things.len() * 2
+            assert j.place.turned[0] == (data[bridge] == 1)
+            for i in 0..12u64 { if data[bridge + 1 + i] == 1 { for k in 0..j.world.stars.len() { if j.world.stars[k].room == i.to_u32() { assert j.visited[k] } } } }
+            for i in 0..j.heard.len() { assert j.heard[i] || data[bridge + 13 + i] != 1 }
+            for i in 0..j.world.area() { assert j.seen[i] || data[bridge + 13 + j.heard.len() + i / 8].to_u64() / (1u64 << (i % 8).to_u32()) % 2 == 0 }
+            // It is written in the new way from then on, and that is read as well.
+            let newer = j.write()
+            let k = if full { full_world() } else { Journey.begin(overworld()) }
+            // As in the game, the stars are woken before the play is taken up. The Antipode is sealed until then.
+            if text == ALL_AWAKE { for room in 0..12u32 { assert k.awaken(room) } }
+            assert newer[2] == 2 && k.read(newer) && k.place.at == j.place.at && k.visited == j.visited && k.seen == j.seen && k.heard == j.heard
+            count += 1
+        }
+    }
+    assert count == 8
+}
+
+test "a play goes on when a pack is added, and when it does not arrive" {
+    let j = full_world()
+    assert j.tap(22, 3) > 0 && j.is_at(22, 3)
+    let known: u64 = 0
+    for is in j.visited { if is { known += 1 } }
+    let file = j.write()
+    // Without the pack the place is still there, and what was visited is remembered for when it is back.
+    let bare = play()
+    assert bare.read(file) && bare.place.at == j.place.at && bare.absent.contains(12)
+    let again = full_world()
+    assert again.read(bare.write()) && again.visited == j.visited && known > 0
+    // It is found as well if the pack comes after the save.
+    let late = play()
+    assert late.read(file)
+    for star in read_pack(constellation_01()).stars { assert late.bind(Star { at: late.world.cell(star.col.to_u64(), star.row.to_u64()), room: star.slot, land: star.land }) }
+    assert late.visited == j.visited
+}
+
+test "saves of Phase 3 that were tampered with are refused, and never trap" {
+    let data = old_save(ON_STAR_VII)
+    let refused: u64 = 0
+    for i in 0..data.len() {
+        let bad = data.clone()
+        bad[i] = if bad[i] == 7 { 9 } else { 7 }
+        let j = full_world()
+        let before = j.place.clone()
+        if !j.read(bad) && j.place == before { refused += 1 }
+        // With the checksum right again, whatever it says is either refused or put right.
+        reseal(mut bad)
+        if j.read(bad) { assert j.world.can_be(j.place) }
+    }
+    assert refused == data.len()
+}

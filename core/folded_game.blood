@@ -54,6 +54,12 @@ pub fn Game.new(move room: Room) -> Game {
     Game { room, state: begin, motion: Motion.at(begin) }
 }
 
+/// A room to be looked at while it is drawn. Nothing in it has moved yet, whatever light or water would do.
+pub fn Game.laid_out(move room: Room, folded: bool) -> Game {
+    let begin = room.laid_out(folded)
+    Game { room, state: begin, motion: Motion.at(begin) }
+}
+
 /// Whether any floor of one kind is touched by a colour.
 priv fn Game.touched(g: Game, s: State, light: Light, floor: u8, colour: u8) -> u64 {
     let count: u64 = 0

@@ -290,33 +290,71 @@ priv fn can_begin(kind: u8, floor: u8) -> bool {
 /// Whether a floor is water, still or running.
 pub fn is_wet(floor: u8) -> bool { floor >= WATER }
 
+// What can be wrong with a room, by number. The numbers never change, as the Studio puts them into words.
+pub const FAULT_NONE: u32 = 0
+pub const FAULT_SHORT: u32 = 1
+pub const FAULT_MAGIC: u32 = 2
+pub const FAULT_VERSION: u32 = 3
+pub const FAULT_CHECKSUM: u32 = 4
+pub const FAULT_SIZE: u32 = 5
+pub const FAULT_FOLD: u32 = 6
+pub const FAULT_TITLE: u32 = 7
+pub const FAULT_LENGTH: u32 = 8
+pub const FAULT_BIOME: u32 = 9
+pub const FAULT_NO_EXIT: u32 = 10
+pub const FAULT_NO_CARTOGRAPHER: u32 = 11
+pub const FAULT_KIND: u32 = 12
+pub const FAULT_OUTSIDE: u32 = 13
+pub const FAULT_SHARED: u32 = 14
+pub const FAULT_GROUND: u32 = 15
+pub const FAULT_COMPANION: u32 = 16
+pub const FAULT_CROWDED: u32 = 17
+pub const FAULT_BOLTED: u32 = 18
+pub const FAULT_LAMP: u32 = 19
+
+/// A room as far as it could be read, what is wrong with it, and in which cell, or `NOWHERE`.
+pub struct Reading {
+    room: Room = Room {}
+    fault: u32 = FAULT_NONE
+    at: u8 = NOWHERE
+}
+
+priv fn wrong(fault: u32, at: u8) -> Reading { Reading { fault, at } }
+
 /// Reads a room, or `.None` if anything at all is wrong with it. No bytes, however bad, can make it trap.
 pub fn decode(data: [u8]) -> Option<Room> {
-    if data.len() < HEADER + 2 { return .None }
-    for i in 0..4u64 { if data[i] != MAGIC[i] { return .None } }
+    let reading = inspect(data, false)
+    if reading.fault == FAULT_NONE { .Some(move reading.room) } else { .None }
+}
+
+/// Reads a room, and says what is wrong with it if anything is. A `draft` may lack its Cartographer and its Exit, as a room does that is still being
+/// drawn, and nothing else. This is the only reader there is.
+pub fn inspect(data: [u8], draft: bool) -> Reading {
+    if data.len() < HEADER + 2 { return wrong(FAULT_SHORT, NOWHERE) }
+    for i in 0..4u64 { if data[i] != MAGIC[i] { return wrong(FAULT_MAGIC, NOWHERE) } }
     let version = data[4]
-    if version != VERSION && version != VERSION_TIDES { return .None }
+    if version != VERSION && version != VERSION_TIDES { return wrong(FAULT_VERSION, NOWHERE) }
     let body = data.len() - 2
-    if checksum(data, body) != data[body].to_u32() + data[body + 1].to_u32() * 256 { return .None }
+    if checksum(data, body) != data[body].to_u32() + data[body + 1].to_u32() * 256 { return wrong(FAULT_CHECKSUM, NOWHERE) }
     let width = data[5]
     let height = data[6]
     let mode = data[7]
     let flap = data[8]
-    if width < MIN_WIDTH || width > MAX_WIDTH || height < MIN_HEIGHT || height > MAX_HEIGHT { return .None }
-    if mode > RIGHT_FLAP || (mode == NO_FOLD) != (flap == 0) || flap > width / 2 { return .None }
+    if width < MIN_WIDTH || width > MAX_WIDTH || height < MIN_HEIGHT || height > MAX_HEIGHT { return wrong(FAULT_SIZE, NOWHERE) }
+    if mode > RIGHT_FLAP || (mode == NO_FOLD) != (flap == 0) || flap > width / 2 { return wrong(FAULT_FOLD, NOWHERE) }
     let title_length = data[9].to_u64()
-    if title_length > MAX_TITLE { return .None }
+    if title_length > MAX_TITLE { return wrong(FAULT_TITLE, NOWHERE) }
     let room = Room { width, height, fold_mode: mode, flap }
     let at = HEADER
     let area = height.to_u64() * (width.to_u64() + flap.to_u64())
-    if at + area + title_length > body { return .None }
+    if at + area + title_length > body { return wrong(FAULT_LENGTH, NOWHERE) }
     let exits: u64 = 0
     for row in 0..height {
         for col in 0..width {
             let cell = cell_of(col, row).to_u64()
             room.floor[cell] = data[at] % 16
             room.biome[cell] = data[at] / 16
-            if room.biome[cell] > LAST_BIOME { return .None }
+            if room.biome[cell] > LAST_BIOME { return wrong(FAULT_BIOME, cell.to_u8()) }
             if room.floor[cell] == EXIT { exits += 1 }
             at += 1
         }
@@ -328,41 +366,42 @@ pub fn decode(data: [u8]) -> Option<Room> {
                 let cell = cell_of(col, row).to_u64()
                 room.back_floor[cell] = data[at] % 16
                 room.back_biome[cell] = data[at] / 16
-                if room.back_biome[cell] > LAST_BIOME { return .None }
+                if room.back_biome[cell] > LAST_BIOME { return wrong(FAULT_BIOME, cell.to_u8()) }
                 if room.back_floor[cell] == EXIT { exits += 1 }
                 at += 1
             }
         }
     }
-    if exits == 0 { return .None }
+    if exits == 0 && !draft { return wrong(FAULT_NO_EXIT, NOWHERE) }
     // Which cells are taken, on the front and on the back.
     let taken: [[bool; 192]; 2] = [[false; 192]; 2]
     for i in 0..data[10] {
-        if at + 2 > body { return .None }
+        if at + 2 > body { return wrong(FAULT_LENGTH, NOWHERE) }
         let kind = data[at] % 16
         let flags = data[at] - kind
         let cell = data[at + 1]
         at += 2
-        if kind > LAST_KIND || flags > FIXED_BIT + BACK_BIT || !room.holds(cell) { return .None }
+        if kind > LAST_KIND || flags > FIXED_BIT + BACK_BIT { return wrong(FAULT_KIND, NOWHERE) }
+        if !room.holds(cell) { return wrong(FAULT_OUTSIDE, NOWHERE) }
         let back = flags >= BACK_BIT
         let fixed = flags % BACK_BIT == FIXED_BIT
         let side: u64 = if back { 1 } else { 0 }
-        if back && !room.on_landing(col_of(cell)) { return .None }
-        if taken[side][cell.to_u64()] { return .None }
+        if back && !room.on_landing(col_of(cell)) { return wrong(FAULT_OUTSIDE, cell) }
+        if taken[side][cell.to_u64()] { return wrong(FAULT_SHARED, cell) }
         taken[side][cell.to_u64()] = true
         let floor = if back { room.back_floor[cell.to_u64()] } else { room.floor[cell.to_u64()] }
-        if !can_begin(kind, floor) { return .None }
+        if !can_begin(kind, floor) { return wrong(FAULT_GROUND, cell) }
         if kind <= WRAITH {
-            if back || fixed || room.cast[kind.to_u64()] != NOWHERE { return .None }
+            if back || fixed || room.cast[kind.to_u64()] != NOWHERE { return wrong(FAULT_COMPANION, cell) }
             room.cast[kind.to_u64()] = cell
             continue
         }
-        if room.count == MAX_PROPS { return .None }
+        if room.count == MAX_PROPS { return wrong(FAULT_CROWDED, cell) }
         // A fixed thing can not be under a flap, nor turn over with it.
-        if fixed && !back && (room.on_flap(col_of(cell)) || room.on_landing(col_of(cell))) { return .None }
+        if fixed && !back && (room.on_flap(col_of(cell)) || room.on_landing(col_of(cell))) { return wrong(FAULT_BOLTED, cell) }
         let prop = Prop { kind, at: cell, back, fixed }
         if kind == EMITTER {
-            if at >= body || data[at] > 15 { return .None }
+            if at >= body || data[at] > 15 { return wrong(FAULT_LAMP, cell) }
             prop.colour = data[at] % 4
             prop.dir = data[at] / 4
             at += 1
@@ -370,15 +409,16 @@ pub fn decode(data: [u8]) -> Option<Room> {
         room.props[room.count] = prop
         room.count += 1
     }
-    if room.cast[0] == NOWHERE || at + title_length != body { return .None }
+    if room.cast[0] == NOWHERE && !draft { return wrong(FAULT_NO_CARTOGRAPHER, NOWHERE) }
+    if at + title_length != body { return wrong(FAULT_LENGTH, NOWHERE) }
     let letters: Vec<u8> = []
     for i in at..body {
-        if data[i] < 32 || data[i] == 127 { return .None }
+        if data[i] < 32 || data[i] == 127 { return wrong(FAULT_TITLE, NOWHERE) }
         letters.push(data[i])
     }
-    let title = try { std.text.from_utf8(letters)? } catch { std.Malformed { .. } => return .None }
+    let title = try { std.text.from_utf8(letters)? } catch { std.Malformed { .. } => return wrong(FAULT_TITLE, NOWHERE) }
     room.title = title
-    if room.version() != version { return .None }
+    if room.version() != version { return wrong(FAULT_VERSION, NOWHERE) }
     for row in 0..height {
         for col in 0..width {
             let cell = cell_of(col, row)
@@ -387,5 +427,5 @@ pub fn decode(data: [u8]) -> Option<Room> {
             if front == PLATE || front == SEAL || under == PLATE || under == SEAL { room.signs.push(cell) }
         }
     }
-    .Some(room)
+    Reading { room }
 }

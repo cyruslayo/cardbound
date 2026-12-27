@@ -43,11 +43,17 @@
     #biome[data-land="3"] { background: #f3dfb0; color: #1d4f63; }
     #biome[data-land="01"] { background: linear-gradient(90deg, #e9dcbd 45%, #f0c9a0 55%); color: #5e3515; }
     #biome[data-land="23"] { background: linear-gradient(90deg, #c5e6e0 45%, #f3dfb0 55%); color: #1d4f56; }
+    #biome[data-land="12"] { background: linear-gradient(90deg, #f0c9a0 45%, #c5e6e0 55%); color: #4b3a2a; }
+    #biome[data-land="03"] { background: linear-gradient(90deg, #e9dcbd 45%, #f3dfb0 55%); color: #4d4428; }
+    #biome[data-land="13"] { background: linear-gradient(90deg, #f0c9a0 45%, #f3dfb0 55%); color: #5a3a1c; }
+    #biome[data-land="02"] { background: linear-gradient(90deg, #e9dcbd 45%, #c5e6e0 55%); color: #37503c; }
     #biome[data-land="0123"] { background: linear-gradient(90deg, #e9dcbd 20%, #f0c9a0 40%, #c5e6e0 65%, #f3dfb0 90%); color: #3c3f33; }
     #settings { display: flex; gap: 8px; }
     #ribbon { display: flex; flex-direction: column; gap: 6px; }
     #ribbon div { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
-    #ribbon div + div { padding-top: 6px; border-top: 1px solid var(--line); }
+    #ribbon div + div, #ribbon h3 { padding-top: 6px; border-top: 1px solid var(--line); }
+    #ribbon .wide { grid-template-columns: repeat(4, 1fr); }
+    #ribbon h3, #shelf h3 { margin: 4px 0 0; font: 600 14px/1.3 Georgia, serif; color: var(--gold); }
     #ribbon button { position: relative; min-width: 40px; padding: 4px; box-shadow: none; font: 600 17px Georgia, serif; }
     #ribbon button:disabled { border-style: dashed; background: none; }
     #ribbon [aria-current] { background: #23344f; color: #ffe7ae; }
@@ -56,6 +62,23 @@
     #drawer { position: absolute; top: 72px; right: var(--side); display: grid; gap: 10px; width: 320px; max-width: calc(100% - 20px); max-height: calc(100% - 150px); overflow: auto; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 14px; background: rgb(255 250 238 / 0.97); box-shadow: 0 10px 40px rgb(35 52 79 / 0.3); animation: settle 0.18s ease-out; }
     #drawer h2 { margin: 0; font: 600 19px/1.2 Georgia, serif; }
     #drawer p { margin: 0; color: var(--soft); font-size: 14px; }
+    #ways { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    #ways .button { box-shadow: none; }
+    #ways #classic { grid-column: 1 / -1; }
+    #shelf { display: grid; gap: 6px; }
+    #shelf h3 { padding-top: 8px; border-top: 1px solid var(--line); }
+    #guests { display: grid; gap: 5px; max-height: 190px; overflow: auto; }
+    #guests button { justify-content: flex-start; box-shadow: none; overflow: hidden; font-family: Georgia, serif; }
+    #forget { min-height: 30px; justify-self: start; padding: 2px 4px; border: 0; background: none; box-shadow: none; color: var(--soft); font-size: 13px; text-decoration: underline; }
+    #forget:hover { background: none; color: var(--ink); }
+    #shared { position: absolute; left: var(--side); top: calc(max(14px, env(safe-area-inset-top)) + var(--head, 74px) + 8px); display: flex; flex-wrap: wrap; gap: 8px; max-width: calc(100% - 2 * var(--side)); animation: settle 0.3s ease-out; }
+    #shared button { min-height: 40px; }
+    #onward { border-color: #23344f; background: #23344f; color: #ffe7ae; }
+    #onward:hover { background: #2d4467 !important; }
+    #notice { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; width: max-content; max-width: min(560px, calc(100% - 24px)); padding: 6px 6px 6px 18px; border: 1px solid var(--line); border-left: 4px solid #5aa89c; border-radius: 4px 14px 14px 4px; background: rgb(255 250 238 / 0.97); box-shadow: 0 8px 30px rgb(35 52 79 / 0.3); animation: arrive 0.25s ease-out; }
+    #notice.bad { border-left-color: #d08a1c; }
+    #notice p { margin: 0; text-wrap: pretty; }
+    #notice button { flex: none; border: 0; background: none; box-shadow: none; }
     #charts { justify-content: flex-end; }
     #journal { position: relative; }
     #journal.news { border-color: #d08a1c; animation: news 2.4s ease-in-out infinite; }
@@ -155,7 +178,7 @@
     }
     @media (max-width: 400px) { :is(#tools, #charts) svg { display: none; } #plaque p { gap: 2px 8px; } #biome { padding-inline: 7px; font-size: 12px; } }
     @media (max-height: 480px) { #won { top: 6px; } #hint { display: none; } }
-    @media (prefers-reduced-motion: reduce) { #won, #reflect, #act, #whisper, #book, #drawer, #journal.news { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { #won, #reflect, #act, #whisper, #book, #drawer, #journal.news, #shared, #notice { animation: none; } }
   </style>
 </head>
 <body>
@@ -170,16 +193,20 @@
     <div id="settings">
       <button type="button" id="visuals" aria-label="Visuals: High" title="High has bloom and soft shadows. Crisp is leaner and faster."><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600l1.400 1.400M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/></svg><span class="word">Visuals: <span id="quality">High</span></span></button>
       <button type="button" id="sound" aria-pressed="false" aria-label="Mute"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h4l5 4v-13l-5 4z"/><path id="waves" d="M16 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/><path id="cross" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button>
-      <button type="button" id="menu" aria-expanded="false" aria-controls="drawer" aria-label="Rooms and the Classic Atlas" title="Rooms, and the Classic Atlas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <button type="button" id="menu" aria-expanded="false" aria-controls="drawer" aria-label="Rooms, the Studio and the Classic Atlas" title="Rooms, the Studio, and the Classic Atlas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
   </header>
   <button type="button" id="act" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.200 6.800L21 12l-6.800 2.200L12 21l-2.200-6.800L3 12l6.800-2.200z"/></svg><span></span><kbd></kbd></button>
   <button type="button" id="reflect" title="E" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M9 7l-6 5 6 5zM15 7l6 5-6 5"/></svg><span>Reflect</span><kbd>E</kbd></button>
   <p id="hint" hidden></p>
+  <div id="shared" role="group" aria-label="This room was shared with you" hidden>
+    <button type="button" id="remix"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16.500 4.500l3 3L8 19zM14 7l3 3"/></svg><span>Remix in Studio</span></button>
+    <button type="button" id="onward"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/></svg><span>Enter Toroidal World</span></button>
+  </div>
   <section id="won" aria-labelledby="won-title" hidden>
     <h2 id="won-title">The way is open</h2>
     <p id="tally"></p>
-    <div><button type="button" id="next">Return to the world</button><button type="button" id="again">Play again</button></div>
+    <div><button type="button" id="next">Return to the world</button><button type="button" id="again">Play again</button><button type="button" id="wonder" hidden>Remix in Studio</button></div>
   </section>
   <footer id="bottom">
     <div id="tools">
@@ -195,12 +222,23 @@
       <button type="button" id="map" title="M" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.500l6-2 6 2 6-2v13l-6 2-6-2-6 2zM9 4.500v13M15 6.500v13"/></svg><span>Map</span></button>
     </div>
   </footer>
+  <div id="notice" role="status" hidden><p id="news"></p><button type="button" id="dismiss" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <aside id="whisper" role="status" hidden><p id="words"></p><footer><span>Master Orin, to Vesper</span><button type="button" id="hush" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></footer></aside>
   <aside id="drawer" aria-label="Rooms and the Classic Atlas" hidden>
     <h2>Rooms</h2>
     <p>Any that you have stood before is open to you from here.</p>
     <nav id="ribbon" aria-label="Rooms"></nav>
-    <a class="button" id="classic" href="?mode=classic" title="The Sunken Atlas and its 54 cards, as they were"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="11" height="15" rx="2"/><path d="M9 20.500l9.500-1.500a2 2 0 0 0 1.500-2.300L18.300 7"/></svg><span>Classic Sunken Atlas</span></a>
+    <section id="shelf" aria-labelledby="shelf-title">
+      <h3 id="shelf-title">Brought along</h3>
+      <div id="guests" hidden></div>
+      <button type="button" id="forget" hidden>Clear this shelf</button>
+    </section>
+    <nav id="ways" aria-label="Other places">
+      <a class="button" id="studio" href="studio.html" title="Draw rooms of your own"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16.500 4.500l3 3L8 19zM14 7l3 3"/></svg><span>Studio</span></a>
+      <button type="button" id="bring" class="button" title="Open .fold and .foldpack files from the Studio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.500 10.500L12 15l4.500-4.500M4 16v4h16v-4"/></svg><span>Import</span></button>
+      <a class="button" id="classic" href="?mode=classic" title="The Sunken Atlas and its 54 cards, as they were"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="11" height="15" rx="2"/><path d="M9 20.500l9.500-1.500a2 2 0 0 0 1.500-2.300L18.300 7"/></svg><span>Classic Sunken Atlas</span></a>
+    </nav>
+    <input type="file" id="bringing" accept=".fold,.foldpack" multiple hidden>
   </aside>
   <section id="book" role="dialog" aria-labelledby="book-title" hidden>
     <header><h2 id="book-title">Cartographer’s Journal</h2><button type="button" id="shut" aria-label="Close the journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
@@ -210,20 +248,22 @@
   <p id="aloud" class="aloud" role="status"></p>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=30",
-    "./gl_camera.js": "./gl_camera.js?v=30",
-    "./gl_folded.js": "./gl_folded.js?v=30",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=30",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=30",
-    "./gl_gltf.js": "./gl_gltf.js?v=30",
-    "./gl_math.js": "./gl_math.js?v=30",
-    "./gl_meshes.js": "./gl_meshes.js?v=30",
-    "./gl_shaders.js": "./gl_shaders.js?v=30",
-    "./gl_torus.js": "./gl_torus.js?v=30",
-    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=30",
-    "./journal_folded.js": "./journal_folded.js?v=30",
-    "./overworld.js": "./overworld.js?v=30"
+    "./audio.js": "./audio.js?v=31",
+    "./fold_file.js": "./fold_file.js?v=31",
+    "./gl_camera.js": "./gl_camera.js?v=31",
+    "./gl_folded.js": "./gl_folded.js?v=31",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=31",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=31",
+    "./gl_gltf.js": "./gl_gltf.js?v=31",
+    "./gl_math.js": "./gl_math.js?v=31",
+    "./gl_meshes.js": "./gl_meshes.js?v=31",
+    "./gl_shaders.js": "./gl_shaders.js?v=31",
+    "./gl_torus.js": "./gl_torus.js?v=31",
+    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=31",
+    "./journal_folded.js": "./journal_folded.js?v=31",
+    "./overworld.js": "./overworld.js?v=31",
+    "./room_play.js": "./room_play.js?v=31"
   } }</script>
-  <script type="module" src="./folded.js?v=30" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./folded.js?v=31" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

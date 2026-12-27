@@ -1,0 +1,25 @@
+{
+  "numeral": "XIX",
+  "slot": 18,
+  "title": "The Iron Reef",
+  "idea": "The current always brings the raft home again, until somebody heavy enough sends a sunken boulder on into its way.",
+  "front": [
+    "_..______",
+    "_CR>>>>v_",
+    "_.^X...v_",
+    "_.^<<<<<_",
+    "_#####~#_",
+    "_MO~~~~@_",
+    "_......__"
+  ],
+  "lands": [
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "000000000",
+    "000000000"
+  ],
+  "star": {"col": 7, "row": 23, "land": 4}
+}

@@ -50,6 +50,8 @@ pub struct Journey {
     visited: Vec<bool> = []
     heard: Vec<bool> = []
     seen: Vec<bool> = []
+    /// Rooms whose star was visited in an earlier play, and is not here now, as its pack did not arrive.
+    absent: Vec<u32> = []
     unveiled: bool = false
     /// Which conch spoke last, or `NONE`.
     speaking: u64 = NONE
@@ -290,6 +292,20 @@ pub fn Journey.awaken(mut j: Journey, room: u32) -> bool {
         if !j.unveiled { j.unveil() }
     }
     woke
+}
+
+/// Puts up a star from outside. Returns false, and changes nothing, if it can not stand there.
+pub fn Journey.bind(mut j: Journey, star: Star) -> bool {
+    if j.place.things.contains(star.at) || !j.world.bind(star) { return false }
+    j.awake.push(false)
+    j.visited.push(false)
+    let rest: Vec<u32> = []
+    for room in j.absent { if room == star.room { j.visited[j.visited.len() - 1] = true } else { rest.push(room) } }
+    j.absent = rest
+    let events = j.events
+    j.look_round()
+    j.events = events
+    true
 }
 
 /// Which of the four lands have a star awake, a bit for each.

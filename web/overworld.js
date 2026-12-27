@@ -26,10 +26,12 @@ export class Overworld {
   #balked = false;
   #slow = false;
 
-  /** `solved` are the rooms whose stars are awake, `heard` the voices already in the journal, and `left` where the last play stopped. */
-  constructor({ blood, alloc, foley, parts, solved, heard, left }) {
+  /** `solved` are the rooms whose stars are awake, `heard` the voices already in the journal, `left` where the last play stopped, and `packs` the constellations
+   *  whose stars belong on the map. They go up first, as everything else is told by what is there. */
+  constructor({ blood, alloc, give, packs = [], foley, parts, solved, heard, left }) {
     Object.assign(this, { blood, foley, parts });
     this.handle = blood.torus_init(0n);
+    for (const pack of packs) give(pack, (at, long) => blood.torus_bind_pack(this.handle, at, long));
     this.bytes = alloc(BYTES);
     this.floats = alloc(FLOATS * 4);
     this.world = readWorld(this.#read("torus_read_world"));

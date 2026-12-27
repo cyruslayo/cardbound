@@ -1,0 +1,16 @@
+{
+  "numeral": "XVII",
+  "slot": 16,
+  "title": "Double Reflection",
+  "idea": "The far side of the first mirror is the near side of the second.",
+  "front": [
+    "~~~~~~..X",
+    ".C.~~~~~~",
+    "...-...~~",
+    ".~~|~~~~~",
+    ".~~.~~.~~",
+    "~~~~~~~~~"
+  ],
+  "lands": 2,
+  "star": {"col": 26, "row": 8, "land": 2}
+}

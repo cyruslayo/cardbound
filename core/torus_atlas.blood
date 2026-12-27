@@ -11,36 +11,39 @@
 /// * the mirror has water on both sides of its pier, and a stepping stone past its other end;
 /// * the citadel's stone lies in a slot.
 ///
+/// Star VII stands on the marble pier that one comes to by walking east from the Spire. Of the bare spurs, seven are where the first constellation
+/// from outside has its stars, and the eighth of those stands in the court behind the Crimson Gate: a pack brings them along, and `World.bind` puts them up.
+///
 /// **This file gives the puzzles away.**
 namespace cardbound.folded
 
 //          0         1         2         3
 //          01234567890123456789012345678901
 priv const LAND: [str; 24] = [
-    "*...____._____________________..",
-    ".@&.____.________###___________@",
+    "*...___.._____________________..",
+    ".@&.____...______###___________@",
     ".__._##..______#..*.#___________",
-    ".........___#g.#....____________",
+    ".........___#g.#......._________",
     "____.....___...=..##____________",
     "____@.*.#___####..B.p___________",
     "_____&#_______*...##____________",
     "_______________#.&______________",
-    "________.*._____.______~~.*.#~__",
+    "________.*._____.______~~...#~__",
     "_____._#..#_____._____~~#...!.__",
-    "___#_.....____@...@_~~.o~.*.#.__",
+    "___#_.......__@...@_~~*o~.*.#.__",
     ".........#____..S..~~...~~~~~...",
-    "____#...................~~~~____",
-    "_____.#.._____....._~~~.~~~_____",
+    "._._#...................~~~~___.",
+    "__.__.#.._____....._~~~.~~~_____",
     "____..&..*____@...&__~~-~~______",
-    "____*#__________.____~~.~~~_____",
-    "______________~~.~~__~~.~~~~____",
+    "____*#_.________.____~~.~~~_____",
+    "_______.______~~.~~__~~.~~~~____",
     "_________*_~~###...~_~~~~~~~____",
     "_______....~~O.....~~_~~@&~~~___",
     "______...~~~#......~~_~...~~~___",
     ".......__~~~#O.~..~~___~#..*~___",
     ".________~~~~o.~~*~_____~~..~___",
     "._______...&~~~~~_________~...._",
-    ".@______.~~~~_________________.@",
+    ".@_____..~~~~_________________.@",
 ]
 
 /// 0 the Paper Citadel in the north, 1 the Prism Canyons in the west, 2 the Mirror Archipelago in the east, 3 the Tiderunner Shoals in the
@@ -106,7 +109,7 @@ pub fn folded_world() -> World {
     w.star(3, 4, 15, CANYON)
     w.star(4, 9, 14, CANYON)
     w.star(5, 6, 5, NO_LAND)
-    w.star(6, 26, 8, ARCHIPELAGO)
+    w.star(6, 22, 10, ARCHIPELAGO)
     w.star(7, 26, 10, ARCHIPELAGO)
     w.star(8, 17, 21, SHOALS)
     w.star(9, 9, 17, SHOALS)

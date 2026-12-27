@@ -62,6 +62,8 @@ pub struct World {
     /// For each cell, which bridge reaches over it once turned, and which lies on it until then, or `NONE`. `index` finds them.
     span: Vec<u64> = []
     stow: Vec<u64> = []
+    /// How many of the last stars came from outside, and are no part of the world as it was drawn.
+    bound: u64 = 0
     laws: Laws = Laws {}
 }
 
@@ -136,6 +138,36 @@ pub fn World.index(mut w: World) {
             back = w.next(back, (bridge.dir + 2) % 4)
         }
     }
+}
+
+/// Whether a star from outside can stand in a cell: on bare floor that nothing begins on and no bridge touches, where there is none yet, and for a room
+/// that has none.
+pub fn World.can_bind(w: World, star: Star) -> bool {
+    if star.at >= w.area() || star.land > NO_LAND || star.room >= 65536 { return false }
+    if w.ground[star.at] != FLOOR || star.at == w.home || w.span[star.at] != NONE || w.stow[star.at] != NONE { return false }
+    for other in w.stars { if other.room == star.room { return false } }
+    for thing in w.things { if thing.at == star.at { return false } }
+    true
+}
+
+pub fn World.bind(mut w: World, star: Star) -> bool {
+    if !w.can_bind(star) { return false }
+    w.ground[star.at] = EXIT
+    w.stars.push(star)
+    w.bound += 1
+    true
+}
+
+/// What tells one world from another: the checksum of its file as it was drawn. Stars from outside do not count, so that a play that was saved still fits
+/// when a pack is added, or does not arrive.
+pub fn World.mark(w: World) -> u64 {
+    let drawn = w.clone()
+    for i in 0..w.bound {
+        drawn.ground[drawn.stars[drawn.stars.len() - 1].at] = FLOOR
+        drawn.stars.truncate(drawn.stars.len() - 1)
+    }
+    let file = drawn.encode()
+    take(file, file.len() - 2)
 }
 
 // ---- The file ----

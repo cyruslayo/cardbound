@@ -1,0 +1,16 @@
+{
+  "numeral": "XIII",
+  "slot": 12,
+  "title": "Counterweight",
+  "idea": "Two stones, two plates, and one of the plates is the Mason's. The first stone that reaches the vault is not the one that has to stay there.",
+  "front": [
+    "___C..__",
+    "..#.##__",
+    "..BBp.#_",
+    "..@@##__",
+    "M.=..X__",
+    "p.______"
+  ],
+  "lands": 0,
+  "star": {"col": 22, "row": 3, "land": 0}
+}
