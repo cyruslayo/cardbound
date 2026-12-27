@@ -43,7 +43,7 @@ priv fn Room.is_opaque(room: Room, s: State, light: Light, cell: u8) -> bool {
 }
 
 /// Whether an Echo of a companion can stand in a cell, if nobody else does.
-priv fn Room.admits_echo(room: Room, s: State, light: Light, of: u8, cell: u8) -> bool {
+pub fn Room.admits_echo(room: Room, s: State, light: Light, of: u8, cell: u8) -> bool {
     room.floor_at(cell, s.folded) != EXIT && !room.is_raft(s, light, cell) && room.admits(s, light, of, cell)
 }
 

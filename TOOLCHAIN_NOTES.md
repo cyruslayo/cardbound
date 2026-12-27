@@ -802,6 +802,20 @@ since numbers from such a machine mean something only side by side:
 came out about 1 ms dearer than Phase 3 on the whole. That is less than the runs differ among themselves, but eight more shrines may well cost something.
 Measure again when nothing else runs before believing any of these. A test script that is killed from outside leaves its browser running, and that spoils every later number: let it close its own.
 
+## Three hidden laws (Grand Phase 5, begun)
+
+Nobody tells the player of these. The proofs are in `core/folded_gates_tests.blood`, and none of the twenty rooms needs them: each kept its exact par, its number of states and no dead end.
+
+- **The Wraith is a backstop.** Over water, a current or dark mist it stops a skipping boulder, a raft and a violet flight one cell short. This was so already. Violet light throws the Wraith too, if there
+  is a landing for it further on, so it only holds where there is none.
+- **Violet light throws everything that can be pushed**, and an Echo. Lamps and mirrors used to stand firm. What the light meets is thrown the way that the light was going when it struck.
+  - **Lamps, mirrors and Echoes grip open floor**, and are only thrown from a brink: where the next cell that way is no floor for them, but void, water or a bathed wall. Without that no loose mirror on open floor could
+    bend violet light, and two older proofs of the mirrors say that it can. The same rule for stones and companions as well was tried: it changed older rooms, so they fly over floor as before.
+  - No lamp is thrown by its own light. Companions fly first, then an Echo, then things: so the beam that a mirror bends can throw somebody before the mirror itself goes.
+  - `Laws { throws_tools: false }` switches it off for a proof. `Room.lets_by` is the one place that says what ground lets which light by.
+- **Paper covers what it is folded over.** For walls, void, water and mist this was so already. A Shadow Seal that was buried used to count as no seal at all, so if it was the only one the Umbral Doors stayed shut. Now it is
+  there and dark. A seal on the underside still counts only once it is turned up.
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.

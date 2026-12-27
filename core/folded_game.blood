@@ -100,7 +100,7 @@ priv fn Game.accept(mut g: Game, done: Stride) {
     let at = done.stepped
     for i in 0..done.count {
         let flight = done.flights[i]
-        let begin = if flight.who < 3 { at.cast[flight.who.to_u64()] } else { at.props[flight.who.to_u64() - 3] }
+        let begin = if flight.who < 3 { at.cast[flight.who.to_u64()] } else if flight.who == TWIN { at.echo } else { at.props[flight.who.to_u64() - 3] }
         at = g.room.after(at, flight)
         let far = distance(begin, flight.to)
         if flight.sails {
@@ -109,7 +109,7 @@ priv fn Game.accept(mut g: Game, done: Stride) {
             continue
         }
         g.events |= LAUNCH
-        if flight.who >= 3 && is_wet(g.room.floor_at(flight.to, at.folded)) && g.room.props[flight.who.to_u64() - 3].kind == BOULDER { g.events |= SPLASH }
+        if flight.who >= 3 && flight.who != TWIN && is_wet(g.room.floor_at(flight.to, at.folded)) && g.room.props[flight.who.to_u64() - 3].kind == BOULDER { g.events |= SPLASH }
         g.motion.push(Stage { kind: .Flight, state: at, ms: FLIGHT_MS + FLIGHT_CELL_MS * far.to_f32(), who: flight.who })
     }
     g.state = done.state
