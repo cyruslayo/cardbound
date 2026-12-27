@@ -26,9 +26,9 @@ export class Overworld {
   #balked = false;
   #slow = false;
 
-  /** `solved` are the rooms whose stars are awake, `heard` the voices already in the journal, `left` where the last play stopped, and `packs` the constellations
+  /** `solved` are the rooms whose stars are awake, `heard` the voices already in the journal, `claimed` the Obelisks, `left` where the last play stopped, and `packs` the constellations
    *  whose stars belong on the map. They go up first, as everything else is told by what is there. */
-  constructor({ blood, alloc, give, packs = [], foley, parts, solved, heard, left }) {
+  constructor({ blood, alloc, give, packs = [], foley, parts, solved, heard, claimed = [], left }) {
     Object.assign(this, { blood, foley, parts });
     this.handle = blood.torus_init(0n);
     for (const pack of packs) give(pack, (at, long) => blood.torus_bind_pack(this.handle, at, long));
@@ -46,6 +46,7 @@ export class Overworld {
       }
     }
     for (const voice of heard) { const conch = this.world.conches.findIndex((one) => one.voice === voice); if (conch >= 0) blood.torus_hear(this.handle, conch); }
+    for (const stone of claimed) blood.torus_claim(this.handle, stone);
     blood.torus_take_events(this.handle);
     this.camera.size = [this.world.width, this.world.height];
     this.look();
@@ -64,10 +65,13 @@ export class Overworld {
   get state() { return this.view.state; }
   /** The star that the Cartographer stands on, or -1. */
   get star() { return this.state[9] === 1 ? this.state[10] : -1; }
+  /** The Sanctuary that the Cartographer stands in, or null. */
+  get vault() { return this.state[9] === 3 ? this.world.vaults.find(({ cell, stars }) => cell === this.state[8] && stars.length) ?? null : null; }
   get here() { return this.world.biome[this.state[8]]; }
   isKnown(star) { return (this.view.marks[star] & 3) !== 0; }
   isAwake(star) { return (this.view.marks[star] & 1) !== 0; }
   isHeard(conch) { return (this.view.marks[this.world.stars.length + conch] & 1) !== 0; }
+  isClaimed(stone) { return (this.view.marks[this.world.stars.length + this.world.conches.length + stone] & 1) !== 0; }
   resettable() { return this.blood.torus_can_reset(this.handle); }
 
   halt() { this.route = []; this.renderer.stage.target = null; }
@@ -109,13 +113,13 @@ export class Overworld {
     return { col, row, self: col === own && row === line || near({ col: own, row: line }, 0.4 + state[2]), across };
   }
 
-  /** Answers a tap: "star" and "hinge" if the Cartographer stands on one and it was meant, and nothing else otherwise. */
+  /** Answers a tap: "star", "hinge" and "vault" if the Cartographer stands on one and it was meant, and nothing else otherwise. */
   tap(point, width, height) {
     this.foley.unlock();
     const at = this.pick(point, width, height);
     if (!at) return null;
     if (at.across) { this.reflect(); return null; }
-    if (at.self) return this.state[9] === 1 ? "star" : this.state[9] === 2 ? "hinge" : null;
+    if (at.self) return this.state[9] === 1 ? "star" : this.state[9] === 2 ? "hinge" : this.vault ? "vault" : null;
     const { width: w, height: h } = this.world, steps = this.blood.torus_find_way(this.handle, wrap(at.col, w), wrap(at.row, h), this.bytes, BYTES);
     if (steps) {
       this.halt();

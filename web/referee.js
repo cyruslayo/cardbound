@@ -1,8 +1,8 @@
 // The referee, off to one side: a worker with a Blood of its own, so that nothing on the screen waits for it. It is sent { id, file } and answers with the
-// seven numbers of `folded_referee_verify`, and how long they took. If there was more to look at than the live referee has time for, it says so with `more`,
+// eight numbers of `folded_referee_verify`, and how long they took. If there was more to look at than the live referee has time for, it says so with `more`,
 // goes on looking, and answers once again.
 
-const LONG = 7, CAP_REACHED = 3, DEEP = 200000, blood = (async () => {
+const LONG = 8, CAP_REACHED = 3, DEEP = 200000, blood = (async () => {
   const response = await fetch("./cardbound.wasm", { cache: "no-store" });
   if (!response.ok) throw new Error(`HTTP ${response.status} loading cardbound.wasm`);
   const { exports } = (await WebAssembly.instantiate(await response.arrayBuffer(), {})).instance;

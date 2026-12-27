@@ -16,7 +16,8 @@ import { SHADOW } from "./gl_shaders.js";
 import { GLINT, VEIL } from "./gl_torus_shaders.js";
 
 // Codes from core/torus_world.blood.
-const CONCH = 16, GLYPH = 17, SPIRE = 18;
+const CONCH = 16, GLYPH = 17, SPIRE = 18, OBELISK = 20;
+export const SANCTUARY = 19;
 const PUSH_BLOCK = 3, EMITTER = 6, MIRROR_VERT = 7, MIRROR_HORIZ = 8, BOULDER = 11;
 const CITADEL = 0, CANYON = 1, ARCHIPELAGO = 2, SHOALS = 3;
 /** How many cells a square of the map has along each side: what is drawn, or left out, at once. */
@@ -32,8 +33,8 @@ const LEGS = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
 /** How high the bloom over a star hangs. */
 const BLOOM_HIGH = 0.60;
 
-export const TORUS_MODELS = ["torus_props"];
-export const readTorusParts = (models) => Object.fromEntries(["spire", "needle", "pedestal", "bloom", "conch", "arch", "keystone"].map((name) => [name, toCorners(models.torus_props, [name])]));
+export const TORUS_MODELS = ["torus_props", "sanctuary_pavilion"];
+export const readTorusParts = (models) => Object.fromEntries([["sanctuary", toCorners(models.sanctuary_pavilion, ["sanctuary_pavilion"])], ...["spire", "needle", "pedestal", "bloom", "conch", "arch", "keystone"].map((name) => [name, toCorners(models.torus_props, [name])])]);
 
 const wrap = (n, size) => ((n % size) + size) % size;
 const wet = (ground) => ground >= WATER && ground < CONCH;
@@ -52,6 +53,10 @@ export function readWorld(bytes) {
     things: list(things, 4, (i) => ({ kind: bytes[i] & 15, fixed: bytes[i] > 15, ...spot(two(i + 1)) })),
     bridges: list(bridges, 6, (i) => ({ ...spot(two(i)), glyph: spot(two(i + 2)), dir: bytes[i + 4], long: bytes[i + 5] })),
   };
+  /** The Sanctuaries that have rooms, each with the places of its stars in the list, and the Obelisks, in the order of their cells. */
+  world.vaults = [...new Set(cells.keys())].filter((cell) => world.ground[cell] === SANCTUARY).map((cell) => ({ ...spot(cell), cell, stars: [] }));
+  world.obelisks = [...cells.keys()].filter((cell) => world.ground[cell] === OBELISK).map(spot);
+  world.stars.forEach(({ col, row }, i) => world.vaults.find((vault) => vault.col === col && vault.row === row)?.stars.push(i));
   world.at = (col, row) => wrap(row, height) * width + wrap(col, width);
   world.floorAt = (col, row) => world.ground[world.at(col, row)];
   return world;
@@ -282,6 +287,8 @@ function buildGlobe(world, parts, upload, summits = []) {
       plain.surface = 8;
       plain.at(at, () => block(plain, [-0.42, 0.42], [0, 0.6], [-0.42, 0.42], [0.8, 0]));
     } else if (kind === EXIT) { for (const b of [solid, cast, plain]) b.stamp(parts.pedestal, at); }
+    else if (kind === SANCTUARY) { for (const b of [solid, cast, plain]) b.stamp(parts.sanctuary, at); }
+    else if (kind === OBELISK) { for (const b of [solid, cast, plain]) b.stamp(parts.obelisk, at); }
     else if (kind === PLATE) solid.stamp(parts.plate, at);
     else if (kind === CONCH) { for (const b of [solid, cast]) b.stamp(parts.conch, at); }
     else if (kind === SPIRE) { for (const b of [solid, cast, plain]) b.stamp(parts.spire, at); }
@@ -589,7 +596,21 @@ class TorusStage {
       add(parts.needle, multiply(translate(x, globe.high[cell], z), turn(this.still ? 0.6 : 0.6 + 0.5 * Math.sin(time * 0.31) + 0.06 * Math.sin(time * 2.7))), { shadow: false, big: 2 });
       this.glints.push({ at: [x, 3.02, z], size: 0.75, look: [...GOLDEN, 0.55], seed: 3 });
     }
+    world.vaults.forEach(({ col, row, cell, stars }, i) => {
+      if (!stars.length) return;
+      // One light for all its rooms: rose while any sleeps, and gold after that. Beside it hangs a violet one for whatever is still untouched in them.
+      const awake = stars.filter((star) => marks[star] & 1).length / stars.length, tone = ROSE.map((n, k) => mix(n, GOLDEN[k], awake === 1 ? 1 : awake * 0.6)), clear = this.parted[cell], y = globe.high[cell], beat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.4 + i);
+      this.beams.push({ from: [col, y + 2.27, row], to: [col, y + 4.4, row], wide: 0.34, kind: awake === 1 ? 4 : 7, bright: 0.62 * clear, start: 0 });
+      this.glints.push({ at: [col, y + 2.3, row], size: 1.7, look: [...tone, mix(0.62 + 0.3 * beat, 0.95, awake) * mix(0.6, 1, clear)], seed: i + 40 });
+      if (this.uncharted?.has(cell)) this.glints.push({ at: [col, y + 0.95, row], size: 0.95 + 0.25 * beat, look: [0.72, 0.42, 1.3, (0.5 + 0.4 * beat) * clear], seed: i + 50 });
+    });
+    world.obelisks.forEach(({ col, row }, i) => {
+      const claimed = marks[world.stars.length + world.conches.length + i] & 1, clear = this.parted[world.at(col, row)], y = globe.highAt(col, row);
+      this.beams.push({ from: [col, y + 0.06, row], to: [col, y + (claimed ? 3.4 : 2.4), row], wide: 0.34, kind: 8, bright: (claimed ? 0.9 : 0.6) * clear, start: 0 });
+      if (clear > 0.5) this.glints.push({ at: [col, y + 1.42, row - 0.2], size: claimed ? 1.2 : 0.85, look: [0.72, 0.42, 1.3, 0.8 * clear], seed: i + 60 });
+    });
     world.stars.forEach((star, i) => {
+      if (world.floorAt(star.col, star.row) === SANCTUARY) return;
       const awake = (marks[i] & 1) !== 0, sealed = (marks[i] & 4) !== 0, y = globe.highAt(star.col, star.row), was = this.#bloom[i] ?? (awake ? 1 : 0), own = Math.abs(awake - was) < 0.003 ? +awake : was + (awake - was) * ease(420);
       this.#bloom[i] = own;
       const clear = this.parted[world.at(star.col, star.row)], tone = ROSE.map((n, k) => mix(n, GOLDEN[k], own)), beat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.6 + i);
@@ -607,6 +628,8 @@ class TorusStage {
       add(parts.arch, m, { big: 2.6 });
       add(parts.keystone, m, { glow: 0.5 + 0.35 * beat + 0.5 * own, big: 2.6, shadow: false });
       this.glints.push({ at: [star.col, y + 2.42, star.row], size: 1.5 + 0.2 * beat, look: [...GOLDEN, (state[19] ? 1.0 : 0.45) * clear], seed: 7 });
+      // All four lands are lit, and still it is shut: what it waits for shines in it, the red of the gate in the east.
+      if ((state[18] & 31) === 15 && !state[19]) this.glints.push({ at: [star.col, y + 2.42, star.row], size: 1.9 + 0.5 * beat, look: [1.4, 0.12, 0.14, (0.55 + 0.4 * beat) * clear], seed: 9 });
       LEGS.forEach(([x, z], land) => { if ((state[18] >> land) & 1) this.glints.push({ at: [star.col + x, y + 1.05, star.row + z], size: 0.8, look: [...FACETS[land], 0.8 * clear], seed: land * 2 }); });
     });
     world.conches.forEach((conch, i) => {
@@ -750,7 +773,7 @@ export class TorusRenderer {
     const list = [];
     for (const square of globe.squares) {
       const { x, z, wide, long } = square;
-      for (const [dx, dz] of this.#spots(view, middle, reach, [x - 0.6, x + wide + 0.6], [-4.5, 1.6], [z - 0.6, z + long + 0.6])) {
+      for (const [dx, dz] of this.#spots(view, middle, reach, [x - 0.7, x + wide + 0.7], [-4.5, 2.6], [z - 0.6, z + long + 0.6])) {
         list.push({ square, model: translate(dx, 0, dz), far: Math.hypot(x + wide / 2 + dx - eye[0], z + long / 2 + dz - eye[2]) });
       }
     }

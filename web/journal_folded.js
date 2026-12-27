@@ -17,12 +17,27 @@ export const LETTERS = [
     text: "Put your ear to the stitching. That hum is all four lands breathing in turn, and I can no longer tell which of them is me." },
   { name: "The Antipode", place: "Where all four corners are one place", at: [88, 91],
     text: "You have come as far from the Spire as the world allows, and any step you take now is a step home. Here I tied the Zero Seam, with my own name for a thread. Do not cut it, Vesper. Finish the hem." },
+  { name: "The Northern Stitch", place: "On an island that no road leads to", at: [37, 7],
+    text: "So you came by the southern sea. I sewed north to south with the same thread, and left this stone where only a stranger to edges would ever land. The Sanctuaries keep others like it." },
 ];
 
-const NEAR = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 5], [2, 5], [5, 6], [4, 6], [3, 6]];
+/** What a room or a shell has taught, and the room where it was already wanted: `from` and `to` are the numbers of rooms, and `voice` that of a shell. The words name the
+ *  law, and never a way through. */
+export const SIGHTS = [
+  { from: 25, to: 20, law: "The Late Echo", note: "An Echo that is held back stays out of step for good." },
+  { from: 26, to: 21, law: "The Living Shore", note: "Over open water, the Wraith is a shore to all that floats." },
+  { from: 27, to: 22, law: "The Second Skip", note: "What has sunk can still be sent on, by hands that are heavy enough." },
+  { from: 28, to: 23, law: "Live Cargo", note: "At the brink violet light throws anything, even a lamp that burns." },
+  { from: 29, to: 24, law: "The Blank Page", note: "Paper with nothing on it still covers whatever it comes down on." },
+  { voice: 7, to: 21, law: "The Endless Water", note: "The sea has no edge either. South of the last shore lies the first." },
+];
+/** Where a cell of the world lies on the compass. */
+export const onCompass = ({ col, row }, { width, height }) => [12 + 76 * col / (width - 1), 16 + 68 * row / (height - 1)];
+
+const NEAR = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 5], [2, 5], [5, 6], [4, 6], [3, 6], [1, 7], [4, 7]];
 
 /** The compass and its web: a node for every shell that was heard, a thread between two that are neighbours, and a rumour of the rest. */
-function web(heard, fresh) {
+function web(heard, fresh, sights) {
   const at = (i) => LETTERS[i].at, on = (i) => heard.has(i);
   const rays = Array.from({ length: 32 }, (_, i) => { const a = Math.PI * i / 16, long = i % 8 === 0 ? 45 : i % 4 === 0 ? 41 : 38; return `<path d="M${50 + Math.sin(a) * 34} ${50 - Math.cos(a) * 34}L${50 + Math.sin(a) * long} ${50 - Math.cos(a) * long}"/>`; }).join("");
   const rose = Array.from({ length: 8 }, (_, i) => `<path transform="rotate(${i * 45} 50 50)" d="M50 ${i % 2 ? 33 : 23}L${i % 2 ? 52.2 : 53} 47L50 50L${i % 2 ? 47.8 : 47} 47Z" class="${i % 2 ? "minor" : "major"}"/>`).join("");
@@ -34,11 +49,17 @@ function web(heard, fresh) {
     const [x, y] = at(i);
     return on(i) ? `<g class="node${fresh.has(i) ? " fresh" : ""}"><circle cx="${x}" cy="${y}" r="4.6"/><path transform="translate(${x} ${y}) scale(.21)" d="M-13 5c-3-12 6-20 15-18 9 2 12 12 6 17-5 4-12 1-11-5 1-4 7-4 7 0M-13 5c6 8 18 9 26 1"/></g>` : `<circle class="unheard" cx="${x}" cy="${y}" r="1.5"/>`;
   }).join("");
-  return `<svg class="web" viewBox="0 0 100 100" role="img" aria-label="A compass rose, with a thread between the shells that you have heard"><g class="rose"><circle cx="50" cy="50" r="34"/><circle cx="50" cy="50" r="36.500"/>${rays}${rose}<text x="50" y="10.500">N</text><text x="93" y="51.500">E</text><text x="50" y="95">S</text><text x="7" y="51.500">W</text></g>${threads}${nodes}</svg>`;
+  // A sightline runs from what taught a law, to where that law was wanted all along.
+  const lines = sights.map(({ from: [x, y], to: [u, v], fresh: is, claimed }, i) => {
+    const bend = [0.16, -0.16, 0.3, -0.3][i % 4], [p, q] = [(x + u) / 2 + (v - y) * bend, (y + v) / 2 - (u - x) * bend];
+    return `<path class="insight${is ? " fresh" : ""}" pathLength="1" d="M${x} ${y}Q${p} ${q} ${u} ${v}"/><circle class="lesson" cx="${x}" cy="${y}" r="1.500"/><path class="${claimed ? "goal claimed" : "goal"}" transform="translate(${u} ${v})" d="M0-3.600L2.100 0 0 3.600-2.100 0Z"/>`;
+  }).join("");
+  return `<svg class="web" viewBox="0 0 100 100" role="img" aria-label="A compass rose, with a thread between the shells that you have heard"><g class="rose"><circle cx="50" cy="50" r="34"/><circle cx="50" cy="50" r="36.500"/>${rays}${rose}<text x="50" y="10.500">N</text><text x="93" y="51.500">E</text><text x="50" y="95">S</text><text x="7" y="51.500">W</text></g>${threads}${lines}${nodes}</svg>`;
 }
 
-/** Fills the page. `heard` are the voices in the order in which they were heard, and `fresh` those that are new since the journal was last open. */
-export function fillJournal(page, heard, fresh) {
+/** Fills the page. `heard` are the voices in the order in which they were heard, and `fresh` those that are new since the journal was last open.
+ *  `sights` are the lines that were inked: { from, to, law, note, lesson, goal, claimed, fresh }, with the first two as places on the compass. */
+export function fillJournal(page, heard, fresh, sights = []) {
   const known = new Set(heard), added = new Set(fresh), list = document.createElement("ol");
   for (const voice of heard) {
     const { name, place, text } = LETTERS[voice], item = document.createElement("li"), add = (tag, words) => item.append(Object.assign(document.createElement(tag), { textContent: words }));
@@ -48,7 +69,16 @@ export function fillJournal(page, heard, fresh) {
     add("small", place);
     list.append(item);
   }
-  if (!heard.length) list.append(Object.assign(document.createElement("li"), { className: "blank", textContent: "Nothing yet. They say that there are shells in this world that have kept a voice." }));
-  page.innerHTML = web(known, added);
+  if (sights.length) list.append(Object.assign(document.createElement("li"), { className: "part", textContent: "Sightlines" }));
+  for (const { law, note, lesson, goal, claimed, fresh: is } of sights) {
+    const item = document.createElement("li"), add = (tag, words) => item.append(Object.assign(document.createElement(tag), { textContent: words }));
+    item.className = `sight${is ? " fresh" : ""}${claimed ? " claimed" : ""}`;
+    add("h3", law);
+    add("p", note);
+    add("small", `${lesson}  →  ${goal}${claimed ? " · claimed" : ""}`);
+    list.append(item);
+  }
+  if (!heard.length && !sights.length) list.append(Object.assign(document.createElement("li"), { className: "blank", textContent: "Nothing yet. They say that there are shells in this world that have kept a voice." }));
+  page.innerHTML = web(known, added, sights);
   page.append(list);
 }

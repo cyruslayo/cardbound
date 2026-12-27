@@ -9,13 +9,16 @@ import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
 import { loadGlb } from "./gl_gltf.js";
 import { smooth as eased } from "./gl_math.js";
 import { TORUS_MODELS, readTorusParts } from "./gl_torus.js";
-import { LETTERS, fillJournal } from "./journal_folded.js";
+import { LETTERS, SIGHTS, fillJournal, onCompass } from "./journal_folded.js";
 import { Overworld, WAYS } from "./overworld.js";
 import { ASKING, CAST, CHOOSE, CYCLE, FOLD, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
+import { PAGE, drawConstellation } from "./sanctuary.js";
 
 const LANDS = ["Paper Citadel", "Prism Canyons", "Mirror Archipelago", "Tiderunner Shoals"];
 /** The constellations that come with the game. Their rooms and stars are read from there, and it plays on without any that does not arrive. */
-const PACKS = ["constellation_01"];
+const PACKS = ["constellation_01", "constellation_02"];
+/** What the Sanctuaries are called, by where they stand. One from another pack goes by its land. */
+const VAULTS = { "21,4": "The Paper Sanctuary", "11,13": "The Prism Sanctuary", "21,13": "The Mirror Sanctuary", "19,18": "The Tidal Sanctuary", "24,8": "The Crimson Court", "8,21": "The Bridgehead" };
 /** From this slot on lie the rooms that a player has brought along. */
 const GUESTS = 512;
 /** Said once on an island that has not been solved yet: with keys, and with a finger. */
@@ -38,7 +41,7 @@ const setText = (element, text) => { if (element.textContent !== text) element.t
 
 const SAVE_KEY = "folded_atlas_v1";
 function readSave() {
-  const save = { best: {}, muted: false, crisp: false, world: "", lore: [], read: [] };
+  const save = { best: {}, muted: false, crisp: false, world: "", lore: [], read: [], secrets: {}, claimed: [], sighted: [] };
   try {
     const stored = JSON.parse(localStorage.getItem(SAVE_KEY)) ?? {};
     save.muted = stored.muted === true;
@@ -46,7 +49,9 @@ function readSave() {
     // Where things stand in the overworld, which only Blood can read, and the voices of the conches: those heard, and those looked up since.
     if (typeof stored.world === "string") save.world = stored.world;
     for (const list of ["lore", "read"]) if (Array.isArray(stored[list])) save[list] = [...new Set(stored[list].filter((voice) => Number.isInteger(voice) && LETTERS[voice]))];
-    for (const [id, moves] of Object.entries(stored.best ?? {})) if (Number.isInteger(moves) && moves > 0) save.best[id] = moves;
+    // How fast each room was solved, and its Obelisk claimed; which Obelisks of the world itself are; and which sightlines were looked at.
+    for (const list of ["best", "secrets"]) for (const [id, moves] of Object.entries(stored[list] ?? {})) if (Number.isInteger(moves) && moves > 0) save[list][id] = moves;
+    for (const list of ["claimed", "sighted"]) if (Array.isArray(stored[list])) save[list] = [...new Set(stored[list].filter((n) => Number.isInteger(n) && n >= 0))];
   } catch {
     // Unreadable or blocked storage: start afresh.
   }
@@ -81,8 +86,10 @@ async function start() {
 
   /** The rooms that come with the game, by their numbers, and what they are called. Those of a constellation have the numbers of their slots. */
   const chapters = [{ rooms: Array.from({ length: blood.folded_atlas_count() }, (_, id) => id) }], titles = {};
+  /** The rooms with an Ancient Obelisk in them: only those need version 3 of the file. */
+  const secrets = new Set();
   const good = packs.filter((data) => data && give(data, (at, long) => blood.folded_register_pack(game, at, long)));
-  for (const data of good) { const { title, rooms } = readPack(data); chapters.push({ title, rooms: rooms.map(({ slot }) => slot) }); }
+  for (const data of good) { const { title, rooms } = readPack(data); chapters.push({ title, rooms: rooms.map(({ slot }) => slot) }); for (const { slot, file } of rooms) if (file[4] === 3) secrets.add(slot); }
   const count = chapters[0].rooms.length, atlas = chapters.flatMap(({ rooms }) => rooms);
   for (const id of atlas) { play.open(id); titles[id] = play.title; }
   /** Those that a player has brought along, as { slot, file }. */
@@ -91,7 +98,7 @@ async function start() {
   let current = 0, shown = "", won = false, clock = 0;
   /** The code of the room that a link led to, while that is in play. */
   let shared = null;
-  const world = new Overworld({ blood, alloc, give, packs: good, foley, parts: readTorusParts(files), solved: Object.keys(save.best).map(Number), heard: save.lore, left: save.world });
+  const world = new Overworld({ blood, alloc, give, packs: good, foley, parts: readTorusParts(files), solved: Object.keys(save.best).map(Number), heard: save.lore, claimed: save.claimed, left: save.world });
   world.furnish(play.renderer.lend());
   /** Where one is: out in the world, or down in a room. And the way between the two, as { down, t, then }, while on it. */
   let outside = true, passage = null, chart = false;
@@ -139,7 +146,7 @@ async function start() {
 
   // ---- What stands round the island ----
 
-  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "waves", "cross", "hint", "won", "tally", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "act", "pins", "mist", "whisper", "words", "hush", "book", "page", "shut", "shared", "remix", "onward", "notice", "news", "dismiss", "guests", "bring", "bringing", "forget", "wonder"].map((id) => [id, $(`#${id}`)]));
+  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "waves", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "act", "pins", "mist", "whisper", "words", "hush", "book", "page", "shut", "shared", "remix", "onward", "notice", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder"].map((id) => [id, $(`#${id}`)]));
   // Six rooms to a line in the Atlas itself, and a chapter for each constellation.
   const buttons = new Map();
   const openFrom = (id) => () => { foley.unlock(); openDrawer(false); enter(id); };
@@ -162,13 +169,18 @@ async function start() {
     button.addEventListener("click", () => send(CHOOSE + who));
     ui.cast.append(button);
   });
+  /** Whether the star of a room is awake, and its Obelisk still untouched. */
+  const isMystery = (id) => Boolean(secrets.has(id) && save.best[id] && !save.secrets[id]);
   function showRibbon() {
+    world.renderer.stage.uncharted = new Set(world.world.vaults.filter(({ stars }) => stars.some((star) => isMystery(world.world.stars[star].room))).map(({ cell }) => cell));
     for (const [id, button] of buttons) {
       const done = Boolean(save.best[id]), star = world.world.stars.findIndex(({ room }) => room === id), open = done || star < 0 || world.isKnown(star);
       button.classList.toggle("done", done);
+      button.classList.toggle("mystery", isMystery(id));
+      button.classList.toggle("claimed", Boolean(save.secrets[id]));
       button.disabled = !open;
       button.title = open ? titles[id] : "";
-      button.setAttribute("aria-label", open ? `Room ${numeral(id)}, ${titles[id]}${done ? ", complete" : ""}` : `Room ${numeral(id)}, not found yet`);
+      button.setAttribute("aria-label", open ? `Room ${numeral(id)}, ${titles[id]}${done ? ", complete" : ""}${isMystery(id) ? ", Uncharted Mystery" : save.secrets[id] ? ", Obelisk claimed" : ""}` : `Room ${numeral(id)}, not found yet`);
       if (!outside && !shared && id === current) button.setAttribute("aria-current", "true"); else button.removeAttribute("aria-current");
     }
   }
@@ -224,6 +236,7 @@ async function start() {
     ui.notice.hidden = ui.whisper.hidden = true;
     openBook(false);
     openDrawer(false);
+    openVault(null);
     if (chart) openMap(false);
     world.halt();
     world.held = [];
@@ -315,11 +328,58 @@ async function start() {
     if (!outside || passage || chart) return;
     if (world.star >= 0) enter(world.world.stars[world.star].room);
     else if (world.state[9] === 2) world.turnBridge();
+    else if (world.vault) openVault(world.vault);
+  }
+
+  // ---- In a Sanctuary ----
+
+  /** The Sanctuary that is open, which page of its sky is, and the stars on that. */
+  let vault = null, page = 0, sky = [];
+  const roomsOf = ({ stars }) => stars.map((star) => world.world.stars[star].room);
+  const nameOfVault = ({ col, row }) => VAULTS[`${col},${row}`] ?? `Sanctuary of the ${LANDS[world.world.biome[world.world.at(col, row)]]}`;
+  function openVault(which) {
+    if (vault === which) return;
+    if (which) { openBook(false); openDrawer(false); world.halt(); world.held = []; ui.whisper.hidden = true; foley.unlock(); foley.play(DEEDS.ARRIVE); }
+    vault = which;
+    ui.sanctum.hidden = !which;
+    place = "";
+    if (!which) return void canvas.focus({ preventScroll: true });
+    const rooms = roomsOf(which), next = rooms.findIndex((id) => !save.best[id] || isMystery(id));
+    page = Math.floor(Math.max(next, 0) / PAGE);
+    showVault();
+    (sky[Math.max(next, 0) % PAGE] ?? sky[0])?.focus({ preventScroll: true });
+    setText(ui.aloud, `${nameOfVault(which)}: ${rooms.length} ${rooms.length === 1 ? "room" : "rooms"}`);
+  }
+  function showVault() {
+    if (!vault) return;
+    const rooms = roomsOf(vault), pages = Math.ceil(rooms.length / PAGE), awake = rooms.filter((id) => save.best[id]).length, claimed = rooms.filter((id) => save.secrets[id]).length;
+    ui.sanctum.dataset.land = world.world.biome[vault.cell];
+    setText(ui["sanctum-name"], nameOfVault(vault));
+    setText(ui["sanctum-count"], `${awake} of ${rooms.length} awake${claimed ? ` · ${claimed} ${claimed === 1 ? "Obelisk" : "Obelisks"}` : ""}`);
+    for (const id of ["earlier", "later", "sanctum-page"]) ui[id].hidden = pages < 2;
+    ui.earlier.disabled = page === 0;
+    ui.later.disabled = page === pages - 1;
+    setText(ui["sanctum-page"], `${page + 1} / ${pages}`);
+    sky = drawConstellation(ui.sky, { land: world.world.biome[vault.cell], page, enter: (id) => { foley.unlock(); openVault(null); enter(id); },
+      rooms: rooms.map((id) => ({ id, numeral: numeral(id), title: titles[id], best: save.best[id], secret: secrets.has(id), claimed: Boolean(save.secrets[id]) })) });
+  }
+  const leaf = (by) => { page += by; showVault(); sky[0]?.focus({ preventScroll: true }); };
+  ui.earlier.addEventListener("click", () => leaf(-1));
+  ui.later.addEventListener("click", () => leaf(1));
+  ui["sanctum-shut"].addEventListener("click", () => openVault(null));
+  ui.sanctum.addEventListener("click", (event) => { if (event.target === ui.sanctum) openVault(null); });
+  /** The next star over, in the way of an arrow. */
+  function glance(x, y) {
+    const middle = (button) => { const box = button.getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2]; }, from = sky.includes(document.activeElement) ? middle(document.activeElement) : null;
+    if (!from) return void sky[0]?.focus({ preventScroll: true });
+    const [to] = sky.map((button) => { const [u, v] = middle(button), along = (u - from[0]) * x + (v - from[1]) * y, aside = Math.abs((u - from[0]) * y) + Math.abs((v - from[1]) * x); return { button, along, worth: along + aside * 2 }; }).filter(({ along }) => along > 8).sort((a, b) => a.worth - b.worth);
+    to?.button.focus({ preventScroll: true });
   }
 
   /** Down into a room. Its island is built while the world is still on screen. */
   function enter(id) {
     if (passage) return;
+    openVault(null);
     if (chart) openMap(false);
     ui.whisper.hidden = true;
     world.halt();
@@ -378,16 +438,27 @@ async function start() {
     setText(ui.aloud, open ? "The map of the world. Choose a star that you have stood on to go there." : "Back in the world");
   }
 
+  /** The sightlines that were earned, each with its place in the list, and where a room lies on the compass of the journal. */
+  const starOf = (id) => world.world.stars.find(({ room }) => room === id);
+  const sightlines = () => SIGHTS.map((sight, i) => ({ ...sight, i })).filter(({ from, voice, to }) => starOf(to) && (from === undefined ? save.lore.includes(voice) : save.best[from] && starOf(from)));
+  const compassOf = (id) => onCompass(starOf(id), world.world);
   function openBook(open) {
     if (ui.book.hidden === !open) return;
     foley.unlock();
     openDrawer(false);
+    if (open) openVault(null);
     ui.book.hidden = !open;
     ui.journal.setAttribute("aria-expanded", open);
     if (!open) return void canvas.focus({ preventScroll: true });
     ui.whisper.hidden = true;
-    fillJournal(ui.page, save.lore, save.lore.filter((voice) => !save.read.includes(voice)));
+    fillJournal(ui.page, save.lore, save.lore.filter((voice) => !save.read.includes(voice)), sightlines().map(({ i, from, voice, to, law, note }) => ({
+      law, note, fresh: !save.sighted.includes(i), claimed: from === undefined ? save.claimed.length > 0 : Boolean(save.secrets[to]),
+      from: from === undefined ? LETTERS[voice].at : compassOf(from), to: compassOf(to),
+      lesson: from === undefined ? LETTERS[voice].name : `${numeral(from)} ${titles[from]}`, goal: from === undefined ? VAULTS["19,18"] : `${numeral(to)} ${titles[to]}`,
+    })));
     save.read = [...save.lore];
+    ui.page.querySelector("li.fresh")?.scrollIntoView({ block: "nearest" });
+    save.sighted = sightlines().map(({ i }) => i);
     keep();
     ui.journal.classList.remove("news");
     ui.shut.focus({ preventScroll: true });
@@ -413,11 +484,12 @@ async function start() {
   }
 
   // One button on the map for each star that is known of, one for the Spire, and a dot for the Cartographer.
-  const pins = world.world.stars.map(({ room: id }, star) => {
-    const button = Object.assign(document.createElement("button"), { type: "button", textContent: numeral(id) });
-    button.addEventListener("click", () => travel(star));
+  // The rooms of a Sanctuary share one.
+  const pins = [...world.world.stars.map((star, i) => ({ ...star, stars: [i] })).filter(({ stars: [i] }) => !world.world.vaults.some(({ stars }) => stars.includes(i))), ...world.world.vaults.filter(({ stars }) => stars.length).map((own) => ({ ...own, vault: true }))].map((pin) => {
+    const button = Object.assign(document.createElement("button"), { type: "button", textContent: pin.vault ? "" : numeral(pin.room) });
+    button.addEventListener("click", () => travel(pin.stars[0]));
     ui.pins.append(button);
-    return button;
+    return { ...pin, button };
   });
   const spire = Object.assign(document.createElement("button"), { type: "button", textContent: "Spire", className: "spire" });
   spire.style.margin = "-46px 0 0 -28px";
@@ -433,31 +505,42 @@ async function start() {
     ui.pins.hidden = !chart || world.camera.risen < 0.75;
     if (ui.pins.hidden) return;
     const wide = canvas.clientWidth, high = canvas.clientHeight, put = (element, spot, tall) => { const { x, y } = world.whereIs(spot, wide, high, tall); element.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; };
-    world.world.stars.forEach((star, i) => {
-      const known = world.isKnown(i), awake = world.isAwake(i);
-      pins[i].hidden = !known;
-      if (!known) return;
-      pins[i].className = awake ? "awake" : "asleep";
-      const label = `Go to ${numeral(star.room)}, ${titles[star.room]}${awake ? ", awake" : ""}`;
-      if (pins[i].title !== label) { pins[i].title = label; pins[i].setAttribute("aria-label", label); }
-      put(pins[i], star, 0.6);
-    });
+    for (const { button, stars, vault: is, ...own } of pins) {
+      const known = stars.some((i) => world.isKnown(i)), awake = stars.filter((i) => world.isAwake(i)).length, all = awake === stars.length;
+      button.hidden = !known;
+      if (!known) continue;
+      button.className = `${all ? "awake" : "asleep"}${is ? " vault" : ""}${stars.some((i) => isMystery(world.world.stars[i].room)) ? " mystery" : ""}`;
+      if (is) setText(button, `✦ ${awake}/${stars.length}`);
+      const label = is ? `Go to ${nameOfVault(own)}, ${awake} of ${stars.length} awake` : `Go to ${numeral(own.room)}, ${titles[own.room]}${awake ? ", awake" : ""}`;
+      if (button.title !== label) { button.title = label; button.setAttribute("aria-label", label); }
+      put(button, own, is ? 1.6 : 0.6);
+    }
     put(spire, world.world.home, 0.2);
     put(you, { col: world.state[0], row: world.state[1] }, 0.2);
   }
 
-  let place = "", saved = "", told = false, stirred = false;
+  let place = "", saved = "", told = false, stirred = false, stood = -1;
   /** Everything round the picture that follows from where the Cartographer stands. */
   function showWorld(events) {
     const { state } = world, awake = world.world.stars.filter((_, i) => world.isAwake(i)).length;
     // Goes by what was heard, and not by where one stands: a frame can be long enough to have walked on.
     if (events & DEEDS.VOICE) world.world.conches.forEach(({ voice }, i) => { if (world.isHeard(i) && !save.lore.includes(voice)) whisper(voice); });
+    if (events & DEEDS.CLAIM) {
+      world.world.obelisks.forEach((_, i) => { if (world.isClaimed(i) && !save.claimed.includes(i)) save.claimed.push(i); });
+      keep();
+      notify("✦ An Ancient Obelisk is claimed, on ground that no road leads to.");
+    }
+    // Whoever steps into a Sanctuary sees its sky at once.
+    if (!state[5] && !passage && state[8] !== stood) {
+      if (stood >= 0 && world.vault && !chart) openVault(world.vault);
+      stood = state[8];
+    }
     if (!ui.whisper.hidden && performance.now() > hushed) ui.whisper.hidden = true;
     // Kept as soon as everything has come to rest, and at once if something was found.
     if (events || state[5]) stirred = true;
-    if (stirred && !state[5] || events & (DEEDS.VOICE | DEEDS.UNVEIL)) { stirred = Boolean(state[5]); stash(); }
-    const settled = !passage && !chart, star = settled ? world.star : -1, hinge = settled && state[9] === 2, land = LANDS[world.here];
-    const key = [star, hinge, chart, land, awake, state[7], state[12], world.resettable(), star >= 0 && world.isAwake(star), state[5] && hinge].join();
+    if (stirred && !state[5] || events & (DEEDS.VOICE | DEEDS.UNVEIL | DEEDS.CLAIM)) { stirred = Boolean(state[5]); stash(); }
+    const settled = !passage && !chart, star = settled ? world.star : -1, hinge = settled && state[9] === 2, inside = settled && !vault ? world.vault : null, land = LANDS[world.here];
+    const key = [star, hinge, inside?.cell, chart, land, awake, state[7], state[12], world.resettable(), star >= 0 && world.isAwake(star), state[5] && hinge].join();
     if (key === place) return;
     const before = ui.act.hidden;
     place = key;
@@ -469,7 +552,7 @@ async function start() {
     ui.undo.disabled = !state[7] || chart;
     ui.reset.disabled = !world.resettable() || chart;
     ui.reset.title = "R: puts what was moved in this land back where it was. Stars and letters stay yours.";
-    ui.act.hidden = star < 0 && !hinge;
+    ui.act.hidden = star < 0 && !hinge && !inside;
     ui.reflect.hidden = !settled || !state[12] || !ui.act.hidden;
     setText(ui.reflect.querySelector("span"), "Reflect");
     if (star >= 0) {
@@ -479,6 +562,11 @@ async function start() {
       setText(ui.act.children[2], "Enter");
       ui.act.setAttribute("aria-label", `Enter room ${numeral(id)}, ${titles[id]}`);
       if (before) setText(ui.aloud, `A Star-Blossom: room ${numeral(id)}, ${titles[id]}`);
+    } else if (inside) {
+      ui.act.classList.toggle("waking", inside.stars.some((i) => !world.isAwake(i)));
+      setText(ui.act.children[1], nameOfVault(inside));
+      setText(ui.act.children[2], "Enter");
+      ui.act.setAttribute("aria-label", `Look at the constellation of ${nameOfVault(inside)}`);
     } else if (hinge) {
       ui.act.classList.remove("waking");
       setText(ui.act.children[1], "Turn the bridge");
@@ -501,7 +589,10 @@ async function start() {
   /** Shown once the Cartographer has come to rest on the star. */
   function celebrate(state) {
     won = true;
-    const moves = state[3], id = state[12], own = id >= 0 && id < GUESTS, first = own && !save.best[id];
+    const moves = state[3], id = state[12], secret = play.winKind === 2;
+    ui.won.classList.toggle("secret", secret);
+    if (secret) return claim(moves, id);
+    const  own = id >= 0 && id < GUESTS, first = own && !save.best[id];
     if (own && !(save.best[id] <= moves)) { save.best[id] = moves; keep(); }
     // Its star wakes, out in the world.
     if (own && world.awaken(id)) stash();
@@ -509,7 +600,24 @@ async function start() {
     const done = (rooms) => rooms.every((room) => save.best[room]);
     const whole = own && (id === count - 1 && done(chapters[0].rooms) || first && done(atlas));
     setText($("#won-title"), whole ? "The Atlas is whole again" : own ? "The star is awake" : "The way is open");
+    const sight = first && SIGHTS.some(({ from }) => from === id);
+    if (sight) ui.journal.classList.add("news");
     setText(ui.tally, `${ui.name.textContent} in ${moves} ${moves === 1 ? "move" : "moves"}`);
+    setText(ui.more, own && isMystery(id) ? "✦ Uncharted Mystery: something here is still untouched" : sight ? "A new sightline is inked in your journal" : "");
+    present(moves);
+  }
+  /** The other way out: it wakes no star, and is kept apart from what does. */
+  function claim(moves, id) {
+    const own = id >= 0 && id < GUESTS;
+    if (own && !(save.secrets[id] <= moves)) { save.secrets[id] = moves; keep(); }
+    showRibbon();
+    setText($("#won-title"), "The Obelisk is claimed");
+    setText(ui.tally, `${ui.name.textContent} in ${moves} ${moves === 1 ? "move" : "moves"}`);
+    setText(ui.more, own && !save.best[id] ? "Its star is still asleep" : "");
+    present(moves);
+  }
+  function present(moves) {
+    ui.more.hidden = !ui.more.textContent;
     setText(ui.next, shared ? "Enter Toroidal World" : "Return to the world");
     ui.wonder.hidden = !shared;
     ui.won.hidden = false;
@@ -524,6 +632,7 @@ async function start() {
     const key = event.key.toLowerCase(), on = event.target instanceof Element && event.target.closest("button, a");
     if (key === "escape") {
       if (!ui.book.hidden) openBook(false);
+      else if (vault) openVault(null);
       else if (!ui.drawer.hidden) openDrawer(false);
       else if (chart) openMap(false);
       else if (!outside) leave();
@@ -532,6 +641,11 @@ async function start() {
     }
     if (key === "j" && !event.repeat && (outside || !ui.book.hidden)) return openBook(ui.book.hidden);
     if (!ui.book.hidden || passage) return;
+    if (vault) {
+      const way = { arrowup: [0, -1], arrowdown: [0, 1], arrowleft: [-1, 0], arrowright: [1, 0] }[key];
+      if (way) { event.preventDefault(); glance(...way); }
+      return;
+    }
     // Whoever tabs through the buttons with Shift, or presses one, means the button.
     if (key === "tab" && (event.shiftKey || on)) return;
     if ((key === " " || key === "enter") && on) return;
@@ -645,6 +759,7 @@ async function start() {
     document.body.style.setProperty("--head", `${$("#plaque").offsetHeight}px`);
   }
   new ResizeObserver(() => { margins(); pace.fresh(); }).observe(document.body);
+  new ResizeObserver(() => { if (vault) { const at = sky.indexOf(document.activeElement); showVault(); sky[at]?.focus({ preventScroll: true }); } }).observe(ui.sky);
   for (const bar of [ui.top, ui.bottom]) new ResizeObserver(margins).observe(bar);
 
   let previous = performance.now();
@@ -660,6 +775,8 @@ async function start() {
     camera.approach = 1;
     passage = null;
     place = "";
+    // Back in the Sanctuary that one went down from, its sky shows what has changed.
+    if (!down && world.vault && roomsOf(world.vault).includes(current)) openVault(world.vault);
   }
   function frame(now) {
     const ms = Math.max(now - previous, 0);
@@ -669,7 +786,7 @@ async function start() {
     pace.tick(ms);
     if (!calm.matches) clock += Math.min(ms, 100) / 1000;
     if (outside) {
-      showWorld(world.tick(ms * glimpse.rate, Boolean(passage) || chart));
+      showWorld(world.tick(ms * glimpse.rate, Boolean(passage || vault) || chart));
       world.draw(Math.min(ms, 100), clock, canvas.width / canvas.height, calm.matches);
       showPins();
       return void requestAnimationFrame(frame);
@@ -681,12 +798,12 @@ async function start() {
     requestAnimationFrame(frame);
   }
 
-  Object.assign(glimpse, { blood, game, camera, readState, play, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, links, outside: () => outside, busy: () => Boolean(passage),
+  Object.assign(glimpse, { blood, game, camera, readState, play, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, openVault, vault: () => vault, sightlines, save, links, outside: () => outside, busy: () => Boolean(passage),
     deal: (id) => { if (outside) { deal(id); passage = null; world.camera.dive = null; cross(false); } else deal(id); }, draw: () => play.renderer.draw(camera, clock), size: () => [canvas.width, canvas.height], stage: () => play.renderer.stage,
     /** Deals a room from the bytes of any FOLD file. */
     deck(file) { const ok = play.deal(file); if (ok) show(); return ok; } });
   showSettings();
-  if (save.lore.some((voice) => !save.read.includes(voice))) ui.journal.classList.add("news");
+  if (save.lore.some((voice) => !save.read.includes(voice)) || sightlines().some(({ i }) => !save.sighted.includes(i))) ui.journal.classList.add("news");
   try { const kept = localStorage.getItem(GUEST_KEY); if (kept) welcome(toBytes(kept)); } catch { /* Unreadable: the shelf starts empty. */ }
   showGuests();
   cross(true);

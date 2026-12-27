@@ -105,7 +105,7 @@ test "a walk never leads over an Obelisk, and on to one only when it was tapped"
     assert folded_win_kind(handle) == 2
     assert folded_input(handle, 5) && folded_win_kind(handle) == 0
     assert folded_find_walk_path(handle, 4, 0, mut way) == 7
-    for i in 0..7u64 { folded_input(handle, way[i].to_i32()) }
+    for i in 0..7u64 { let _ = folded_input(handle, way[i].to_i32()) }
     assert folded_win_kind(handle) == 1 && folded_win_kind(99) == 0
     // The host is given the same byte that the file has.
     let cells: [u8; 60] = [0; 60]

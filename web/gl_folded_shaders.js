@@ -230,7 +230,7 @@ void main() {
   fragment: `${HEAD}
 in vec2 vPlace;
 in float vLong;
-uniform int uKind;       // 0 gold, 1 emerald, 2 violet, 3 crimson, 4 the light that stands over the Exit, 5 a line of sight, 6 the same to an Echo, 7 the light over a star that sleeps.
+uniform int uKind;       // 0 gold, 1 emerald, 2 violet, 3 crimson, 4 the light that stands over the Exit, 5 a line of sight, 6 the same to an Echo, 7 the light over a star that sleeps, 8 the light over an Obelisk.
 uniform float uBright, uTime, uStart;
 out vec4 outColour;
 ${NOISE}${TONES}
@@ -271,7 +271,7 @@ void main() {
     return;
   } else {
     float up = vPlace.y / vLong, soft = pow(1.0 - up, 1.6) * smoothstep(1.0, 0.0, away);
-    outColour = vec4((uKind == 7 ? vec3(1.12, 0.52, 0.46) : vec3(1.0, 0.78, 0.36)) * soft * uBright, soft * uBright * 0.42);
+    outColour = vec4((uKind == 7 ? vec3(1.12, 0.52, 0.46) : uKind == 8 ? vec3(0.72, 0.42, 1.25) : vec3(1.0, 0.78, 0.36)) * soft * uBright, soft * uBright * 0.42);
     return;
   }
   vec3 colour = tone * (halo * 0.75 + more * 1.3) + mix(tone, vec3(1.0), uKind == 3 ? 0.06 : 0.36) * core * 1.7;

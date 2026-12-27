@@ -3,6 +3,7 @@
 // One unit is one cell. The middle of the room is at 0,0, x runs right, z towards the player, and a floor is at height 0. The
 // flap turns about a line a little under the floor: what is on its back is modelled where it lies once folded.
 
+import { SECRET_EXIT, biomeIn, floorIn } from "./fold_file.js";
 import { BLUR, BRIGHT, NOISE_SIZE, SHADOW, link } from "./gl_shaders.js";
 import { DAY_SOLID, DEVELOP_DAY, PATCH, RIBBON, SEAM, SKY } from "./gl_folded_shaders.js";
 import { GLASS, LEVEL, RAFTS, ROCKS, SEA } from "./gl_folded_water.js";
@@ -13,7 +14,7 @@ import { apply, clamp, identity, invert, lookAt, mix, multiply, nod, normalize, 
 // Codes from core/folded_format.blood.
 export const VOID = 0, FLOOR = 1, WALL = 2, PILLAR = 3, EXIT = 4, PLATE = 5, GILDED_GATE = 6, CRIMSON_GATE = 7, MIST = 8, SEAL = 9, UMBRAL_DOOR = 10, WATER = 11;
 /** Still water, and each kind that runs, north, east, south and west. */
-export const isWet = (floor) => floor >= WATER;
+export const isWet = (floor) => floor >= WATER && floor < SECRET_EXIT;
 const LEFT_FLAP = 1, PUSH_BLOCK = 3, MIRROR_SLASH = 4, MIRROR_BACK = 5, EMITTER = 6, MIRROR_VERT = 7, MIRROR_HORIZ = 8, ECHO_VERT = 9, ECHO_HORIZ = 10, BOULDER = 11, RAFT = 12;
 export const PREFIXES = ["citadel_", "canyon_", "archipelago_", "shoals_"];
 const CITADEL = 0, ARCHIPELAGO = 2, SHOALS = 3;
@@ -37,7 +38,7 @@ export const SUNK = -0.56, BOULDER_TOP = 0.08, ROCK = -0.27, ROCK_TOP = 0.01, RA
 /** Where the middle of a mirror's pane is, which way it faces, and how small the world in it looks. */
 export const PANE = [0.235, 0.43, 0], PANE_FACES = [0.868, 0.497, 0], IN_GLASS = 0.36;
 
-export const FOLDED_MODELS = ["cartographer", "mason", "wraith", "citadel_kit", "canyon_kit", "arch_kit", "archipelago_kit", "shoals_kit"];
+export const FOLDED_MODELS = ["cartographer", "mason", "wraith", "citadel_kit", "canyon_kit", "arch_kit", "archipelago_kit", "shoals_kit", "secret_obelisk"];
 
 /** Reads the models into lists of corners, by name. */
 export function readFoldedParts(models) {
@@ -54,6 +55,7 @@ export function readFoldedParts(models) {
     ...take("citadel_kit", ["pillar", "push_block", "ivy", "plate", "shrine"]), ...take("canyon_kit", ["emitter", "lens", "mirror", "crimson_posts", "crimson_bars", "seal"]),
     ...take("archipelago_kit", ["tile", "wall", "skirt"], "archipelago_"), ...take("archipelago_kit", ["cypress", "pine", "mirror_frame", "echo_frame", "pane"]),
     ...take("shoals_kit", ["tile", "wall", "skirt"], "shoals_"), ...take("shoals_kit", ["bollard", "boulder", "rock", "raft"]),
+    ["obelisk", take("secret_obelisk", ["secret_obelisk"])[0][1]],
     ...take("arch_kit", ["door_posts", "door_leaf", "umbra_posts", "umbra_leaf"]),
   ]);
 }
@@ -168,12 +170,12 @@ class Island {
     this.gates = [];
     this.columns = [];
     this.mists = [];
-    const floor = (col, row) => (col < 0 || row < 0 || col >= width || row >= height ? VOID : floors[row * width + col] & 15);
-    const back = (col, row) => (col < 0 || row < 0 || col >= width || row >= height ? VOID : backs[row * width + col] & 15);
+    const floor = (col, row) => (col < 0 || row < 0 || col >= width || row >= height ? VOID : floorIn(floors[row * width + col]));
+    const back = (col, row) => (col < 0 || row < 0 || col >= width || row >= height ? VOID : floorIn(backs[row * width + col]));
     /** What a cell holds once the flap is over. */
     const after = (col, row) => (this.onFlap(col) ? VOID : this.landing(col) ? back(col, row) : floor(col, row));
     this.floorAt = (col, row, folded) => (folded ? after(col, row) : floor(col, row));
-    const biome = (col, row, folded) => (folded && this.landing(col) ? backs : floors)[row * width + col] >> 4;
+    const biome = (col, row, folded) => biomeIn((folded && this.landing(col) ? backs : floors)[row * width + col]);
     /** What the water needs to know: a number for each cell of the open island, and under that for each of the folded one. */
     this.chart = new Uint8Array(16 * 24);
     for (let row = 0; row < height; row++) {
@@ -240,6 +242,7 @@ class Island {
       if (kind === WALL) walls.stamp(parts[`${land}wall`], at);
       else if (kind === PILLAR) b.stamp(parts.pillar, at);
       else if (kind === EXIT) { b.stamp(parts.shrine, at); this.columns.push({ col, row, group }); }
+      else if (kind === SECRET_EXIT) { b.stamp(parts.obelisk, at); this.columns.push({ col, row, group, secret: true }); }
       else if (kind === PLATE) b.stamp(parts.plate, at);
       else if (kind === SEAL) b.stamp(parts.seal, at);
       else if (kind === MIST) this.mists.push({ col, row, group });
@@ -522,11 +525,11 @@ class Stage {
     for (const [cell, strength] of [[this.hover, 0.55], [this.target, 1]]) {
       if (cell) this.patches.push({ at: [cell.col - half[0], Math.max(this.level(cell.col, cell.row, folded), this.#footing(cell.col, cell.row, folded) - (isWet(island.floorAt(cell.col, cell.row, folded)) && this.#footing(cell.col, cell.row, folded) === this.ground(cell.col, folded) ? 9 : 0)) + (island.floorAt(cell.col, cell.row, folded) === WALL ? 0.62 : 0.035), cell.row - half[1]], size: 0.5, kind: 1, look: [1.3, 1.05, 0.55, strength] });
     }
-    for (const { col, row, group } of island.columns) {
+    for (const { col, row, group, secret } of island.columns) {
       const own = groups[group];
       if (own.gone || (group !== "base" && fold > 0 && fold < 1)) continue;
-      const x = col - half[0], z = row - half[1], won = state[5] === 1;
-      this.beams.push({ from: [x, 0.05, z], to: [x, won ? 2.6 : 1.25, z], wide: won ? 0.42 : 0.3, kind: 4, bright: won ? 1.1 : 0.55, start: 0 });
+      const x = col - half[0], z = row - half[1], won = state[5] === 1 && Math.round(state[CAST + 1]) === col && Math.round(state[CAST + 2]) === row;
+      this.beams.push({ from: [x, 0.05, z], to: [x, won ? 2.6 : secret ? 1.9 : 1.25, z], wide: won ? 0.42 : 0.3, kind: secret ? 8 : 4, bright: won ? 1.1 : 0.55, start: 0 });
     }
     for (const { col, row, group } of island.mists) {
       if (groups[group].gone) continue;
@@ -552,6 +555,8 @@ class Stage {
     // The tip of a turning flap has to stay in sight.
     const x = island.width / 2, z = island.height / 2;
     this.corners = [-1, 1].flatMap((a) => [-1, 1].map((b) => [a * (x - 0.3), -0.7, b * (z - 0.15)]));
+    // So has the tip of an Obelisk.
+    for (const { col, row, group, secret } of island.columns) if (secret && !groups[group].gone && (group === "base" || fold === 0 || fold === 1)) this.corners.push([col - half[0], 1.5, row - half[1] - 0.2]);
     if (fold > 0 && fold < 1) {
       const long = island.flap, angle = Math.PI * fold, way = island.foldMode === LEFT_FLAP ? -1 : 1;
       for (const side of [-z, z]) this.corners.push([island.hinge + way * Math.cos(angle) * long, Math.sin(angle) * long, side]);

@@ -2,6 +2,7 @@
 // behaves the same wherever it is tried. What stands round the picture belongs to whoever holds this.
 
 import { DEEDS } from "./audio.js";
+import { biomeIn, floorIn } from "./fold_file.js";
 import { apply } from "./gl_math.js";
 
 export const UNDO = 5, RESET = 6, FOLD = 7, REFLECT = 8, CYCLE = 9, CHOOSE = 10;
@@ -71,6 +72,8 @@ export class RoomPlay {
   route = [];
   room = null;
   lands = [];
+  /** How the room was won: 0 not yet, 1 its star is awake, 2 its Ancient Obelisk is claimed. */
+  get winKind() { return this.blood.folded_win_kind(this.game); }
   /** Whether there is a Standing Mirror about, whose button needs its place. */
   mirrored = false;
   renderer = null;
@@ -118,7 +121,7 @@ export class RoomPlay {
     this.mirrored = kinds.some((kind) => kind >= 7 && kind <= 10);
     this.camera.home = kinds.some((kind) => kind === 7 || kind === 9) ? (this.canvas.clientWidth < 760 ? ASIDE_NARROW : ASIDE) * DEGREE : 0;
     if (!keep) this.camera.look(this.camera.overhead);
-    this.lands = [...new Set([...room.floors, ...room.backs].filter((cell) => cell & 15).map((cell) => cell >> 4))].sort();
+    this.lands = [...new Set([...room.floors, ...room.backs].filter((cell) => floorIn(cell)).map(biomeIn))].sort();
     // The trees of the Archipelago lean out past its edge.
     this.camera.reach = [room.width / 2 + (this.lands.includes(2) ? 0.35 : 0), room.height / 2];
     this.halt();
@@ -202,7 +205,8 @@ export class RoomPlay {
     const { blood, game } = this;
     blood.folded_tick(game, ms);
     const events = blood.folded_take_events(game);
-    if (events) this.foley.play(events);
+    // Won by the Obelisk is told by the same bit as an Echo that is called, and has a sound of its own.
+    if (events) this.foley.play(events & DEEDS.WIN && this.winKind === 2 ? (events & ~(DEEDS.WIN | DEEDS.ECHO)) | DEEDS.CLAIM : events);
     // A step at a time, and no further once anything out of the ordinary has happened.
     if (events & (DEEDS.LAUNCH | DEEDS.BUMP | DEEDS.REFLECT | DEEDS.SAIL)) this.halt();
     const state = this.readState();

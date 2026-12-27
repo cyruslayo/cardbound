@@ -3,10 +3,10 @@
 
 import { LEFT_FLAP, MOST_THINGS, NO_FOLD, RIGHT_FLAP, landing, onFlap, onLanding } from "./fold_file.js";
 
-export const VOID = 0, FLOOR = 1, PLATE = 5, MIST = 8, SEAL = 9, WATER = 11;
+export const VOID = 0, FLOOR = 1, PLATE = 5, MIST = 8, SEAL = 9, WATER = 11, SECRET_EXIT = 16;
 export const WRAITH = 2, EMITTER = 6, BOULDER = 11, RAFT = 12;
 export const MOST_BYTES = 40;
-const isWet = (floor) => floor >= WATER;
+const isWet = (floor) => floor >= WATER && floor < SECRET_EXIT;
 
 /** Whether something can begin on a floor, as `can_begin` in core/folded_format.blood has it. */
 export function canStand(kind, floor) {

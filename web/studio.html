@@ -101,6 +101,8 @@
     #cast i { width: 14px; height: 14px; border: 3px solid var(--ring); border-radius: 50%; }
     #cast [aria-pressed=true] { box-shadow: 0 0 0 2px var(--ring); font-weight: 600; }
     #won, #sharing { position: absolute; left: 50%; top: 14%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 16px 22px 18px; border: 1px solid #c8922e; border-radius: 16px; background: rgb(255 250 238 / 0.97); box-shadow: 0 10px 40px rgb(35 52 79 / 0.32); text-align: center; animation: arrive 0.3s ease-out; }
+    #won.secret { border-color: #7a46c8; }
+    #won.secret h2 { color: #5b2f9e; }
     #won h2, #sharing h2 { margin: 0; font: 600 23px/1.2 Georgia, serif; }
     #won p, #sharing p { margin: 4px 0 12px; color: var(--soft); }
     #sharing input { width: 420px; max-width: 100%; margin-bottom: 12px; padding: 0 10px; font-size: 13px; }
@@ -229,20 +231,20 @@
   <div id="trouble" hidden><div><h2>The Studio did not open</h2><p id="reason">One of its files did not arrive. Check that the local server is running, then reload the page.</p><p><a class="button" href="./">To the Atlas</a></p></div></div>
   <!-- The same number as in index.html, so that a browser never mixes old scripts with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=31",
-    "./draft.js": "./draft.js?v=31",
-    "./fold_file.js": "./fold_file.js?v=31",
-    "./gl_camera.js": "./gl_camera.js?v=31",
-    "./gl_folded.js": "./gl_folded.js?v=31",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=31",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=31",
-    "./gl_gltf.js": "./gl_gltf.js?v=31",
-    "./gl_math.js": "./gl_math.js?v=31",
-    "./gl_meshes.js": "./gl_meshes.js?v=31",
-    "./gl_shaders.js": "./gl_shaders.js?v=31",
-    "./room_play.js": "./room_play.js?v=31",
-    "./studio_icons.js": "./studio_icons.js?v=31"
+    "./audio.js": "./audio.js?v=32",
+    "./draft.js": "./draft.js?v=32",
+    "./fold_file.js": "./fold_file.js?v=32",
+    "./gl_camera.js": "./gl_camera.js?v=32",
+    "./gl_folded.js": "./gl_folded.js?v=32",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=32",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=32",
+    "./gl_gltf.js": "./gl_gltf.js?v=32",
+    "./gl_math.js": "./gl_math.js?v=32",
+    "./gl_meshes.js": "./gl_meshes.js?v=32",
+    "./gl_shaders.js": "./gl_shaders.js?v=32",
+    "./room_play.js": "./room_play.js?v=32",
+    "./studio_icons.js": "./studio_icons.js?v=32"
   } }</script>
-  <script type="module" src="./studio.js?v=31" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./studio.js?v=32" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

@@ -185,7 +185,7 @@ test "the boulder of the stitch can be pushed one way only" {
     for dir in 0..4u8 {
         // Only from where somebody can stand.
         s.at = w.next(boulder, (dir + 2) % 4)
-        if !w.allows(s.clone(), light, CARTOGRAPHER, s.at) || w.ground[s.at] != FLOOR { continue }
+        if !w.allows(s, light, CARTOGRAPHER, s.at) || w.ground[s.at] != FLOOR { continue }
         if w.step(s, light, dir) is .Some(deed) { if deed.pushed != NONE {
             assert dir == SOUTH
             ways += 1

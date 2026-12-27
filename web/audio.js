@@ -434,8 +434,10 @@ export class Foley {
 
 // Event bits, matching core/folded_game.blood and core/torus_game.blood.
 export const DEEDS = { STEP: 1, BUMP: 2, PUSH: 4, HEAVE: 8, PHASE: 16, LAUNCH: 32, FOLD: 64, PINNED: 128, SWAP: 256, UNDO: 512, RESET: 1024, WIN: 2048, GILDED: 4096, CRIMSON: 8192, UMBRAL: 16384, MIST: 32768, SPLASH: 65536, SAIL: 131072, REFLECT: 262144, ECHO: 524288, ECHO_GONE: 1048576, DULL: 2097152, VOICE: 4194304, UNVEIL: 8388608, ARRIVE: 16777216, UNSEAL: 33554432,
+  // An Ancient Obelisk is claimed. The world says so by itself, and room_play.js for a room.
+  CLAIM: 67108864,
   // These two are the shell's own: down into a star, and up over the map.
-  DIVE: 67108864, RISE: 134217728 };
+  DIVE: 134217728, RISE: 268435456 };
 
 /** The sounds of the sunlit islands, for one input's events. */
 export function playFolded(ctx, out, events, now = ctx.currentTime) {
@@ -556,6 +558,12 @@ export function playFolded(ctx, out, events, now = ctx.currentTime) {
     ring(now + 0.1, [[587.3, 0.03, 0.8], [880, 0.024, 0.9], [1174.7, 0.014, 0.9]], 0.02);
   }
   if (events & E.RISE) rustle(ctx, out, now, { sweep: [380, 1300, 800], q: 0.5, gain: 0.10, attack: 0.18, length: 0.55 });
+  if (events & E.CLAIM) {
+    // Something very old wakes: a deep glass bell, and its overtones one by one, in a scale that nothing else here uses.
+    for (const [hz, gain] of [[92.5, 0.13], [185, 0.09], [186.3, 0.07]]) tone(ctx, out, now + 0.1, { from: hz, gain, attack: 0.03, length: 3.2 });
+    [370, 554.4, 698.5, 830.6, 1108.7, 1396.9, 1661.2].forEach((hz, i) => ring(now + 0.18 + i * 0.13, [[hz, 0.06 - i * 0.005, 2.2], [hz * 2.76, 0.011, 0.8]], 0.004));
+    rustle(ctx, out, now + 0.1, { sweep: [3200, 7800, 4600], q: 2.2, gain: 0.04, attack: 0.5, length: 1.8 });
+  }
   if (events & E.WIN) {
     [392, 493.9, 587.3, 784, 987.8].forEach((hz, i) => {
       tone(ctx, out, now + 0.16 + i * 0.085, { from: hz, type: "triangle", gain: 0.085, attack: 0.005, length: 1.8 });

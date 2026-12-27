@@ -3,7 +3,7 @@
 
 import { Foley, Meadow, playFolded } from "./audio.js";
 import { LEFT_FLAP, canBolt, floorOf, landing, lay, lift, put, reshape, sideOf, spin, thingAt, tint, trimTitle, turnedOver } from "./draft.js";
-import { blank, readPack, readRoom, writePack, writeRoom } from "./fold_file.js";
+import { SECRET_EXIT, blank, readPack, readRoom, writePack, writeRoom } from "./fold_file.js";
 import { Camera } from "./gl_camera.js";
 import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
 import { loadGlb } from "./gl_gltf.js";
@@ -11,7 +11,7 @@ import { apply } from "./gl_math.js";
 import { ASKING, CAST, CHOOSE, CYCLE, FOLD, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
 import { FLOORS, LANDS, THINGS } from "./studio_icons.js";
 
-const PACK = "constellation_01", FIRST_SLOT = 12, EMITTER = 6, WALL = 2, MOST_UNDO = 200;
+const PACKS = ["constellation_01", "constellation_02"], FIRST_SLOT = 12, EMITTER = 6, WALL = 2, MOST_UNDO = 200;
 const roman = (n) => "X".repeat(Math.floor(n / 10)) + ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"][n % 10];
 const $ = (selector) => document.querySelector(selector), canvas = $("#island");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -37,7 +37,7 @@ async function start() {
   const kept = read(SAVE_KEY), game = read(GAME_KEY), version = new URL(import.meta.url).search;
   const foley = new Foley(playFolded, Meadow), camera = new Camera();
   foley.setMuted(game.muted === true);
-  const [heart, files, pack] = await Promise.all([wakeBlood(), fetchModels(FOLDED_MODELS, loadGlb, version), fetch(`./packs/${PACK}.foldpack${version}`).then((response) => (response.ok ? response.arrayBuffer() : null)).then((data) => data && new Uint8Array(data)).catch(() => null)]);
+  const [heart, files, ...packs] = await Promise.all([wakeBlood(), fetchModels(FOLDED_MODELS, loadGlb, version), ...PACKS.map((name) => fetch(`./packs/${name}.foldpack${version}`).then((response) => (response.ok ? response.arrayBuffer() : null)).then((data) => data && new Uint8Array(data)).catch(() => null))]);
   const { blood, give } = heart, parts = readFoldedParts(files), play = new RoomPlay({ ...heart, foley, camera, canvas }), links = codes(heart), pace = new Pace(canvas);
   play.renderer = new FoldedRenderer(canvas, parts);
   const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map((element) => [element.id, element]));
@@ -219,8 +219,8 @@ async function start() {
 
   // ---- Rooms to begin from ----
 
-  const rooms = Array.from({ length: blood.folded_atlas_count() }, (_, id) => id), wave = pack && give(pack, (at, long) => blood.folded_register_pack(play.game, at, long)) ? readPack(pack) : null;
-  for (const [name, list] of [["The Folded Atlas", rooms], ...(wave ? [[wave.title, wave.rooms.map(({ slot }) => slot)]] : [])]) {
+  const rooms = Array.from({ length: blood.folded_atlas_count() }, (_, id) => id), waves = packs.filter((pack) => pack && give(pack, (at, long) => blood.folded_register_pack(play.game, at, long))).map(readPack);
+  for (const [name, list] of [["The Folded Atlas", rooms], ...waves.map((wave) => [wave.title, wave.rooms.map(({ slot }) => slot)])]) {
     const group = Object.assign(document.createElement("optgroup"), { label: name });
     for (const id of list) group.append(Object.assign(document.createElement("option"), { value: id, textContent: `${roman(id + 1)} · ${readRoom(play.file(id)).title}` }));
     ui.remixes.append(group);
@@ -309,10 +309,10 @@ async function start() {
   /** Asks the referee, off to one side. If there can be no worker, it is asked right here. */
   function judge(file, more) {
     const here = () => {
-      const out = heart.alloc(28);
-      give(file, (at, long) => blood.folded_referee_verify(at, long, out, 7));
-      const numbers = [...new Uint32Array(blood.memory.buffer, out, 7)];
-      blood.blood_free(out, 28);
+      const out = heart.alloc(32);
+      give(file, (at, long) => blood.folded_referee_verify(at, long, out, 8));
+      const numbers = [...new Uint32Array(blood.memory.buffer, out, 8)];
+      blood.blood_free(out, 32);
       return numbers;
     };
     if (referee === null) {
@@ -328,21 +328,25 @@ async function start() {
   // It is woken early, so that the first answer comes as fast as the rest.
   setTimeout(() => judge(play.file(0)), 600);
   const many = (n) => n.toLocaleString("en-US"), some = (n, one) => `${many(n)} ${one}${n === 1 ? "" : "s"}`;
+  const drawnObelisk = () => draft.floors.includes(SECRET_EXIT) || draft.backFloors.includes(SECRET_EXIT);
   async function verify() {
     const file = writeRoom(draft), of = toText(file), mine = asked + 1;
     showVerdict("busy", "Blood is looking at every way through…");
-    const { verdict: [status, fault, par, states, dead, restless, cell], ms } = await judge(file, () => { if (asked === mine && toText(writeRoom(draft)) === of) showVerdict("busy", "More than 24,000 states. Blood is still looking…"); });
+    const { verdict: [status, fault, par, states, dead, restless, cell, secret], ms } = await judge(file, () => { if (asked === mine && toText(writeRoom(draft)) === of) showVerdict("busy", "More than 24,000 states. Blood is still looking…"); });
     // It may have been drawn on meanwhile.
     if (toText(writeRoom(draft)) !== of) return;
-    verdict = { of, status, par, states, dead, ms };
+    verdict = { of, status, par, secret, states, dead, ms };
     wrong = status === 0 && cell < 255 ? { col: cell % 16, row: cell >> 4 } : null;
     marked = false;
+    // What Blood found out about the Obelisk, if one was drawn.
+    const stone = !drawnObelisk() ? "" : secret ? ` · Secret Par ${secret}` : " · The Obelisk can not be reached";
     if (status === 0) showVerdict("poor", `${whatIsWrong(fault)}${wrong ? ` Look at column ${wrong.col + 1}, row ${wrong.row + 1}.` : ""}`);
     else if (status === 1) showVerdict("poor", `The Exit can not be reached. Blood tried all ${some(states, "state")}.`);
-    else if (status === 3) showVerdict("fair", par ? `Solvable · Par ${par} · Too large to look for dead ends past ${many(states)} states` : `No way out among the first ${many(states)} states. A smaller room can be settled.`);
-    else if (restless) showVerdict("fair", `Solvable · Par ${par} · Some light or water never comes to rest`);
-    else if (dead) showVerdict("fair", `Solvable · Par ${par} · ${some(dead, "Dead End")}`);
-    else showVerdict("good", `Verified · Par ${par} · 0 Dead Ends · ${some(states, "State")}`);
+    else if (status === 3) showVerdict("fair", par ? `Solvable · Par ${par}${secret ? stone : ""} · Too large to look for dead ends past ${many(states)} states` : `No way out among the first ${many(states)} states. A smaller room can be settled.`);
+    else if (restless) showVerdict("fair", `Solvable · Par ${par}${stone} · Some light or water never comes to rest`);
+    else if (dead) showVerdict("fair", `Solvable · Par ${par}${stone} · ${some(dead, "Dead End")}`);
+    else if (stone && !secret) showVerdict("fair", `Solvable · Par ${par}${stone}`);
+    else showVerdict("good", `Verified · Par ${par}${stone} · 0 Dead Ends · ${some(states, "State")}`);
   }
   ui.verify.addEventListener("click", verify);
 
@@ -410,7 +414,7 @@ async function start() {
     const key = [state[1], state[2], state[3], state[4], state[5]].join();
     if (key !== shown) {
       shown = key;
-      setText(ui.facts, `Playtest · Moves: ${state[3]}${par ? ` · Par ${par}` : ""}`);
+      setText(ui.facts, `Playtest · Moves: ${state[3]}${par ? ` · Par ${par}` : ""}${verdict?.secret ? ` · Secret Par ${verdict.secret}` : ""}`);
       ui["play-undo"].disabled = state[4] !== 1;
       setText(ui["play-fold"], state[1] ? "Unfold" : "Fold");
       [...ui.cast.children].forEach((button, who) => pressed(button, who === state[2]));
@@ -418,7 +422,10 @@ async function start() {
     }
     if (state[5] !== 1 || state[10] || won) return;
     won = true;
-    setText(ui.tally, `${some(state[3], "move")}${par ? (state[3] === par ? ", which is par" : `, and par is ${par}`) : ""}`);
+    const secret = play.winKind === 2, best = secret ? verdict?.secret : par;
+    ui.won.classList.toggle("secret", secret);
+    setText(ui["won-title"], secret ? "The Obelisk is claimed" : "The way is open");
+    setText(ui.tally, `${some(state[3], "move")}${best ? (state[3] === best ? ", which is par" : `, and par is ${best}`) : ""}`);
     ui.won.hidden = false;
     ui.done.focus({ preventScroll: true });
   }
