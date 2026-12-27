@@ -739,23 +739,26 @@ The map of 32 by 24 cells has no edges: column 31 lies beside column 0, and row 
 - What is drawn on the map repeats with it. The clouds, the swell and the falls do not: their noise runs over the endless plane.
 - Saved in `folded_atlas_v1`, beside what was there: `world` (Blood's bytes as base64, refused if they are not from this very world), `lore` and `read` (conches). Which stars are awake follows from
   `best`, so older saves need no change.
-- **Triangles cost more than pixels on the UHD 620.** The first version drew 408,000 triangles a frame, took 27 ms, and took nearly as long at 640x360. Three things brought it down to 117,000: leaving out faces that no view can ever show,
-  an index with each corner once, and corners packed in 32 bytes instead of 52 (`pack` in `gl_torus.js`).
+- **Triangles cost more than pixels on the UHD 620.** At 1920x1080 the first version took 25 to 32 ms in Crisp. With about 180,000 triangles a frame a picture of 640x360 still took 10.3 ms, nearly all of it for the land. Three things
+  helped: leaving out faces that no view can ever show, which brought it down to about 117,000 triangles, an index with each corner once, and corners packed in 32 bytes instead of 52 (`pack` in `gl_torus.js`).
 - An element with an `id` is also a global: a mistaken `view` in a module was not an error until it was used, as `<main id="view">` is a window property of that name.
 - A play is saved whenever everything comes to rest, and on `pagehide`. Saving only on events missed most pushes.
 
-Checked with a clock moved by hand: over both edges, the picture never changes more from one frame to the next than elsewhere, and a whole lap further on every stone and shadow is the same to the pixel.
+Checked with a clock moved by hand: over both edges, the picture never changes more from one frame to the next than elsewhere, and a whole lap further on the land is the same picture, but for hairlines at
+the edges of some shadows. Clouds, water and the shimmer of the beam differ there, as they are meant to.
 
 GPU ms / fps, headless Edge, Intel UHD 620:
 
 | Scene | 1280x800 Crisp | 1280x800 High | 1920x1080 Crisp | 1920x1080 High |
 | --- | --- | --- | --- | --- |
-| Overworld, at the start under clouds | 10.3 / 60 | 10.9 / 60 | 9.8 / 60 | 12.8 / 60, 1536 wide |
-| Overworld, clouds gone | 9.3 / 60 | 13.1 / 60 | 7.3 / 60 | 9.4 / 60, 1536 wide |
-| Tapestry Map | 9.4 / 60 | 13.7 / 60 | 8.7 / 60 | 14.2 / 56, 1344 wide |
-| Room XII | 5.1 / 60 | 10.1 / 60 | 8.3 / 60 | 12.9 / 56, 1728 wide |
+| Overworld, at the start under clouds | 7.2 / 60 | 10.9 / 60 | 9.3 / 60 | 12.8 / 60, 1536 wide |
+| Overworld, clouds gone | 8.7 / 60 | 13.1 / 60 | 6.6 / 60 | 9.4 / 60, 1536 wide |
+| Tapestry Map | 7.0 / 60 | 13.7 / 60 | 8.7 / 60, at times 13 to 16 / 56 | 14.2 / 56, 1344 wide |
+| Room XII | 6.8 / 60 | 10.1 / 60 | 6.2 / 57 | 12.9 / 56, 1728 wide |
 
-  The dearest place found in Crisp at 1920x1080 is the Canyons, with 10.1 ms. Crisp draws 1632 wide there, as before.
+  Crisp was measured on the final code with the rest of the machine quiet (load near 10%). The dearest place found in Crisp at 1920x1080 is the Canyons, with 10.1 ms.
+  The map in Crisp at 1920x1080 has two speeds: 4 of 7 runs took 8.6 to 8.9 ms, and 3 took 13.3 to 15.6. Half the layers of cloud did not cure the slow ones, so the GPU's
+  own clock is the likely cause, but that was not proved. With another program busy on the same GPU, Crisp took 13 to 21 ms: look at the load first.
 
 ## Imports and exports
 
