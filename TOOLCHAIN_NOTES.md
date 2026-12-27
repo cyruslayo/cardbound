@@ -848,15 +848,21 @@ so a lighter picture can seem to take as long. With `--disable-gpu-vsync --disab
 | Torus, Crisp, 1280x800 | 11.0, 12.1 | 12.9, 10.4 |
 | Torus, High, 1280x800 | 13.2, 11.8 | 14.9, 14.8 |
 | Sanctuary on the Torus, Crisp / High, 1280x800 | | 11.6, 12.8 / 12.1, 14.9 |
+| Sanctuary with its sky open, Crisp / High, 1280x800 | | 12.3, 10.7 / 13.7, 13.5 |
 | Room XIX, Crisp / High, 1280x800 | 8.5, 7.7 / 12.0, 12.0 | 8.4, 8.5 / 12.0, 12.2 |
 | Room XXX, Crisp / High, 1280x800 | | 6.3, 6.3 / 9.5, 9.7 |
 | Torus, Crisp, 1920x1080 | 13.4, 14.0, 13.4 | 15.5, 15.5; 14.5 with the smaller picture |
-| Torus, High, 1920x1080 | 26.5, 23.5 | 22.5, 26.1 |
+| Torus, High, 1920x1080 (High picks its own size: 1920 or 1728 wide, so compare roughly) | 26.5, 23.5 | 22.5, 26.1 |
+| Sanctuary with its sky open, Crisp / High, 1920x1080 | | 12.6, 16.3; 15.5 with the smaller picture / 25.1, 25.5 |
 | Room XIX, Crisp / High, 1920x1080 | 10.6, 9.9, 9.7 / 15.7, 15.5 | 8.4, 9.0, 9.7 / 14.6, 14.1 |
 | Room XXX, Crisp / High, 1920x1080 | | 6.5, 6.3, 7.3 / 13.6, 13.4 |
+| Torus, Crisp, 1280x800, no limit on frames | 12.6, 12.5 | 13.3, 13.0 |
+| Sanctuary with its sky open, Crisp, no limit | | 1280: 13.7, 16.5. 1920: 19.3; 17.6, 15.6 with the smaller picture |
+| Rooms XIX and XXX, Crisp, 1920x1080, no limit | XIX 10.8, 10.8 | XIX 9.9 to 10.7, XXX 10.6 to 10.9 |
 | Torus, Crisp, 1920x1080, no limit on frames | 17.3, 18.0 | 17.2 at the same size; 13.9, 16.8 with the smaller picture |
 
-- **The Torus is not under 12 ms at 1920x1080, in either version.** At 1280x800 it is about 12. Rooms are well under.
+- **The Torus is not under 12 ms in Crisp at 1920x1080, in either version, and an open Sanctuary is not either.** At 1280x800 both come out on either side of 12. Rooms in Crisp are under it everywhere.
+- At the same size the Torus is 0 to 2 ms dearer than in Phase 4.
 - On a page wider than 1440, Crisp now draws the Torus at 0.76 of the page (it was 0.85). Rooms stay at 0.85.
 
 ## Imports and exports
