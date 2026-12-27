@@ -45,8 +45,7 @@ export function drawConstellation(sky, { land, rooms, page = 0, enter }) {
     ring.innerHTML = SPARK;
     const says = [best ? `Awake · ${best} ${best === 1 ? "move" : "moves"}` : "Asleep", ...(claimed ? ["Obelisk claimed"] : [])];
     button.append(ring, make("b", "", numeral), make("span", "", title), ...says.map((text, k) => make("small", k ? "gem" : "", text)));
-    if (mystery) button.append(make("em", "", "✦ Uncharted Mystery"));
-    button.setAttribute("aria-label", `Room ${numeral}, ${title}. ${says.join(". ")}${mystery ? ". Uncharted Mystery" : ""}`);
+    button.setAttribute("aria-label", `Room ${numeral}, ${title}. ${says.join(". ")}`);
     button.addEventListener("click", () => enter(id));
     sky.append(button);
     return button;

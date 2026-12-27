@@ -525,6 +525,9 @@ class TorusStage {
   #prevProps = [];
   #pushHold = 0;
   #dust = [];
+  #needleAngle = null;
+  needleTarget = null;
+  sealedVaults = null;
   waterMood = [1, 1, 1];
   skyMood = [1, 1, 1];
 
@@ -645,21 +648,53 @@ class TorusStage {
 
     this.#cartographer(state, ms, time, ease, add, things);
 
-    // The needle of the Spire swings slowly about the way to whichever star is nearest and still asleep.
+    // The needle of the Spire points smoothly along the shortest wrapped toroidal vector to Room I until it wakes,
+    // and thereafter toward the nearest reachable sleeping star (respecting locked gates and sealed Sanctuaries).
     for (let cell = 0; cell < world.ground.length; cell++) {
       if (world.ground[cell] !== SPIRE) continue;
       const x = cell % width, z = Math.floor(cell / width);
-      add(parts.needle, multiply(translate(x, globe.high[cell], z), turn(this.still ? 0.6 : 0.6 + 0.5 * Math.sin(time * 0.31) + 0.06 * Math.sin(time * 2.7))), { shadow: false, big: 2 });
+      const roomOneIdx = world.stars.findIndex((s) => s.room === 0);
+      let target = null;
+      const toDelta = (star) => {
+        const dx = wrap(star.col - x + width / 2, width) - width / 2;
+        const dz = wrap(star.row - z + height / 2, height) - height / 2;
+        return { room: star.room, col: star.col, row: star.row, dx, dz, d2: dx * dx + dz * dz };
+      };
+      if (roomOneIdx >= 0 && !(marks[roomOneIdx] & 1)) {
+        target = toDelta(world.stars[roomOneIdx]);
+      } else {
+        for (let si = 0; si < world.stars.length; si++) {
+          if (marks[si] & 1) continue;
+          const star = world.stars[si];
+          if (star.sealed && !state[19]) continue;
+          if (star.room === 38 && !(finale[2] > 0.5)) continue;
+          if (this.sealedVaults?.has(world.at(star.col, star.row))) continue;
+          const cand = toDelta(star);
+          if (!target || cand.d2 < target.d2) target = cand;
+        }
+      }
+      const targetAngle = target ? Math.atan2(-target.dx, -target.dz) : 0;
+      if (this.#needleAngle === null || this.still) {
+        this.#needleAngle = targetAngle;
+      } else {
+        const delta = ((targetAngle - this.#needleAngle + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
+        this.#needleAngle += delta * ease(260);
+      }
+      const flutter = this.still ? 0 : 0.024 * Math.sin(time * 2.1);
+      this.needleTarget = target ? { ...target, angle: targetAngle } : null;
+      add(parts.needle, multiply(translate(x, globe.high[cell], z), turn(this.#needleAngle + flutter)), { shadow: false, big: 2 });
       this.glints.push({ at: [x, 3.02, z], size: 0.75, look: [...GOLDEN, 0.55], seed: 3 });
     }
     world.vaults.forEach(({ col, row, cell, stars }, i) => {
       if (!stars.length) return;
-      // One light for all its rooms: rose while any sleeps, and gold after that. Beside it hangs a violet one for whatever is still untouched in them.
-      const awake = stars.filter((star) => marks[star] & 1).length / stars.length, tone = ROSE.map((n, k) => mix(n, GOLDEN[k], awake === 1 ? 1 : awake * 0.6)), clear = this.parted[cell], y = globe.high[cell], beat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.4 + i);
-      if (clear > 0.005) this.beams.push({ from: [col, y + 2.27, row], to: [col, y + 4.4, row], wide: 0.34, kind: awake === 1 ? 4 : 7, bright: 0.62 * clear, start: 0 });
-      const glowAlpha = mix(0.62 + 0.3 * beat, 0.95, awake) * mix(0.6, 1, clear);
-      if (glowAlpha > 0.005) this.glints.push({ at: [col, y + 2.3, row], size: 1.7, look: [...tone, glowAlpha], seed: i + 40 });
-      if (this.uncharted?.has(cell) && clear > 0.005) this.glints.push({ at: [col, y + 0.95, row], size: 0.95 + 0.25 * beat, look: [0.72, 0.42, 1.3, (0.5 + 0.4 * beat) * clear], seed: i + 50 });
+      // One light for all its rooms: rose while any sleeps, and gold after that. Sealed outer Sanctuaries stay dim until a star of their land wakes.
+      const sealedVault = Boolean(this.sealedVaults?.has(cell));
+      const awake = stars.filter((star) => marks[star] & 1).length / stars.length, tone = sealedVault ? [0.78, 0.72, 0.78] : ROSE.map((n, k) => mix(n, GOLDEN[k], awake === 1 ? 1 : awake * 0.6)), clear = this.parted[cell], y = globe.high[cell], beat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.4 + i);
+      const beamDim = sealedVault ? 0.22 : 1, glintDim = sealedVault ? 0.28 : 1;
+      if (clear > 0.005) this.beams.push({ from: [col, y + 2.27, row], to: [col, y + 4.4, row], wide: 0.34, kind: awake === 1 ? 4 : 7, bright: 0.62 * clear * beamDim, start: 0 });
+      const glowAlpha = mix(0.62 + 0.3 * beat, 0.95, awake) * mix(0.6, 1, clear) * glintDim;
+      if (glowAlpha > 0.005) this.glints.push({ at: [col, y + 2.3, row], size: sealedVault ? 1.2 : 1.7, look: [...tone, glowAlpha], seed: i + 40 });
+      if (!sealedVault && this.uncharted?.has(cell) && clear > 0.005) this.glints.push({ at: [col, y + 0.95, row], size: 0.95 + 0.25 * beat, look: [0.72, 0.42, 1.3, (0.5 + 0.4 * beat) * clear], seed: i + 50 });
     });
     world.obelisks.forEach(({ col, row }, i) => {
       const claimed = marks[world.stars.length + world.conches.length + i] & 1, clear = this.parted[world.at(col, row)], y = globe.highAt(col, row);

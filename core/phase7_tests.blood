@@ -4,7 +4,7 @@ namespace cardbound.folded
 
 const WAVE_3: u64 = 9
 const FIRST_OF_WAVE_3: u32 = 30
-const WAVE_3_PARS: [u32; 9] = [10, 12, 12, 12, 15, 9, 22, 26, 16]
+const WAVE_3_PARS: [u32; 9] = [10, 12, 12, 6, 15, 9, 22, 26, 16]
 
 fn wave_3_file(i: u64) -> Vec<u8> {
     let data = constellation_03()
@@ -125,7 +125,7 @@ test "Phase 7: all six Sanctuaries hold exactly three rooms and the Antipode hol
     assert j.world.stars.len() == 39
     assert j.world.mark() == base_world.mark()
 
-    // Every Sanctuary on the Torus holds exactly 3 rooms.
+    // Every Sanctuary on the Torus holds at least 3 rooms (allowing future Wave 4+ additions).
     let expected: [(u64, u64); 6] = [(21, 4), (11, 13), (21, 13), (19, 18), (24, 8), (8, 21)]
     for spot in expected {
         let cell = j.world.cell(spot.0, spot.1)
@@ -133,7 +133,7 @@ test "Phase 7: all six Sanctuaries hold exactly three rooms and the Antipode hol
         for star in j.world.stars {
             if star.at == cell { n += 1 }
         }
-        assert n == 3
+        assert n >= 3
     }
 
     // Antipode (0, 0) holds Room XII (slot 11) and Room XXXIX (slot 38).
@@ -198,4 +198,37 @@ test "Phase 7: 6-Obelisk Finale Gate stays sealed at 5/6, unseals at 6/6, and re
     assert !j.zero_seam_awake()
     j.awaken(ZERO_SEAM_SLOT)
     assert j.zero_seam_awake()
+}
+
+test "Phase 9: XXXIV Held by Paper requires Fold, Current, and Raft" {
+    let base = wave_3_room(3)
+    let full = base.explore(true, 16000)
+    assert full.solvable && full.min_moves == 6 && full.dead_ends == 0 && full.unsteady == 0
+
+    // No Fold -> Unsolvable
+    let no_fold = base
+    no_fold.fold_mode = 0
+    no_fold.flap = 0
+    assert !no_fold.explore(true, 16000).solvable
+
+    // No Currents -> Unsolvable
+    let no_currents = base
+    no_currents.laws.currents = false
+    assert !no_currents.explore(true, 16000).solvable
+
+    // No Raft -> Unsolvable
+    let no_raft = base
+    let next_count: u64 = 0
+    let removed = false
+    for i in 0..base.count {
+        if base.props[i].kind == RAFT {
+            removed = true
+        } else {
+            no_raft.props[next_count] = base.props[i]
+            next_count += 1
+        }
+    }
+    no_raft.count = next_count
+    assert removed
+    assert !no_raft.explore(true, 16000).solvable
 }

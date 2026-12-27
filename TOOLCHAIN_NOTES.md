@@ -974,6 +974,30 @@ Side-by-side GPU frame times (Intel UHD 620, `EXT_disjoint_timer_query_webgl2`, 
 
 *\*Phase 7 Dawn baseline ran with idle shadow-map invalidation active on live rAF (`226` draws / `174,278` tris) and `1280×800` backed at `896×560` due to a pre-fix reload race in the bench harness.*
 
+## Act I Onboarding, Living Story, Dynamic Audio & Room-40 Readiness (Grand Phase 9)
+
+- **Shared manifest & Room-40 readiness (`web/packs/manifest.js`, `web/folded.js`, `web/studio.js`, `tools/build_pack.mjs`):**
+  - Replaced duplicated pack lists with a single zero-dependency ES module `web/packs/manifest.js` exporting `PACK_MANIFEST`, `PACKS`, `PACK_TITLES`, `OBELISK_ROOM_IDS = [20, 21, 22, 23, 24]` (explicit Wave 2 `XXI`–`XXV` allowlist), and `roman(n)` (`1..3999`, verified `roman(40) === "XL"`, `roman(105) === "CV"`, `roman(399) === "CCCXCIX"`).
+  - Relaxed `core/phase7_tests.blood` Sanctuary assertion from `n == 3` to `n >= 3` for future Wave 4+ compatibility.
+  - **Mirror-on-Plate proof (`core/folded_tests.blood`):** Verified against `Room.weighed` (`core/folded_beams.blood`) that `CARTOGRAPHER` and `WRAITH` do **not** weigh down Pressure Plates, while `MASON` and all awake non-low props in `Light.who` (`MIRROR_SLASH`, `MIRROR_BACK`, `MIRROR_VERT`, `MIRROR_HORIZ`, `ECHO_VERT`, `ECHO_HORIZ`) **do** weigh down Pressure Plates.
+  - **`has_passed_gate()` cache (`core/torus_game.blood`, `core/torus_api.blood`):** Cached the Crimson Gate flood-fill in `Journey.gate_passed`, invalidated via `refresh_gate_passed()` in `Journey.awaken`, `Journey.bind`, and `Journey.read`, eliminating redundant per-frame flood-fills.
+- **Compass Spire onboarding, live needle & Antipode clarity (`web/folded.js`, `web/gl_torus.js`, `web/overworld.js`, `web/room_play.js`):**
+  - Outer cardinal Sanctuaries (`21,4`, `11,13`, `21,13`, `19,18`) start gently dimmed and sealed until at least one standalone single star of their matching realm awakens (migration-safe: existing saves with any visited or awakened star inside a Sanctuary keep it open).
+  - Master Orin's Conch #1 whisper triggers after the player's first 2 steps (or by tapping Conch #1 directly). Companion switcher lead label renamed `"Cartographer"` → `"Vesper"`.
+  - Replaced Room XII's premature `"The Atlas is whole again"` message with a forward-pulling doorway line referencing remaining empty Obelisk sockets (or `"The Zero Seam awaits at the Antipode"` at 6/6). Added compact `#anti-status` realm/gate/Obelisk marks beside `(0, 0)` on the `M` Tapestry Map.
+  - Replaced the Compass Spire's hardcoded wobbling angle with true live shortest-wrapped toroidal vector guidance toward Room I until awakened, then toward the nearest reachable sleeping star (respecting locked gates and sealed Sanctuaries), damped with subtle brass inertia.
+- **Living Story Machine & Letter 9 (`web/story.js`, `web/journal_folded.js`, `web/folded.js`, `web/index.html`):**
+  - Implemented all 14 gameplay micro-moments (max 14 words, 1 per room, once per save in `save.said`, suppressed on Undo/Reset/travel/reload, completely disabled in Studio via null `RoomPlay.onTurn`).
+  - Generalized `#whisper` speaker footer (`#speaker`) with dynamic speaker accents, added viewport-clamped floating `.speech` badges in `#badges` (verified on `390×844` and `360×740`), `#aloud` announcements, and a persisted **Companion Lines: On / Off** toggle (`save.lines`). Rewrote Letter 9 (*The Zero Seam*).
+- **Dynamic audio & DSP (`web/audio.js`, `web/folded.js`, `web/room_play.js`):**
+  - Wired `spiritOf(awakeCount, unfoldedDawn)` (`0..5`) and `foley.setLand(land)` into `Meadow` with 4 subtle per-land musical colorings (all strictly under the `2200 Hz` low-pass ceiling).
+  - Added silent-footed Glass Wraith breath-of-glass (`STEP`), debounced (`180 ms`) beam-strike crystal tone (`playBeamStrike`), and restrained signature speaker chimes (`playSpeakerChime`). Trimmed `#dawnPad` peak (`0.011` → `0.0040`) and balanced `Meadow` plucks so offline `OfflineAudioContext` audit verified `0` clips, peak `≤ -14.51 dBFS`, HF `> 3.5 kHz` `-37.73 to -40.00 dB` relative in ambient, and ambience-vs-foley RMS separation `18.07 dB` (`spirit 0`), `17.44 dB` (`spirit 2`), and `15.28 dB` (`spirit 5`).
+- **Restrained Obelisks & redrawn `XXXIV` (`web/sanctuary.js`, `web/journal_folded.js`, `worlds/constellation_03/34_held_by_paper.json`):**
+  - Removed pulsing `"✦ Uncharted Mystery"` text from the Sanctuary overlay and `celebrate()` while keeping `.mystery .ring` amethyst aura. Journal renders partial ~28% golden Bezier stubs until claimed, with an opt-in `"Show full sightlines"` checkbox (`save.fullSights`).
+  - Replaced `34_crosswind_volley.json` with hand-authored `34_held_by_paper.json` (`10×7`, `Fold × Current × Raft`, Par `6`, `38` states, `0` dead ends, `0` restless, `114` bytes; `NO_FOLD`, `NO_CURRENT`, and `NO_RAFT` all proven `UNSOLVABLE` in `core/phase7_tests.blood`).
+- **Proof gate, artifacts & versions:** **`BLOOD_NO_VERDICT_CACHE=1 blood test` passed `541/541`** (`executed=541`, `passed=541`, `failed=0`, `skipped=0`, `refused=0`, `0` lint findings). `web/cardbound.wasm` is `487,460` bytes; `web/packs/constellation_03.foldpack` is `1,190` bytes (`constellation_01` `889` & `constellation_02` `937` byte-identical). Cache versions bumped to `?v=37` (`index.html`, `studio.html`); `classic.html` untouched.
+- **Intel UHD 620 Crisp Torus GPU spot-check (`EXT_disjoint_timer_query_webgl2`):** `1280×800` Crisp (`1280×800`) **`5.66 ms` median (`5.35 ms` p10)** · `123` draws · `82,152` tris; `1920×1080` Crisp (`1536×864`, `80%`) **`10.32 ms` median (`9.02 ms` p10)** · `125` draws · `82,397` tris; Open Sanctuary `1` frame on open then `0` redraws (`~0 ms`).
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.

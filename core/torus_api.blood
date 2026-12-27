@@ -474,6 +474,7 @@ pub fn Journey.read(mut j: Journey, data: [u8]) -> bool {
     for i in 0..conches { if data[shells + i] == 1 { j.heard[i] = true } }
     for i in 0..claims { if data[stones + i] == 1 { j.claimed[i] = true } }
     for i in 0..area { if data[clouds + i / 8].to_u64() / (1u64 << (i % 8).to_u32()) % 2 == 1 { j.seen[i] = true } }
+    j.refresh_gate_passed()
     j.look_round()
     j.events = 0
     true

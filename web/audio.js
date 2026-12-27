@@ -377,6 +377,8 @@ export class Foley {
   #coast = null;
   #scape = null;
   #spirit = 0;
+  #land = 0;
+  #lastBeamStrike = 0;
   muted = false;
   mode = "full";
   #voice;
@@ -410,6 +412,7 @@ export class Foley {
       this.#coast = gain(0, this.#out);
       this.#scape = new this.#Scape(ctx, this.#coast);
       this.#scape.spirit = this.#spirit;
+      if ("land" in this.#scape) this.#scape.land = this.#land;
       // It comes in slowly, as if a window had been opened.
       if (this.mode === "full") this.#coast.gain.setTargetAtTime(this.balance.coast, ctx.currentTime + 0.3, 2.2);
       const plan = () => ctx.state === "running" && this.mode === "full" && this.#scape.plan(ctx.currentTime + 1.6);
@@ -450,8 +453,30 @@ export class Foley {
     if (this.#scape) this.#scape.spirit = spirit;
   }
 
-  play(events) {
-    if (events && this.#ctx && !this.muted) this.#voice(this.#ctx, this.#effects, events);
+  /** Sets the active cardinal land (0 Citadel, 1 Canyons, 2 Archipelago, 3 Shoals) for subtle musical color. */
+  setLand(land) {
+    const next = Math.max(0, Math.min(3, Math.floor(Number(land) || 0)));
+    this.#land = next;
+    if (this.#scape && "land" in this.#scape) this.#scape.land = next;
+  }
+
+  play(events, opts = undefined) {
+    if (events && this.#ctx && !this.muted) this.#voice(this.#ctx, this.#effects, events, this.#ctx.currentTime, opts);
+  }
+
+  /** Emits a soft, debounced crystal strike when a beam newly illuminates a wall, gate, mirror, or seal. */
+  beamStrike() {
+    if (!this.#ctx || this.muted) return;
+    const now = performance.now();
+    if (now - this.#lastBeamStrike < 180) return;
+    this.#lastBeamStrike = now;
+    playBeamStrike(this.#ctx, this.#effects, this.#ctx.currentTime);
+  }
+
+  /** Plays a restrained signature chime for a companion or narrator micro-moment. */
+  speak(speaker) {
+    if (!this.#ctx || this.muted) return;
+    playSpeakerChime(this.#ctx, this.#effects, speaker, this.#ctx.currentTime);
   }
 }
 
@@ -466,13 +491,49 @@ export const DEEDS = { STEP: 1, BUMP: 2, PUSH: 4, HEAVE: 8, PHASE: 16, LAUNCH: 3
   // Together with WIN: the Cartographer claimed an Ancient Obelisk (disjoint from ECHO on bit 19).
   SECRET_WIN: 536870912 };
 
+/** Soft crystal tone when a player move causes a beam to newly strike a wall, gate, mirror, or seal (<= 2200 Hz). */
+export function playBeamStrike(ctx, out, now = ctx.currentTime) {
+  tone(ctx, out, now + 0.04, { from: 880, type: "sine", gain: 0.042, attack: 0.012, length: 0.28 });
+  tone(ctx, out, now + 0.04, { from: 1318.5, type: "sine", gain: 0.022, attack: 0.014, length: 0.22 });
+  tone(ctx, out, now + 0.04, { from: 1760, type: "sine", gain: 0.009, attack: 0.016, length: 0.16 });
+}
+
+/** Subtle signature chime for micro-moment speakers, strictly under the 2200 Hz warm ceiling. */
+export function playSpeakerChime(ctx, out, speaker, now = ctx.currentTime) {
+  if (speaker === "mason") {
+    tone(ctx, out, now, { from: 146.8, type: "triangle", gain: 0.052, attack: 0.014, length: 0.34 });
+    tone(ctx, out, now + 0.01, { from: 220, type: "sine", gain: 0.024, attack: 0.016, length: 0.28 });
+  } else if (speaker === "wraith") {
+    tone(ctx, out, now, { from: 1318.5, type: "sine", gain: 0.024, attack: 0.018, length: 0.42 });
+    tone(ctx, out, now + 0.04, { from: 1975.5, type: "sine", gain: 0.014, attack: 0.02, length: 0.38 });
+  } else if (speaker === "echo") {
+    tone(ctx, out, now, { from: 659.3, type: "sine", gain: 0.028, attack: 0.014, length: 0.32 });
+    tone(ctx, out, now, { from: 987.8, type: "sine", gain: 0.015, attack: 0.016, length: 0.28 });
+    tone(ctx, out, now + 0.095, { from: 659.3, type: "sine", gain: 0.014, attack: 0.014, length: 0.3 });
+  } else if (speaker === "orin") {
+    tone(ctx, out, now, { from: 293.7, type: "sine", gain: 0.036, attack: 0.02, length: 0.48 });
+    tone(ctx, out, now + 0.05, { from: 440, type: "sine", gain: 0.02, attack: 0.022, length: 0.42 });
+  } else {
+    // Vesper: warm parchment reed/pluck
+    tone(ctx, out, now, { from: 587.3, type: "triangle", gain: 0.04, attack: 0.012, length: 0.32 });
+    tone(ctx, out, now + 0.015, { from: 880, type: "sine", gain: 0.018, attack: 0.014, length: 0.26 });
+  }
+}
+
 /** The sounds of the sunlit islands, for one input's events. */
-export function playFolded(ctx, out, events, now = ctx.currentTime) {
+export function playFolded(ctx, out, events, now = ctx.currentTime, opts = {}) {
   const vary = 0.96 + Math.random() * 0.08, fvary = 0.95 + Math.random() * 0.10, E = DEEDS;
   const ring = (at, notes, attack = 0.008) => { for (const [from, gain, length] of notes) tone(ctx, out, at, { from, gain, attack, length }); };
   if (events & E.STEP && !(events & (E.PUSH | E.HEAVE))) {
-    rustle(ctx, out, now, { sweep: [1450 * fvary], q: 1.2 * (0.96 + Math.random() * 0.08), gain: 0.16, attack: 0.004, length: 0.042 });
-    tone(ctx, out, now, { from: 260 * vary, to: 170 * vary, gain: 0.12, attack: 0.004, length: 0.062 });
+    if (opts && opts.wraith) {
+      // Silent-footed Glass Wraith: airy breath of glass whisper (<= 2200 Hz, zero booted footsteps).
+      rustle(ctx, out, now, { sweep: [1550 * fvary, 1950 * fvary], q: 2.8, gain: 0.048, attack: 0.014, length: 0.095 });
+      tone(ctx, out, now, { from: 1174.7 * vary, to: 1318.5 * vary, type: "sine", gain: 0.018, attack: 0.016, length: 0.14 });
+      tone(ctx, out, now + 0.01, { from: 1760 * vary, type: "sine", gain: 0.009, attack: 0.018, length: 0.12 });
+    } else {
+      rustle(ctx, out, now, { sweep: [1450 * fvary], q: 1.2 * (0.96 + Math.random() * 0.08), gain: 0.16, attack: 0.004, length: 0.042 });
+      tone(ctx, out, now, { from: 260 * vary, to: 170 * vary, gain: 0.12, attack: 0.004, length: 0.062 });
+    }
   }
   if (events & E.PUSH) {
     rustle(ctx, out, now, { sweep: [320 * fvary, 560 * fvary, 300 * fvary], q: 0.8, gain: 0.34, attack: 0.02, length: 0.16 });
@@ -616,6 +677,7 @@ export class Meadow {
   #beat = 0;
   #dawnAt = 0;
   spirit = 0;
+  land = 0;
 
   constructor(ctx, out, begin = ctx.currentTime) {
     this.#ctx = ctx;
@@ -652,38 +714,43 @@ export class Meadow {
 
   /** Plans everything that begins before `until`. */
   plan(until) {
-    const dawn = this.spirit >= 5;
+    const dawn = this.spirit >= 5, sp = Math.max(0, Math.min(5, Math.floor(this.spirit))), land = this.land;
     if (this.#at < until - 4) this.#at = until - 0.5;
     if (this.#dawnAt < until - 14) this.#dawnAt = until - 0.5;
     while (this.#at < until) {
       const bar = Math.floor(this.#beat / 8), step = this.#beat % 8, set = dawn ? MEADOW_DAWN_BARS : BARS, chord = set[bar % set.length], push = Math.random() * 0.018;
-      // It rests for a bar after every eight, so that there is quiet too.
-      if (bar % 10 < 8) {
-        this.#string(this.#at + push, chord[PICKING[step]], step === 0 ? 0.052 : 0.032 + Math.random() * 0.009);
+      // Sparse rests at low spirit; breathes fuller as stars awaken.
+      if (bar % 10 < (sp === 0 ? 6 : 8)) {
+        const note = chord[PICKING[step]];
+        const baseGain = step === 0 ? 0.064 : 0.040 + Math.random() * 0.010;
+        // Scale density gently by spirit level while keeping the warm ambient RMS ceiling intact.
+        if (sp >= 1 || step % 2 === 0) this.#string(this.#at + push, note, baseGain * (0.90 + sp * 0.025), land);
+        if (sp >= 1 && step === 0) this.#root(this.#at + push, chord[0] - 12, land);
+        if (sp >= 3 && step === 4) this.#harp(this.#at + push, note + 12, land === 2 ? 0.024 : 0.016);
         const tune = dawn ? DAWN_MELODY : MELODY;
-        if (bar % 2 === 1 && step % 4 === 2 && Math.random() < 0.7) this.#harp(this.#at + push, tune[(bar * 3 + step) % tune.length]);
+        if (sp >= 2 && bar % 2 === 1 && step % 4 === 2 && Math.random() < (0.45 + sp * 0.08)) this.#harp(this.#at + push, tune[(bar * 3 + step) % tune.length], land === 2 ? 0.030 : 0.024);
       }
       this.#beat++;
       this.#at += dawn ? 0.50 : 0.44;
     }
-    if (dawn) {
+    if (dawn || sp >= 4) {
       while (this.#dawnAt < until) {
-        const chord = MEADOW_DAWN_BARS[Math.floor(this.#beat / 16) % MEADOW_DAWN_BARS.length];
-        this.#dawnPad(this.#dawnAt, chord.slice(0, 5));
+        const chord = (dawn ? MEADOW_DAWN_BARS : BARS)[Math.floor(this.#beat / 16) % 4];
+        this.#dawnPad(this.#dawnAt, chord.slice(0, dawn ? 5 : 4), dawn ? 0.0040 : 0.0030);
         this.#dawnAt += 10.5;
       }
     }
   }
 
-  /** A gentle, warm major-ninth harmonic bed for Unfolded Dawn, staying strictly under the 2200 Hz ceiling. */
-  #dawnPad(at, chord) {
+  /** A gentle, warm harmonic bed for late progression & Unfolded Dawn, staying strictly under the 2200 Hz ceiling. */
+  #dawnPad(at, chord, peak = 0.011) {
     const ctx = this.#ctx, soft = ctx.createBiquadFilter(), swell = ctx.createGain();
     soft.type = "lowpass";
     soft.frequency.value = 920;
     soft.Q.value = 0.5;
     swell.gain.setValueAtTime(0.0001, at);
-    swell.gain.linearRampToValueAtTime(0.011, at + 3.2);
-    swell.gain.setValueAtTime(0.011, at + 7.5);
+    swell.gain.linearRampToValueAtTime(peak, at + 3.2);
+    swell.gain.setValueAtTime(peak, at + 7.5);
     swell.gain.linearRampToValueAtTime(0.0001, at + 11.5);
     soft.connect(swell).connect(this.#out);
     for (const note of chord) {
@@ -699,14 +766,43 @@ export class Meadow {
     }
   }
 
-  /** A plucked string: its overtones fade the sooner the higher they are. */
-  #string(at, note, gain) {
+  /** Subtle bass/cello swell undertone on bar downbeats (especially warm in Tiderunner Shoals). */
+  #root(at, note, land) {
     const hz = midi(note);
-    for (const out of [this.#out, this.#echo]) for (const [ratio, share, length] of [[1, 1, 2.1], [2.002, 0.36, 1.2], [3.006, 0.16, 0.7], [4.01, 0.06, 0.4]]) tone(this.#ctx, out, at, { from: hz * ratio, gain: gain * share, attack: 0.014, length });
+    const gain = land === 3 ? 0.028 : 0.014;
+    const len = land === 3 ? 2.9 : 1.9;
+    tone(this.#ctx, this.#out, at, { from: hz, type: "triangle", gain, attack: land === 3 ? 0.14 : 0.04, length: len });
+    if (land === 3) tone(this.#ctx, this.#echo, at, { from: hz * 1.5, type: "sine", gain: 0.008, attack: 0.2, length: 2.4 });
+  }
+
+  /** A plucked string colored softly by the active cardinal land (all strictly <= 2200 Hz). */
+  #string(at, note, gain, land = 0) {
+    const hz = midi(note);
+    if (land === 1) {
+      // Prism Canyons: hollow sunlit fifths / warm marimba woodiness.
+      for (const out of [this.#out, this.#echo]) {
+        tone(this.#ctx, out, at, { from: hz, type: "triangle", gain: gain * 0.9, attack: 0.012, length: 1.5 });
+        tone(this.#ctx, out, at, { from: hz * 1.498, type: "sine", gain: gain * 0.26, attack: 0.014, length: 0.9 });
+      }
+      rustle(this.#ctx, this.#out, at, { sweep: [Math.min(hz * 2.0, 1200)], q: 2.4, gain: gain * 0.1, attack: 0.012, length: 0.035 });
+      return;
+    }
+    if (land === 2) {
+      // Mirror Archipelago: glassy crystalline bell harmonics.
+      for (const out of [this.#out, this.#echo]) {
+        tone(this.#ctx, out, at, { from: hz, type: "sine", gain: gain * 0.85, attack: 0.014, length: 2.4 });
+        if (hz * 2.002 <= 2150) tone(this.#ctx, out, at, { from: hz * 2.002, type: "sine", gain: gain * 0.34, attack: 0.016, length: 1.6 });
+        if (hz * 2.76 <= 2150) tone(this.#ctx, out, at, { from: hz * 2.76, type: "sine", gain: gain * 0.11, attack: 0.018, length: 1.1 });
+      }
+      return;
+    }
+    // Paper Citadel (0) and Tiderunner Shoals (3): warm nylon harp/lute foundation.
+    for (const out of [this.#out, this.#echo]) for (const [ratio, share, length] of [[1, 1, 2.1], [2.002, 0.36, 1.2], [3.006, 0.16, 0.7], [4.01, 0.06, 0.4]]) if (hz * ratio <= 2200) tone(this.#ctx, out, at, { from: hz * ratio, gain: gain * share, attack: 0.014, length });
     rustle(this.#ctx, this.#out, at, { sweep: [Math.min(hz * 2.5, 1600)], q: 2, gain: gain * 0.14, attack: 0.012, length: 0.04 });
   }
 
-  #harp(at, note) {
-    for (const out of [this.#out, this.#echo]) tone(this.#ctx, out, at, { from: midi(note), type: "triangle", gain: 0.025, attack: 0.015, length: 2.4 });
+  #harp(at, note, gain = 0.025) {
+    const hz = midi(note);
+    for (const out of [this.#out, this.#echo]) tone(this.#ctx, out, at, { from: hz, type: "triangle", gain, attack: 0.015, length: 2.4 });
   }
 }

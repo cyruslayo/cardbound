@@ -8,11 +8,13 @@ import { Camera } from "./gl_camera.js";
 import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
 import { loadGlb } from "./gl_gltf.js";
 import { apply, smooth as eased } from "./gl_math.js";
-import { TORUS_MODELS, readTorusParts } from "./gl_torus.js";
+import { TORUS_MODELS, SANCTUARY, readTorusParts } from "./gl_torus.js";
 import { LETTERS, SIGHTS, fillJournal, onCompass } from "./journal_folded.js";
 import { Overworld, WAYS } from "./overworld.js";
+import { OBELISK_ROOM_IDS, PACKS, roman } from "./packs/manifest.js";
 import { ASKING, CAST, CHOOSE, CYCLE, FOLD, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
 import { PAGE, drawConstellation } from "./sanctuary.js";
+import { SPEAKERS, StoryMachine } from "./story.js";
 
 const LANDS = ["Paper Citadel", "Prism Canyons", "Mirror Archipelago", "Tiderunner Shoals"];
 /** Minimal inline geometric SVG crests for each Land (unboxed flourish). */
@@ -22,8 +24,10 @@ const CRESTS = [
   '<path d="M8 22c4-5 10-5 16 0s12 5 16 0"/><path d="M8 30c4-5 10-5 16 0s12 5 16 0"/><circle cx="24" cy="13" r="4"/>',
   '<path d="M24 7v26M15 16h18M11 28c3 8 23 8 26 0"/><circle cx="24" cy="10" r="2.5"/>',
 ];
-/** The constellations that come with the game. Their rooms and stars are read from there, and it plays on without any that does not arrive. */
-const PACKS = ["constellation_01", "constellation_02", "constellation_03"];
+/** Outer cardinal Sanctuaries gated until one standalone single star of their land is awakened. */
+const OUTER_SANCTUARIES = { "21,4": 0, "11,13": 1, "21,13": 2, "19,18": 3 };
+/** Musical spirit progression (0..5) derived from awakened star count and Unfolded Dawn. */
+const spiritOf = (awake, dawn) => (dawn || awake >= 39 ? 5 : awake >= 24 ? 4 : awake >= 14 ? 3 : awake >= 6 ? 2 : awake >= 1 ? 1 : 0);
 /** The secret finale bound onto the Antipode Arch once Room XII and all 6 Obelisks are complete. */
 const ZERO_SEAM_SLOT = 38;
 /** What the Sanctuaries are called, by where they stand. One from another pack goes by its land. */
@@ -41,7 +45,6 @@ const HINTS = {
 };
 const $ = (selector) => document.querySelector(selector), canvas = $("#island");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const roman = (n) => [[10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]].reduce(([left, text], [worth, letter]) => { while (left >= worth) [left, text] = [left - worth, text + letter]; return [left, text]; }, [n, ""])[1];
 /** What a room is called for short: its number, or a star for one from outside. */
 const numeral = (id) => (id < 0 || id >= GUESTS ? "✦" : roman(id + 1));
 const setText = (element, text) => { if (element.textContent !== text) element.textContent = text; };
@@ -51,18 +54,21 @@ const setText = (element, text) => { if (element.textContent !== text) element.t
 const SAVE_KEY = "folded_atlas_v1";
 const SOUND_MODES = ["full", "foley", "muted"], SOUND_LABELS = { full: "Full", foley: "Foley", muted: "Muted" };
 function readSave() {
-  const save = { best: {}, muted: false, sound: "full", crisp: false, world: "", lore: [], read: [], secrets: {}, claimed: [], sighted: [] };
+  const save = { best: {}, muted: false, sound: "full", crisp: false, world: "", lore: [], read: [], secrets: {}, claimed: [], sighted: [], said: [], lines: true, fullSights: false };
   try {
     const stored = JSON.parse(localStorage.getItem(SAVE_KEY)) ?? {};
     save.sound = SOUND_MODES.includes(stored.sound) ? stored.sound : (stored.muted === true ? "muted" : "full");
     save.muted = save.sound === "muted";
     save.crisp = stored.crisp === true;
+    save.lines = stored.lines !== false;
+    save.fullSights = stored.fullSights === true;
     // Where things stand in the overworld, which only Blood can read, and the voices of the conches: those heard, and those looked up since.
     if (typeof stored.world === "string") save.world = stored.world;
     for (const list of ["lore", "read"]) if (Array.isArray(stored[list])) save[list] = [...new Set(stored[list].filter((voice) => Number.isInteger(voice) && LETTERS[voice]))];
     // How fast each room was solved, and its Obelisk claimed; which Obelisks of the world itself are; and which sightlines were looked at.
     for (const list of ["best", "secrets"]) for (const [id, moves] of Object.entries(stored[list] ?? {})) if (Number.isInteger(moves) && moves > 0) save[list][id] = moves;
     for (const list of ["claimed", "sighted"]) if (Array.isArray(stored[list])) save[list] = [...new Set(stored[list].filter((n) => Number.isInteger(n) && n >= 0))];
+    if (Array.isArray(stored.said)) save.said = [...new Set(stored.said.filter((id) => typeof id === "string" && id.length > 0 && id.length <= 24))];
   } catch {
     // Unreadable or blocked storage: start afresh.
   }
@@ -109,9 +115,38 @@ async function start() {
   let current = 0, shown = "", won = false, clock = 0;
   /** The code of the room that a link led to, while that is in play. */
   let shared = null;
-  const countRoomObelisks = () => Object.keys(save.secrets).filter((id) => Number(id) >= 0 && Number(id) < GUESTS).length;
+  const countRoomObelisks = () => OBELISK_ROOM_IDS.filter((id) => Boolean(save.secrets[id])).length;
   const world = new Overworld({ blood, alloc, give, packs: good, foley, parts: readTorusParts(files), solved: Object.keys(save.best).map(Number), heard: save.lore, claimed: save.claimed, roomObelisks: countRoomObelisks(), left: save.world });
   world.furnish(play.renderer.lend());
+  const story = new StoryMachine({
+    save,
+    keep,
+    foley,
+    showSpeech: (_speech, text, speaker) => {
+      badgeKey = "";
+      setText(ui.aloud, `${SPEAKERS[speaker] ?? speaker}: ${text}`);
+    },
+    showWhisper: (speaker, text, duration) => showLine(SPEAKERS[speaker] ?? speaker, text, speaker, duration),
+  });
+  story.resetWrapOrigin(world.state[0], world.state[1]);
+  story.snapshotBoulders(world.view.things, world.state[22] | 0);
+  play.onTurn = (turn) => {
+    if (!outside && !shared) story.onRoomTurn({ ...turn, room: play.room });
+  };
+  const syncMusic = () => {
+    const awakeCount = world.world.stars.filter((_, i) => world.isAwake(i)).length;
+    foley.setSpirit(spiritOf(awakeCount, world.unfoldedDawn));
+    foley.setLand(outside ? world.here : (play.lands[0] ?? 0));
+  };
+  let spireSteps = 0;
+  /** Whether an outer Sanctuary is open: requires 1 standalone single star of its matching land (migration-safe if already visited/awakened). */
+  const isVaultUnlocked = (v) => {
+    if (!v) return false;
+    const land = OUTER_SANCTUARIES[`${v.col},${v.row}`];
+    if (land === undefined) return true;
+    if (v.stars.some((starIdx) => save.best[world.world.stars[starIdx].room] || world.isKnown(starIdx))) return true;
+    return world.world.stars.some((s) => s.land === land && world.world.floorAt(s.col, s.row) !== SANCTUARY && Boolean(save.best[s.room]));
+  };
   /** Where one is: out in the world, or down in a room. And the way between the two, as { down, t, then }, while on it. */
   let outside = true, passage = null, chart = false;
 
@@ -158,7 +193,7 @@ async function start() {
 
   // ---- What stands round the island ----
 
-  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "act", "act-finale", "pins", "badges", "crest", "mist", "whisper", "words", "hush", "book", "page", "shut", "shared", "remix", "onward", "notice", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder"].map((id) => [id, $(`#${id}`)]));
+  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "toggle-lines", "lines-state", "act", "act-finale", "pins", "badges", "crest", "mist", "whisper", "words", "speaker", "hush", "book", "page", "book-footer", "full-sights", "shut", "shared", "remix", "onward", "notice", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder"].map((id) => [id, $(`#${id}`)]));
 
   /** Unboxed Land Crest + Serif Title flourish when crossing into a new Land or entering a Sanctuary. */
   let crestTimer = 0, lastLand = -1;
@@ -175,6 +210,7 @@ async function start() {
   let badgeKey = "";
   function updateBadges(state) {
     const items = [];
+    const speeches = [];
     const wide = canvas.clientWidth, high = canvas.clientHeight;
     const minY = Math.max(ui.top.offsetHeight + 36, 86);
     const maxY = Math.max(minY + 10, high - ui.bottom.offsetHeight - 62);
@@ -185,6 +221,13 @@ async function start() {
       const y = Math.min(Math.max((1 - sy) / 2 * high, minY), maxY);
       items.push({ x, y, label, key, cls });
     };
+    const projectSpeech = (worldPt, speaker, text) => {
+      const [sx, sy] = apply(outside ? world.camera.view : camera.view, worldPt);
+      const halfW = Math.min(132, Math.max(90, wide * 0.34));
+      const x = Math.min(Math.max((sx + 1) / 2 * wide, halfW + 10), Math.max(halfW + 10, wide - halfW - 10));
+      const y = Math.min(Math.max((1 - sy) / 2 * high, Math.max(ui.top.offsetHeight + 68, 118)), Math.max(128, high - ui.bottom.offsetHeight - 54));
+      speeches.push({ x, y, speaker, text });
+    };
     const blocked = Boolean(passage || vault || !ui.book.hidden || !ui.drawer.hidden || chart);
     if (!blocked) {
       if (outside) {
@@ -192,7 +235,7 @@ async function start() {
         if (ws[12] > 0) project([col, foot + 1.05, row], "Reflect", "E", "echo");
         else if (ws[9] === 1 && world.star >= 0) project([col, foot + 1.08, row], titles[world.world.stars[world.star].room] ?? "Enter", "↵");
         else if (ws[9] === 2) project([col, foot + 1.05, row], "Turn bridge", "F", "fold");
-        else if (world.vault) project([col, foot + 1.25, row], nameOfVault(world.vault), "↵");
+        else if (world.vault) project([col, foot + 1.25, row], nameOfVault(world.vault), isVaultUnlocked(world.vault) ? "↵" : "🔒");
         if (ws[9] === 1 && world.star >= 0 && world.world.stars[world.star].room === 11 && world.zeroSeamUnlocked && titles[ZERO_SEAM_SLOT]) {
           project([col, foot + 1.56, row], "The Zero Seam", "X", "fold");
         }
@@ -205,20 +248,45 @@ async function start() {
         if (play.room?.foldMode && island && !save.best[current] && state[3] < 4) {
           project([island.hinge, 0.72, 0], state[1] ? "Unfold" : "Fold", "F", "fold");
         }
+        const sp = story.speech;
+        if (sp && performance.now() < sp.until && island) {
+          if (sp.isEcho && shores[0] > 0.5) {
+            projectSpeech([shores[1] - island.half[0], 1.18, shores[2] - island.half[1]], sp.speaker, sp.text);
+          } else {
+            const who = sp.who ?? (state[2] | 0);
+            const cat = 16 + who * 6;
+            if (state[cat] === 1) projectSpeech([state[cat + 1] - island.half[0], 1.24 + state[cat + 3], state[cat + 2] - island.half[1]], sp.speaker, sp.text);
+          }
+        } else if (sp && performance.now() >= sp.until) {
+          story.speech = null;
+        }
       }
     }
-    const nextKey = items.map((b) => `${b.label}:${b.key}:${b.x.toFixed(0)}:${b.y.toFixed(0)}`).join("|");
+    const nextKey = items.map((b) => `${b.label}:${b.key}:${b.x.toFixed(0)}:${b.y.toFixed(0)}`).join("|")
+      + "||" + speeches.map((s) => `${s.speaker}:${s.text}:${s.x.toFixed(0)}:${s.y.toFixed(0)}`).join("|");
     if (nextKey === badgeKey) return;
     badgeKey = nextKey;
-    ui.badges.replaceChildren(...items.map(({ x, y, label, key, cls }) => {
-      const el = document.createElement("div");
-      el.className = `badge ${cls}`.trim();
-      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
-      const k = document.createElement("kbd");
-      k.textContent = key;
-      el.append(k, document.createTextNode(label));
-      return el;
-    }));
+    ui.badges.replaceChildren(
+      ...items.map(({ x, y, label, key, cls }) => {
+        const el = document.createElement("div");
+        el.className = `badge ${cls}`.trim();
+        el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+        const k = document.createElement("kbd");
+        k.textContent = key;
+        el.append(k, document.createTextNode(label));
+        return el;
+      }),
+      ...speeches.map(({ x, y, speaker, text }) => {
+        const el = document.createElement("div");
+        el.className = "speech";
+        el.dataset.speaker = speaker;
+        el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+        const who = document.createElement("b");
+        who.textContent = SPEAKERS[speaker] ?? speaker;
+        el.append(who, document.createTextNode(`“${text}”`));
+        return el;
+      }),
+    );
   }
   // Six rooms to a line in the Atlas itself, and a chapter for each constellation.
   const buttons = new Map();
@@ -246,6 +314,7 @@ async function start() {
   const isMystery = (id) => Boolean(secrets.has(id) && save.best[id] && !save.secrets[id]);
   function showRibbon() {
     world.renderer.stage.uncharted = new Set(world.world.vaults.filter(({ stars }) => stars.some((star) => isMystery(world.world.stars[star].room))).map(({ cell }) => cell));
+    world.renderer.stage.sealedVaults = new Set(world.world.vaults.filter((v) => v.stars.length && !isVaultUnlocked(v)).map(({ cell }) => cell));
     for (const [id, button] of buttons) {
       const done = Boolean(save.best[id]), star = world.world.stars.findIndex(({ room }) => room === id), open = done || star < 0 || world.isKnown(star);
       button.classList.toggle("done", done);
@@ -267,9 +336,24 @@ async function start() {
     ui["wave-in"].style.display = save.sound === "muted" ? "none" : "";
     ui["wave-out"].style.display = save.sound === "full" ? "" : "none";
     ui.cross.style.display = save.sound === "muted" ? "" : "none";
+    setText(ui["lines-state"], save.lines ? "On" : "Off");
+    ui["toggle-lines"].setAttribute("aria-pressed", save.lines);
+    ui["full-sights"].checked = Boolean(save.fullSights);
     play.renderer.crisp = world.renderer.crisp = pace.crisp = save.crisp;
     foley.setMode(save.sound);
   }
+  ui["toggle-lines"].addEventListener("click", () => {
+    save.lines = !save.lines;
+    if (!save.lines) story.clearTimers();
+    keep();
+    badgeKey = "";
+    showSettings();
+  });
+  ui["full-sights"].addEventListener("change", () => {
+    save.fullSights = ui["full-sights"].checked;
+    keep();
+    if (!ui.book.hidden) renderJournal();
+  });
   ui.visuals.addEventListener("click", () => { save.crisp = !save.crisp; keep(); pace.fresh(); showSettings(); });
   ui.sound.addEventListener("click", () => {
     save.sound = SOUND_MODES[(SOUND_MODES.indexOf(save.sound) + 1) % SOUND_MODES.length];
@@ -279,7 +363,10 @@ async function start() {
     showSettings();
   });
   ui.undo.addEventListener("click", () => (outside ? world.undo() : send(UNDO)));
-  ui.reset.addEventListener("click", () => (outside ? world.reset() : send(RESET)));
+  ui.reset.addEventListener("click", () => {
+    if (outside) { world.reset(); story.resetWrapOrigin(world.state[0], world.state[1]); }
+    else send(RESET);
+  });
   ui.again.addEventListener("click", () => { send(RESET); canvas.focus({ preventScroll: true }); });
   ui.fold.addEventListener("click", () => send(FOLD));
   ui.reflect.addEventListener("click", (event) => { if (outside) world.reflect(); else send(REFLECT); if (event.detail > 0) canvas.focus({ preventScroll: true }); });
@@ -412,7 +499,16 @@ async function start() {
     if (!outside || passage || chart) return;
     if (world.star >= 0) enter(world.world.stars[world.star].room);
     else if (world.state[9] === 2) world.turnBridge();
-    else if (world.vault) openVault(world.vault);
+    else if (world.vault) {
+      if (!isVaultUnlocked(world.vault)) {
+        const land = OUTER_SANCTUARIES[`${world.vault.col},${world.vault.row}`];
+        foley.unlock();
+        foley.play(DEEDS.DULL);
+        showLine("Compass Spire", `Wake one star of the ${LANDS[land]} first.`, "orin", 4600);
+        return;
+      }
+      openVault(world.vault);
+    }
   }
   /** Enters the 6-Obelisk secret finale from the Antipode Arch when unsealed. */
   function actFinale() {
@@ -476,6 +572,8 @@ async function start() {
     // A room that was left half way is as it was.
     const same = play.room && !shared && id === current && !won && readState()[12] === id && readState()[5] !== 1;
     if (same) { play.halt(); shown = ""; } else deal(id);
+    if (!shared) story.enterRoom({ state: readState(), room: play.room });
+    foley.setLand(play.lands[0] ?? 0);
     tidyAddress();
     if (!outside) return;
     foley.play(DEEDS.DIVE);
@@ -486,6 +584,7 @@ async function start() {
   function leave() {
     if (outside || passage) return;
     play.halt();
+    story.leaveRoom();
     tidyAddress();
     ui.won.hidden = ui.shared.hidden = true;
     foley.play(DEEDS.RISE);
@@ -531,16 +630,9 @@ async function start() {
   const starOf = (id) => world.world.stars.find(({ room }) => room === id);
   const sightlines = () => SIGHTS.map((sight, i) => ({ ...sight, i })).filter(({ from, voice, to }) => starOf(to) && (from === undefined ? save.lore.includes(voice) : save.best[from] && starOf(from)));
   const compassOf = (id) => onCompass(starOf(id), world.world);
-  function openBook(open) {
-    if (ui.book.hidden === !open) return;
-    foley.unlock();
-    openDrawer(false);
-    if (open) openVault(null);
-    ui.book.hidden = !open;
-    ui.journal.setAttribute("aria-expanded", open);
-    if (!open) return void canvas.focus({ preventScroll: true });
-    ui.whisper.hidden = true;
-    const lines = sightlines().map(({ i, from, voice, to, law, note }) => ({
+  function renderJournal() {
+    const earned = sightlines();
+    const lines = earned.map(({ i, from, voice, to, law, note }) => ({
       law, note, fresh: !save.sighted.includes(i), claimed: from === undefined ? save.claimed.length > 0 : Boolean(save.secrets[to]),
       from: from === undefined ? LETTERS[voice].at : compassOf(from), to: compassOf(to),
       lesson: from === undefined ? LETTERS[voice].name : `${numeral(from)} ${titles[from]}`, goal: from === undefined ? VAULTS["19,18"] : `${numeral(to)} ${titles[to]}`,
@@ -558,7 +650,20 @@ async function start() {
         goal: "The Unfolded Dawn",
       });
     }
-    fillJournal(ui.page, save.lore, save.lore.filter((voice) => !save.read.includes(voice)), lines);
+    ui["book-footer"].hidden = !earned.some(({ from, to }) => !(from === undefined ? save.claimed.length > 0 : Boolean(save.secrets[to])));
+    ui["full-sights"].checked = Boolean(save.fullSights);
+    fillJournal(ui.page, save.lore, save.lore.filter((voice) => !save.read.includes(voice)), lines, Boolean(save.fullSights));
+  }
+  function openBook(open) {
+    if (ui.book.hidden === !open) return;
+    foley.unlock();
+    openDrawer(false);
+    if (open) openVault(null);
+    ui.book.hidden = !open;
+    ui.journal.setAttribute("aria-expanded", open);
+    if (!open) return void canvas.focus({ preventScroll: true });
+    ui.whisper.hidden = true;
+    renderJournal();
     save.read = [...save.lore];
     ui.page.querySelector("li.fresh")?.scrollIntoView({ block: "nearest" });
     save.sighted = sightlines().map(({ i }) => i);
@@ -573,13 +678,19 @@ async function start() {
     ui.menu.setAttribute("aria-expanded", open);
   }
 
-  /** A conch has spoken: its words stand in the margin for a while, and stay in the journal. */
+  /** Shows a dynamic speaker whisper in the footer banner. */
   let hushed = 0;
+  function showLine(speakerLabel, text, speakerKey = "orin", duration = 5600) {
+    setText(ui.words, `“${text}”`);
+    setText(ui.speaker, speakerLabel);
+    ui.whisper.dataset.speaker = speakerKey;
+    ui.whisper.hidden = false;
+    hushed = performance.now() + duration;
+    setText(ui.aloud, `${speakerLabel}. ${text}`);
+  }
   function whisper(voice) {
     const { name, text } = LETTERS[voice];
-    setText(ui.words, `“${text}”`);
-    ui.whisper.hidden = false;
-    hushed = performance.now() + 5000 + text.length * 62;
+    showLine(SPEAKERS.orin, text, "orin", 5000 + text.length * 62);
     if (save.lore.includes(voice)) return;
     save.lore.push(voice);
     ui.journal.classList.add("news");
@@ -598,9 +709,14 @@ async function start() {
   spire.style.margin = "-46px 0 0 -28px";
   spire.addEventListener("click", () => travel(-1));
   const you = document.createElement("i");
-  ui.pins.append(spire, you);
+  const antiStatus = document.createElement("div");
+  antiStatus.id = "anti-status";
+  antiStatus.hidden = true;
+  antiStatus.innerHTML = '<i class="dot" data-land="0"></i><i class="dot" data-land="1"></i><i class="dot" data-land="2"></i><i class="dot" data-land="3"></i><i class="gate"></i><span class="obs" hidden></span>';
+  ui.pins.append(spire, you, antiStatus);
   function travel(star) {
     if (!chart || !world.travel(star)) return void foley.play(DEEDS.BUMP);
+    story.resetWrapOrigin(world.state[0], world.state[1]);
     openMap(false);
     canvas.focus({ preventScroll: true });
   }
@@ -618,6 +734,19 @@ async function start() {
       if (button.title !== label) { button.title = label; button.setAttribute("aria-label", label); }
       put(button, own, is ? 1.6 : 0.6);
     }
+    const anti = world.world.stars.find((s) => s.sealed);
+    antiStatus.hidden = !anti;
+    if (anti) {
+      const landsBits = world.state[18] | 0;
+      for (const dot of antiStatus.querySelectorAll(".dot")) dot.classList.toggle("lit", Boolean((landsBits >> Number(dot.dataset.land)) & 1));
+      const gate = antiStatus.querySelector(".gate"), gateLit = (landsBits & 16) !== 0;
+      gate.classList.toggle("lit", gateLit);
+      gate.classList.toggle("need", (landsBits & 31) === 15);
+      const obs = antiStatus.querySelector(".obs"), countObs = world.obelisksClaimed, showObs = countObs > 0 || world.isAwake(world.world.stars.indexOf(anti));
+      obs.hidden = !showObs;
+      if (showObs) setText(obs, `${countObs}/6`);
+      put(antiStatus, anti, 0.6);
+    }
     put(spire, world.world.home, 0.2);
     put(you, { col: world.state[0], row: world.state[1] }, 0.2);
   }
@@ -626,6 +755,16 @@ async function start() {
   /** Everything round the picture that follows from where the Cartographer stands. */
   function showWorld(events) {
     const { state } = world, awake = world.world.stars.filter((_, i) => world.isAwake(i)).length;
+    // Trigger Master Orin's opening Compass Spire whisper after the player's first 2-3 steps.
+    if ((events & DEEDS.STEP) && !save.lore.includes(0) && !world.isHeard(0)) {
+      spireSteps++;
+      if (spireSteps >= 2) {
+        blood.torus_hear(world.handle, 0);
+        foley.play(DEEDS.VOICE);
+        whisper(0);
+        stash();
+      }
+    }
     // Goes by what was heard, and not by where one stands: a frame can be long enough to have walked on.
     if (events & DEEDS.VOICE) world.world.conches.forEach(({ voice }, i) => { if (world.isHeard(i) && !save.lore.includes(voice)) whisper(voice); });
     if (events & DEEDS.CLAIM) {
@@ -633,13 +772,24 @@ async function start() {
       keep();
       notify("✦ An Ancient Obelisk is claimed, on ground that no road leads to.");
     }
-    // Whoever steps into a Sanctuary sees its sky at once.
+    story.onWorldTick({ events, state, things: world.view.things, world: world.world });
+    // Whoever steps into a Sanctuary sees its sky at once (or hears a gentle prompt if sealed).
     if (!state[5] && !passage && state[8] !== stood) {
-      if (stood >= 0 && world.vault && !chart) openVault(world.vault);
+      if (stood >= 0 && world.vault && !chart) {
+        if (isVaultUnlocked(world.vault)) openVault(world.vault);
+        else {
+          const land = OUTER_SANCTUARIES[`${world.vault.col},${world.vault.row}`];
+          foley.play(DEEDS.DULL);
+          showLine("Compass Spire", `Wake one star of the ${LANDS[land]} first.`, "orin", 4600);
+        }
+      }
       stood = state[8];
     }
     const hereLand = world.here;
-    if (lastLand >= 0 && hereLand !== lastLand && !chart && !passage && !vault) showCrest(hereLand, LANDS[hereLand]);
+    if (lastLand >= 0 && hereLand !== lastLand) {
+      foley.setLand(hereLand);
+      if (!chart && !passage && !vault) showCrest(hereLand, LANDS[hereLand]);
+    }
     lastLand = hereLand;
     if (!ui.whisper.hidden && performance.now() > hushed) ui.whisper.hidden = true;
     // Kept as soon as everything has come to rest, and at once if something was found.
@@ -676,10 +826,11 @@ async function start() {
       ui.act.setAttribute("aria-label", `Enter room ${numeral(id)}, ${titles[id]}${atAntipode && !finaleOpen && world.isAwake(star) ? ` (${obelisks} of 6 Obelisks claimed toward the Zero Seam)` : ""}`);
       if (before) setText(ui.aloud, atAntipode && world.isAwake(star) && !finaleOpen ? `Antipode Arch: ${obelisks} of 6 Ancient Obelisks claimed` : `A Star-Blossom: room ${numeral(id)}, ${titles[id]}`);
     } else if (inside) {
-      ui.act.classList.toggle("waking", inside.stars.some((i) => !world.isAwake(i)));
+      const unlocked = isVaultUnlocked(inside);
+      ui.act.classList.toggle("waking", unlocked && inside.stars.some((i) => !world.isAwake(i)));
       setText(ui.act.children[1], nameOfVault(inside));
-      setText(ui.act.children[2], "Enter");
-      ui.act.setAttribute("aria-label", `Look at the constellation of ${nameOfVault(inside)}`);
+      setText(ui.act.children[2], unlocked ? "Enter" : "Sealed");
+      ui.act.setAttribute("aria-label", unlocked ? `Look at the constellation of ${nameOfVault(inside)}` : `${nameOfVault(inside)} is sealed. Wake one star of the ${LANDS[OUTER_SANCTUARIES[`${inside.col},${inside.row}`]]} first.`);
     } else if (hinge) {
       ui.act.classList.remove("waking");
       setText(ui.act.children[1], "Turn the bridge");
@@ -708,16 +859,26 @@ async function start() {
     const  own = id >= 0 && id < GUESTS, first = own && !save.best[id];
     if (own && !(save.best[id] <= moves)) { save.best[id] = moves; keep(); }
     // Its star wakes, out in the world.
-    if (own && world.awaken(id)) stash();
+    if (own && world.awaken(id)) { stash(); syncMusic(); }
     showRibbon();
     const done = (rooms) => rooms.every((room) => save.best[room]);
     const finale = own && id === ZERO_SEAM_SLOT;
-    const whole = own && (id === count - 1 && done(chapters[0].rooms) || first && done(atlas));
-    setText($("#won-title"), finale ? "The Zero Seam holds" : whole ? "The Atlas is whole again" : own ? "The star is awake" : "The way is open");
+    const isTwelve = own && id === 11;
+    const allDone = own && done(atlas);
+    const remainingObs = Math.max(0, 6 - world.obelisksClaimed);
+    const wonTitle = finale ? "The Zero Seam holds"
+      : allDone ? "The Atlas is whole again"
+      : isTwelve ? "The four roads meet"
+      : own ? "The star is awake"
+      : "The way is open";
+    setText($("#won-title"), wonTitle);
     const sight = first && SIGHTS.some(({ from }) => from === id);
     if (sight || finale) ui.journal.classList.add("news");
     setText(ui.tally, `${ui.name.textContent} in ${moves} ${moves === 1 ? "move" : "moves"}`);
-    setText(ui.more, finale ? "Master Orin's final Concord awaits across the Unfolded Dawn" : own && isMystery(id) ? "✦ Uncharted Mystery: something here is still untouched" : sight ? "A new sightline is inked in your journal" : "");
+    const moreText = finale ? "Master Orin's final Concord awaits across the Unfolded Dawn"
+      : isTwelve && !allDone ? (remainingObs === 0 ? "The Zero Seam awaits at the Antipode" : `Yet the Antipode still holds ${remainingObs === 6 ? "six" : remainingObs} empty ${remainingObs === 1 ? "socket" : "sockets"}`)
+      : sight ? "A new sightline is inked in your journal" : "";
+    setText(ui.more, moreText);
     present(moves);
   }
   /** The other way out: it wakes no star, and is kept apart from what does. */
@@ -778,7 +939,7 @@ async function start() {
       } else if (key === "x") actFinale();
       else if (key === "e") world.reflect();
       else if (key === "z" || key === "backspace") world.undo();
-      else if (key === "r") world.reset();
+      else if (key === "r") { world.reset(); story.resetWrapOrigin(world.state[0], world.state[1]); }
       return;
     }
     if (key === "v") { if (!event.repeat) camera.look(!camera.overhead); return; }
@@ -844,7 +1005,17 @@ async function start() {
     openDrawer(false);
     if (!outside) return play.tap(at(event));
     if (chart) return void foley.unlock();
-    if (world.tap(at(event), canvas.clientWidth, canvas.clientHeight)) act();
+    const tapped = world.tap(at(event), canvas.clientWidth, canvas.clientHeight);
+    if (tapped && typeof tapped === "object" && tapped.type === "conch") {
+      if (!world.isHeard(tapped.index)) {
+        blood.torus_hear(world.handle, tapped.index);
+        foley.play(DEEDS.VOICE);
+        whisper(tapped.voice);
+        stash();
+      } else {
+        whisper(tapped.voice);
+      }
+    } else if (tapped) act();
   });
   canvas.addEventListener("pointercancel", (event) => { fingers.delete(event.pointerId); spread = 0; });
   canvas.addEventListener("pointerleave", () => { play.renderer.stage.hover = world.renderer.stage.hover = null; });
@@ -893,11 +1064,11 @@ async function start() {
     place = "";
     // Back in the Sanctuary that one went down from, its sky shows what has changed.
     if (!down && current === ZERO_SEAM_SLOT && world.unfoldedDawn) {
-      foley.setSpirit(5);
+      syncMusic();
       showCrest(0, "The Unfolded Dawn");
       if (!save.lore.includes(8)) { whisper(8); stash(); }
     }
-    if (!down && world.vault && roomsOf(world.vault).includes(current)) openVault(world.vault);
+    if (!down && world.vault && isVaultUnlocked(world.vault) && roomsOf(world.vault).includes(current)) openVault(world.vault);
   }
   function frame(now) {
     const ms = Math.max(now - previous, 0);
@@ -942,12 +1113,13 @@ async function start() {
     requestAnimationFrame(frame);
   }
 
-  Object.assign(glimpse, { blood, game, camera, readState, play, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, openVault, vault: () => vault, sightlines, save, links, outside: () => outside, busy: () => Boolean(passage),
+  Object.assign(glimpse, { blood, game, camera, readState, play, story, roman, isVaultUnlocked, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, openVault, vault: () => vault, sightlines, save, links, outside: () => outside, busy: () => Boolean(passage),
     deal: (id) => { if (outside) { deal(id); passage = null; world.camera.dive = null; cross(false); } else deal(id); }, draw: () => play.renderer.draw(camera, clock), size: () => [canvas.width, canvas.height], stage: () => play.renderer.stage,
     /** Deals a room from the bytes of any FOLD file. */
     deck(file) { const ok = play.deal(file); if (ok) show(); return ok; } });
   showSettings();
-  if (world.unfoldedDawn) foley.setSpirit(5);
+  showRibbon();
+  syncMusic();
   if (save.lore.some((voice) => !save.read.includes(voice)) || sightlines().some(({ i }) => !save.sighted.includes(i))) ui.journal.classList.add("news");
   try { const kept = localStorage.getItem(GUEST_KEY); if (kept) welcome(toBytes(kept)); } catch { /* Unreadable: the shelf starts empty. */ }
   showGuests();

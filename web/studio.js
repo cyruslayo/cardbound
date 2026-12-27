@@ -9,10 +9,10 @@ import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
 import { loadGlb } from "./gl_gltf.js";
 import { apply } from "./gl_math.js";
 import { ASKING, CAST, CHOOSE, CYCLE, FOLD, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
+import { PACKS, roman } from "./packs/manifest.js";
 import { FLOORS, LANDS, THINGS } from "./studio_icons.js";
 
-const PACKS = ["constellation_01", "constellation_02", "constellation_03"], FIRST_SLOT = 12, EMITTER = 6, WALL = 2, MOST_UNDO = 200;
-const roman = (n) => "X".repeat(Math.floor(n / 10)) + ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"][n % 10];
+const FIRST_SLOT = 12, EMITTER = 6, WALL = 2, MOST_UNDO = 200;
 const $ = (selector) => document.querySelector(selector), canvas = $("#island");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const setText = (element, text) => { if (element.textContent !== text) element.textContent = text; };
@@ -672,7 +672,7 @@ async function start() {
   redraw();
   camera.look(false);
   margins();
-  Object.assign(glimpse, { play, camera, links, draft: () => draft, verdict: () => verdict, testing: () => testing, folded: () => folded, size: () => [canvas.width, canvas.height], draw: () => play.renderer.draw(camera, clock), redraw,
+  Object.assign(glimpse, { play, camera, links, roman, draft: () => draft, verdict: () => verdict, testing: () => testing, folded: () => folded, size: () => [canvas.width, canvas.height], draw: () => play.renderer.draw(camera, clock), redraw,
     /** Where the middle of a cell is on the page. */
     where: (col, row, high = 0) => { const [x, y] = point(col - (draft.width - 1) / 2, high, row - (draft.height - 1) / 2).split(" ").map(Number), box = canvas.getBoundingClientRect(); return [x + box.left, y + box.top]; } });
   requestAnimationFrame(frame);

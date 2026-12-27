@@ -1,0 +1,51 @@
+{
+  "numeral": "XXXIV",
+  "slot": 33,
+  "title": "Held by Paper",
+  "sanctuary": "prism",
+  "idea": "I'm not covering the river to cross it — folding the Paper Citadel flap drops a stone dam onto the eastern bend, holding the Raft still beneath the Exit dock while the river current carries Vesper safely around the loop instead of overshooting.",
+  "front": [
+    "____~_____",
+    "____~X__.#",
+    "_.__>>v_..",
+    "_..R^#v_..",
+    "_..~<<<~..",
+    "_.C.__~___",
+    "__________"
+  ],
+  "lands": [
+    "1111311100",
+    "1111311100",
+    "1111333000",
+    "1113313000",
+    "1113333300",
+    "1111113100",
+    "1111111100"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "__",
+      "_.",
+      "#.",
+      "__",
+      "__",
+      "__",
+      "__"
+    ],
+    "lands": [
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00"
+    ]
+  },
+  "star": {
+    "col": 11,
+    "row": 13,
+    "land": 1
+  }
+}

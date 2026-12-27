@@ -7,7 +7,7 @@ import { apply } from "./gl_math.js";
 
 export const UNDO = 5, RESET = 6, FOLD = 7, REFLECT = 8, CYCLE = 9, CHOOSE = 10;
 export const KEYS = { w: 1, arrowup: 1, d: 2, arrowright: 2, s: 3, arrowdown: 3, a: 4, arrowleft: 4, z: UNDO, backspace: UNDO, r: RESET, f: FOLD, " ": FOLD, e: REFLECT, tab: CYCLE, 1: 10, 2: 11, 3: 12 };
-export const CAST = [{ name: "Cartographer", ring: "#c8922e" }, { name: "Iron Mason", ring: "#d9601a" }, { name: "Glass Wraith", ring: "#1593a8" }];
+export const CAST = [{ name: "Vesper", ring: "#c8922e" }, { name: "Iron Mason", ring: "#d9601a" }, { name: "Glass Wraith", ring: "#1593a8" }];
 /** What asking a mirror would do, by what `folded_read_shores` calls it. */
 export const ASKING = ["", "Reflect", "Call Echo", "Release Echo"];
 const LANDS = ["Paper Citadel", "Prism Canyons", "Mirror Archipelago", "Tiderunner Shoals"];
@@ -76,10 +76,14 @@ export class RoomPlay {
   get winKind() { return this.blood.folded_win_kind(this.game); }
   /** Whether there is a Standing Mirror about, whose button needs its place. */
   mirrored = false;
+  /** Optional callback fired on non-zero room turn events (disabled in Studio). */
+  onTurn = null;
   renderer = null;
   #floats;
   #tides;
   #bytes;
+  #before = null;
+  #litSnap = null;
 
   constructor({ blood, alloc, give, foley, camera, canvas }) {
     Object.assign(this, { blood, give, foley, camera, canvas, game: blood.folded_init(0n) });
@@ -124,7 +128,52 @@ export class RoomPlay {
     this.lands = [...new Set([...room.floors, ...room.backs].filter((cell) => floorIn(cell)).map(biomeIn))].sort();
     // The trees of the Archipelago lean out past its edge.
     this.camera.reach = [room.width / 2 + (this.lands.includes(2) ? 0.35 : 0), room.height / 2];
+    this.#before = null;
+    this.#litSnap = this.#snapshotLit(state, room);
     this.halt();
+  }
+
+  #snapshotLit(state, room = this.room) {
+    if (!room) return null;
+    const snap = new Uint8Array(room.width * room.height);
+    for (let row = 0; row < room.height; row++) {
+      for (let col = 0; col < room.width; col++) {
+        snap[row * room.width + col] = state[514 + row * 16 + col] & 15;
+      }
+    }
+    return snap;
+  }
+
+  #captureBefore() {
+    this.#before = { state: this.readState().slice(), shores: this.readShores().slice() };
+  }
+
+  #newlyIlluminated(after, room = this.room) {
+    if (!room) return false;
+    const prev = this.#litSnap;
+    const next = this.#snapshotLit(after, room);
+    this.#litSnap = next;
+    if (!prev) return false;
+    const mirrors = new Set();
+    const propsCount = Math.min(16, after[11] | 0);
+    for (let i = 0; i < propsCount; i++) {
+      const at = 34 + i * 6, kind = after[at] | 0, flags = after[at + 4] | 0;
+      if ((flags & 4) && (kind === 4 || kind === 5 || (kind >= 7 && kind <= 10))) {
+        mirrors.add((Math.round(after[at + 2]) * room.width) + Math.round(after[at + 1]));
+      }
+    }
+    const folded = after[13] === 1;
+    for (let row = 0; row < room.height; row++) {
+      for (let col = 0; col < room.width; col++) {
+        const idx = row * room.width + col;
+        const gained = (next[idx] & ~prev[idx]) !== 0;
+        if (!gained) continue;
+        const back = folded && room.backs ? floorIn(room.backs[idx]) : 0;
+        const f = back || floorIn(room.floors[idx]);
+        if (f === 2 || f === 6 || f === 7 || f === 9 || f === 10 || mirrors.has(idx)) return true;
+      }
+    }
+    return false;
   }
 
   halt() {
@@ -135,6 +184,7 @@ export class RoomPlay {
   send(action) {
     this.halt();
     this.foley.unlock();
+    this.#captureBefore();
     this.blood.folded_input(this.game, action);
   }
 
@@ -205,11 +255,20 @@ export class RoomPlay {
     const { blood, game } = this;
     blood.folded_tick(game, ms);
     const events = blood.folded_take_events(game);
-    if (events) this.foley.play(events);
+    const state = this.readState();
+    if (events) {
+      this.foley.play(events, { wraith: state[2] === 2 });
+      const litChange = this.#newlyIlluminated(state);
+      if (litChange && !(events & (DEEDS.UNDO | DEEDS.RESET | DEEDS.WIN))) this.foley.beamStrike();
+      if (this.onTurn) {
+        const shores = this.readShores();
+        this.onTurn({ events, before: this.#before, after: state, shores });
+      }
+    }
     // A step at a time, and no further once anything out of the ordinary has happened.
     if (events & (DEEDS.LAUNCH | DEEDS.BUMP | DEEDS.REFLECT | DEEDS.SAIL)) this.halt();
-    const state = this.readState();
     if (this.route.length && !state[10]) {
+      this.#captureBefore();
       blood.folded_input(game, this.route.shift());
       return this.readState();
     }

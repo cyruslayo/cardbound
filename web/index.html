@@ -63,6 +63,8 @@
     #drawer { position: absolute; top: 72px; right: var(--side); display: grid; gap: 10px; width: 320px; max-width: calc(100% - 20px); max-height: calc(100% - 150px); overflow: auto; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 14px; background: rgb(255 250 238 / 0.97); box-shadow: 0 10px 40px rgb(35 52 79 / 0.3); animation: settle 0.18s ease-out; }
     #drawer h2 { margin: 0; font: 600 19px/1.2 Georgia, serif; }
     #drawer p { margin: 0; color: var(--soft); font-size: 14px; }
+    #toggle-lines { justify-content: space-between; width: 100%; box-shadow: none; font-size: 14px; }
+    #toggle-lines[aria-pressed="true"] { border-color: #c8922e; background: #fff9e6; }
     #ways { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     #ways .button { box-shadow: none; }
     #ways #classic { grid-column: 1 / -1; }
@@ -101,6 +103,12 @@
     .badge kbd { padding: 0 4px; border: 1px solid rgb(150 116 58 / 0.45); border-radius: 4px; background: rgb(255 255 255 / 0.72); color: #5b421a; font: 700 11px/1.35 "Segoe UI", system-ui, sans-serif; }
     .badge.echo { border-color: rgb(122 70 200 / 0.52); color: #3b2266; }
     .badge.fold { border-color: rgb(184 126 24 / 0.58); color: #533606; }
+    .speech { position: absolute; left: 0; top: 0; max-width: min(260px, calc(100vw - 24px)); padding: 6px 12px 7px; border: 1px solid var(--line); border-left: 3.5px solid #c8922e; border-radius: 6px 12px 12px 12px; background: rgb(255 251 240 / 0.96); color: var(--ink); font: italic 13.5px/1.35 Georgia, serif; box-shadow: 0 4px 16px rgb(20 34 56 / 0.24); transform: translate(-50%, -100%); pointer-events: none; text-wrap: pretty; animation: settle 0.28s ease-out; }
+    .speech[data-speaker="mason"] { border-left-color: #d9601a; }
+    .speech[data-speaker="wraith"] { border-left-color: #1593a8; }
+    .speech[data-speaker="echo"] { border-left-color: #7a46c8; color: #3b2266; }
+    .speech[data-speaker="orin"] { border-left-color: #5aa89c; }
+    .speech b { display: block; margin-bottom: 1px; font: 600 10.5px/1.2 "Segoe UI", system-ui, sans-serif; font-style: normal; letter-spacing: 0.05em; text-transform: uppercase; color: var(--soft); }
     /* Unboxed Land Crest + Serif Title flourish when crossing lands or entering a Sanctuary. */
     #crest { position: absolute; left: 50%; top: clamp(68px, 12vh, 108px); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; opacity: 0; transition: opacity 0.45s ease; z-index: 1; text-align: center; }
     #crest.show { opacity: 1; }
@@ -129,7 +137,21 @@
     #pins button.asleep { border-color: #d77f73; background: #ffe5df; color: #7c2d24; }
     #pins button.spire { border-color: #23344f; background: #23344f; color: #ffe7ae; }
     #pins i { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px; border: 3px solid #fff; border-radius: 50%; background: #1f5fae; box-shadow: 0 0 0 2px rgb(31 95 174 / 0.6), 0 2px 8px rgb(35 52 79 / 0.6); }
+    #anti-status { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 4px; margin: -12px 0 0 20px; padding: 3px 7px; border: 1px solid rgb(150 116 58 / 0.45); border-radius: 999px; background: rgb(255 250 238 / 0.92); box-shadow: 0 2px 8px rgb(35 52 79 / 0.22); pointer-events: none; font: 600 11px/1 "Segoe UI", system-ui, sans-serif; color: #4b3813; }
+    #anti-status .dot { position: static; width: 7px; height: 7px; margin: 0; border: 1px solid rgb(80 60 30 / 0.45); border-radius: 50%; background: rgb(180 165 140 / 0.35); box-shadow: none; }
+    #anti-status .dot.lit[data-land="0"] { background: #e0a125; border-color: #9e6b0c; }
+    #anti-status .dot.lit[data-land="1"] { background: #e06a24; border-color: #8f3c0e; }
+    #anti-status .dot.lit[data-land="2"] { background: #26a89c; border-color: #135e58; }
+    #anti-status .dot.lit[data-land="3"] { background: #4a78c2; border-color: #24457a; }
+    #anti-status .gate { position: static; width: 7px; height: 7px; margin: 0 0 0 1px; border: 1px solid rgb(140 24 28 / 0.55); border-radius: 1px; background: rgb(180 50 50 / 0.16); transform: rotate(45deg); box-shadow: none; }
+    #anti-status .gate.lit { background: #c92a2a; border-color: #7d1515; }
+    #anti-status .gate.need { background: #ff4d4d; animation: twinkle 1.2s ease-in-out infinite; }
+    #anti-status .obs { margin-left: 3px; color: #5b2f9e; font-variant-numeric: tabular-nums; }
     #whisper { position: absolute; left: var(--side); bottom: calc(var(--bar, 60px) + 34px); width: 350px; max-width: calc(100% - 2 * var(--side)); padding: 14px 16px 8px 18px; border: 1px solid var(--line); border-left: 4px solid #5aa89c; border-radius: 4px 14px 14px 4px; background: rgb(255 250 238 / 0.95); box-shadow: 0 6px 24px rgb(35 52 79 / 0.24); animation: settle 0.7s ease-out; }
+    #whisper[data-speaker="vesper"] { border-left-color: #c8922e; }
+    #whisper[data-speaker="mason"] { border-left-color: #d9601a; }
+    #whisper[data-speaker="wraith"] { border-left-color: #1593a8; }
+    #whisper[data-speaker="echo"] { border-left-color: #7a46c8; }
     #whisper p { margin: 0; font: italic 16.500px/1.45 Georgia, serif; }
     #whisper footer { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; color: var(--soft); font-size: 13px; }
     #whisper button { border: 0; background: none; box-shadow: none; }
@@ -137,6 +159,9 @@
     #book header { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 6px 24px; border-bottom: 1px solid rgb(120 88 38 / 0.35); }
     #book h2 { margin: 0; font: 600 23px/1.2 Georgia, serif; }
     #book header button { border: 0; background: none; box-shadow: none; }
+    #book footer { display: flex; align-items: center; justify-content: flex-end; padding: 8px 24px 12px; border-top: 1px solid rgb(120 88 38 / 0.24); }
+    #sight-toggle { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: #6f5a30; cursor: pointer; user-select: none; }
+    #sight-toggle input { width: 15px; height: 15px; accent-color: #c08a2c; cursor: pointer; }
     #page { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 22px; flex: 1; min-height: 0; padding: 18px 24px; outline-offset: -4px; }
     #page, #page ol { scrollbar-color: #b79a5f transparent; }
     #page ol { margin: 0; padding: 0 6px 0 0; overflow: auto; list-style: none; }
@@ -193,6 +218,7 @@
     #sky small { color: #6f5a30; font-size: 13px; }
     #sky .gem { color: #6a3cb4; font-weight: 600; }
     #sky .claimed .ring::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 18px; height: 28px; background: linear-gradient(100deg, #b98af4 48%, #7a43cc 52%); clip-path: polygon(50% 0, 88% 26%, 74% 100%, 26% 100%, 12% 26%); }
+    #sky .mystery .ring { box-shadow: 0 0 0 4px rgb(150 100 230 / 0.28), 0 0 22px rgb(138 85 220 / 0.48); }
     #sky em { margin-top: 4px; padding: 3px 12px 4px; border-radius: 13px; background: #6a3cb4; color: #fff; font: 600 13px/1.3 "Segoe UI", system-ui, sans-serif; white-space: nowrap; animation: beckon 1.900s ease-in-out infinite; }
     @keyframes beckon { 50% { background: #8a55dc; box-shadow: 0 0 0 5px rgb(150 100 230 / 0.28), 0 0 18px rgb(150 100 230 / 0.6); } }
     #parchment footer { position: relative; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 30px; padding: 0 20px 16px; color: #7a6233; font-variant-numeric: tabular-nums; }
@@ -211,6 +237,7 @@
     #page .sight.finale { border-left-color: #d99b1e; background: linear-gradient(90deg, rgb(255 232 168 / 0.38), transparent); border-radius: 0 8px 8px 0; padding: 8px 12px 8px 16px; }
     #page .sight.finale h3 { color: #7e4e06; }
     .web .insight { fill: none; stroke: #e39a0f; stroke-width: 1.150; stroke-linecap: round; filter: drop-shadow(0 0 0.8px #ffd76e); }
+    .web .insight.stub { stroke-dasharray: 2 1.4; opacity: 0.82; }
     .web .insight.fresh { stroke-dasharray: 1; animation: ink 1.600s 0.25s ease-in-out backwards; }
     @keyframes ink { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
     .web .lesson { fill: #ffd257; stroke: #8a5a0c; stroke-width: 0.500; }
@@ -324,11 +351,12 @@
     </div>
   </footer>
   <div id="notice" role="status" hidden><p id="news"></p><button type="button" id="dismiss" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <aside id="whisper" role="status" hidden><p id="words"></p><footer><span>Master Orin, to Vesper</span><button type="button" id="hush" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></footer></aside>
+  <aside id="whisper" role="status" hidden><p id="words"></p><footer><span id="speaker">Master Orin, to Vesper</span><button type="button" id="hush" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></footer></aside>
   <aside id="drawer" aria-label="Rooms and the Classic Atlas" hidden>
     <h2>Rooms</h2>
     <p>Any that you have stood before is open to you from here.</p>
     <nav id="ribbon" aria-label="Rooms"></nav>
+    <button type="button" id="toggle-lines" aria-pressed="true"><span>Companion Lines</span><strong id="lines-state">On</strong></button>
     <section id="shelf" aria-labelledby="shelf-title">
       <h3 id="shelf-title">Brought along</h3>
       <div id="guests" hidden></div>
@@ -351,29 +379,32 @@
   <section id="book" role="dialog" aria-labelledby="book-title" hidden>
     <header><h2 id="book-title">Cartographer’s Journal</h2><button type="button" id="shut" aria-label="Close the journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
     <div id="page" tabindex="0"></div>
+    <footer id="book-footer" hidden><label id="sight-toggle"><input type="checkbox" id="full-sights"> Show full sightlines</label></footer>
   </section>
   <div id="trouble" hidden><div><h2>The island did not appear</h2><p id="reason">One of the game's files did not arrive. Check that the local server is running, then reload the page.</p><p><a class="button" href="classic.html">Open the Classic Sunken Atlas</a></p></div></div>
   <p id="aloud" class="aloud" role="status"></p>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=36",
-    "./fold_file.js": "./fold_file.js?v=36",
-    "./gl_animator.js": "./gl_animator.js?v=36",
-    "./gl_camera.js": "./gl_camera.js?v=36",
-    "./gl_folded.js": "./gl_folded.js?v=36",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=36",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=36",
-    "./gl_gltf.js": "./gl_gltf.js?v=36",
-    "./gl_math.js": "./gl_math.js?v=36",
-    "./gl_meshes.js": "./gl_meshes.js?v=36",
-    "./gl_shaders.js": "./gl_shaders.js?v=36",
-    "./gl_torus.js": "./gl_torus.js?v=36",
-    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=36",
-    "./journal_folded.js": "./journal_folded.js?v=36",
-    "./overworld.js": "./overworld.js?v=36",
-    "./room_play.js": "./room_play.js?v=36",
-    "./sanctuary.js": "./sanctuary.js?v=36"
+    "./audio.js": "./audio.js?v=37",
+    "./fold_file.js": "./fold_file.js?v=37",
+    "./gl_animator.js": "./gl_animator.js?v=37",
+    "./gl_camera.js": "./gl_camera.js?v=37",
+    "./gl_folded.js": "./gl_folded.js?v=37",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=37",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=37",
+    "./gl_gltf.js": "./gl_gltf.js?v=37",
+    "./gl_math.js": "./gl_math.js?v=37",
+    "./gl_meshes.js": "./gl_meshes.js?v=37",
+    "./gl_shaders.js": "./gl_shaders.js?v=37",
+    "./gl_torus.js": "./gl_torus.js?v=37",
+    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=37",
+    "./journal_folded.js": "./journal_folded.js?v=37",
+    "./overworld.js": "./overworld.js?v=37",
+    "./packs/manifest.js": "./packs/manifest.js?v=37",
+    "./room_play.js": "./room_play.js?v=37",
+    "./sanctuary.js": "./sanctuary.js?v=37",
+    "./story.js": "./story.js?v=37"
   } }</script>
-  <script type="module" src="./folded.js?v=36" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./folded.js?v=37" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

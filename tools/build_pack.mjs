@@ -13,10 +13,11 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fromDrawing, writePack, writeRoom } from "../web/fold_file.js";
+import { PACK_TITLES } from "../web/packs/manifest.js";
 
 const args = process.argv.slice(2), check = args.includes("--check"), name = args.find((arg) => !arg.startsWith("--")) ?? "constellation_01";
 const root = new URL("../", import.meta.url), at = (path) => fileURLToPath(new URL(path, root));
-const TITLES = { constellation_01: "Constellation Wave 1", constellation_02: "Constellation Wave 2", constellation_03: "Constellation Wave 3" }, VERIFIED = 2, ROOM = 65536;
+const VERIFIED = 2, ROOM = 65536;
 
 const blood = (await WebAssembly.instantiate(readFileSync(at("web/cardbound.wasm")), {})).instance.exports;
 blood.__wasm_call_ctors?.();
@@ -35,7 +36,7 @@ const rooms = sources.map((source) => {
   if (code !== Buffer.from(file).toString("base64url")) fail(`${source.numeral} has another code in Blood than here`);
   return { ...source, file, code, par, secret, states, dead };
 });
-const pack = writePack(TITLES[name] ?? name, rooms, rooms.filter(({ star }) => star).map(({ star, slot }) => ({ ...star, slot })));
+const pack = writePack(PACK_TITLES[name] ?? name, rooms, rooms.filter(({ star }) => star).map(({ star, slot }) => ({ ...star, slot })));
 const fault = blood.folded_pack_fault(...give(pack));
 if (fault) fail(`Blood refuses the pack: fault ${fault & 255}, in room or star ${fault >> 8}`);
 
@@ -79,4 +80,4 @@ for (const [path, bytes] of targets) {
     writeFileSync(at(path), bytes);
   }
 }
-if (!args.includes("--no-tests")) execFileSync("blood", ["test", "-k", (TITLES[name] ?? name).replace("Constellation ", "")], { cwd: at("core"), stdio: "inherit" });
+if (!args.includes("--no-tests")) execFileSync("blood", ["test", "-k", (PACK_TITLES[name] ?? name).replace("Constellation ", "")], { cwd: at("core"), stdio: "inherit" });
