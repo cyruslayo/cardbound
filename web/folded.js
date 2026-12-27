@@ -7,11 +7,24 @@ import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
 import { loadGlb } from "./gl_gltf.js";
 import { apply } from "./gl_math.js";
 
-const UNDO = 5, RESET = 6, FOLD = 7, CYCLE = 9, CHOOSE = 10;
-const KEYS = { w: 1, arrowup: 1, d: 2, arrowright: 2, s: 3, arrowdown: 3, a: 4, arrowleft: 4, z: UNDO, backspace: UNDO, r: RESET, f: FOLD, " ": FOLD, tab: CYCLE, 1: 10, 2: 11, 3: 12 };
-const STATE_FLOATS = 706, BYTES = 512, NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+const UNDO = 5, RESET = 6, FOLD = 7, REFLECT = 8, CYCLE = 9, CHOOSE = 10;
+const KEYS = { w: 1, arrowup: 1, d: 2, arrowright: 2, s: 3, arrowdown: 3, a: 4, arrowleft: 4, z: UNDO, backspace: UNDO, r: RESET, f: FOLD, " ": FOLD, e: REFLECT, tab: CYCLE, 1: 10, 2: 11, 3: 12 };
+const STATE_FLOATS = 706, SHORE_FLOATS = 16, BYTES = 512, NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 const CAST = [{ name: "Cartographer", ring: "#c8922e" }, { name: "Iron Mason", ring: "#d9601a" }, { name: "Glass Wraith", ring: "#1593a8" }];
-const LANDS = ["Paper Citadel", "Prism Canyons"];
+const LANDS = ["Paper Citadel", "Prism Canyons", "Mirror Archipelago", "Tiderunner Shoals"];
+/** What asking a mirror would do, by what `folded_read_shores` calls it. */
+const ASKING = ["", "Reflect", "Call Echo", "Release Echo"];
+/** Said once on an island that has not been solved yet: with keys, and with a finger. */
+const HINTS = {
+  0: ["Arrow keys or a click to walk. Tab changes who you lead.", "Tap the floor to walk, and tap a companion to lead them."],
+  6: ["Stand in line with a Standing Mirror, and E crosses it to your silver ghost.", "Stand in line with a Standing Mirror, then tap your silver ghost to cross."],
+  7: ["An Echo Mirror keeps your image. E calls it up, and it steps as you do.", "An Echo Mirror keeps your image. Call it up, and it steps as you do."],
+  8: ["A boulder pushed onto water skips until something stops it.", "A boulder pushed onto water skips until something stops it."],
+  9: ["Foam shows which way a Current runs. Whatever floats goes with it.", "Foam shows which way a Current runs. Whatever floats goes with it."],
+  10: ["A raft carries whatever is put on it.", "A raft carries whatever is put on it."],
+};
+/** How far round the camera stands where a mirror faces left and right, so that its glass can be looked into. Less on a phone, where width is dear. */
+const ASIDE = -17, ASIDE_NARROW = -10;
 /** How far a finger may wobble in a tap, and how close to a companion one has to land, in pixels of the page. */
 const WOBBLE = 10, NEAR = 30;
 const DEGREE = Math.PI / 180;
@@ -69,17 +82,21 @@ async function start() {
     if (pointer === 0) throw new Error("blood_alloc failed");
     return pointer;
   };
-  const floats = alloc(STATE_FLOATS * 4), bytes = alloc(BYTES);
+  const floats = alloc(STATE_FLOATS * 4), tides = alloc(SHORE_FLOATS * 4), bytes = alloc(BYTES);
   // Views are made fresh each time: older ones break if WebAssembly memory grows.
   const readState = () => {
     blood.folded_read_state(game, floats, STATE_FLOATS);
     return new Float32Array(blood.memory.buffer, floats, STATE_FLOATS);
   };
+  const readShores = () => {
+    blood.folded_read_shores(game, tides, SHORE_FLOATS);
+    return new Float32Array(blood.memory.buffer, tides, SHORE_FLOATS);
+  };
   const readBytes = (length) => new Uint8Array(blood.memory.buffer, bytes, length).slice();
 
   const parts = readFoldedParts(Object.fromEntries(FOLDED_MODELS.map((name, i) => [name, models[i]])));
-  let renderer = new FoldedRenderer(canvas, parts), room = null, current = 0, route = [], shown = "", won = false, clock = 0;
-  const count = blood.folded_room_count();
+  let renderer = new FoldedRenderer(canvas, parts), room = null, current = 0, route = [], shown = "", won = false, clock = 0, mirrored = false;
+  const count = blood.folded_atlas_count();
 
   // ---- The room in play ----
 
@@ -89,34 +106,40 @@ async function start() {
   }
 
   function deal(id) {
-    if (!blood.folded_load_room(game, id)) return;
+    if (!blood.folded_open_room(game, id)) return;
     current = id;
     show();
   }
 
   /** Puts whatever room Blood holds on the screen. */
   function show() {
+    const state = readState();
     room = readRoom();
     renderer.load(room);
-    camera.reach = [room.width / 2, room.height / 2];
+    const kinds = Array.from({ length: state[11] }, (_, i) => state[34 + i * 6]);
+    mirrored = kinds.some((kind) => kind >= 7 && kind <= 10);
+    camera.home = kinds.some((kind) => kind === 7 || kind === 9) ? (canvas.clientWidth < 760 ? ASIDE_NARROW : ASIDE) * DEGREE : 0;
+    camera.look(camera.overhead);
+    const lands = [...new Set([...room.floors, ...room.backs].filter((cell) => cell & 15).map((cell) => cell >> 4))].sort();
+    // The trees of the Archipelago lean out past its edge.
+    camera.reach = [room.width / 2 + (lands.includes(2) ? 0.35 : 0), room.height / 2];
     halt();
     shown = "";
     won = false;
     ui.won.hidden = true;
-    const title = new TextDecoder().decode(readBytes(blood.folded_read_title(game, bytes, BYTES))), state = readState();
-    ui.name.replaceChildren(Object.assign(document.createElement("span"), { textContent: state[12] < 0 ? "✦" : NUMERALS[current] }), ` · ${title}`);
+    const title = new TextDecoder().decode(readBytes(blood.folded_read_title(game, bytes, BYTES)));
+    ui.name.replaceChildren(Object.assign(document.createElement("span"), { textContent: state[12] < 0 ? "✦" : NUMERALS[current] }), ` · ${title.replaceAll("-", "-\u2060")}`);
     document.title = `${title} · Cardbound: The Folded Atlas`;
-    const lands = [...new Set([...room.floors, ...room.backs].filter((cell) => cell & 15).map((cell) => cell >> 4))].sort();
     ui.biome.hidden = false;
-    ui.biome.dataset.land = lands.length > 1 ? "both" : lands[0];
-    setText(ui.biome, lands.length > 1 ? "Citadel × Canyons" : LANDS[lands[0]] ?? "Uncharted");
+    ui.biome.dataset.land = lands.join("");
+    setText(ui.biome, lands.length > 3 ? "Four Lands" : lands.length > 1 ? lands.map((land) => LANDS[land]?.split(" ")[1]).join(" × ") : LANDS[lands[0]] ?? "Uncharted");
     ui.fold.hidden = room.foldMode === 0;
-    [...ui.ribbon.children].forEach((button, i) => (i === current && state[12] >= 0 ? button.setAttribute("aria-current", "true") : button.removeAttribute("aria-current")));
+    [...ui.ribbon.querySelectorAll("button")].forEach((button, i) => (i === current && state[12] >= 0 ? button.setAttribute("aria-current", "true") : button.removeAttribute("aria-current")));
     const here = CAST.map((_, who) => state[16 + who * 6] === 1);
     [...ui.cast.children].forEach((button, who) => { button.hidden = !here[who]; });
     ui.cast.hidden = here.filter(Boolean).length < 2;
     const touch = matchMedia("(pointer: coarse)").matches;
-    const hint = current === 0 && !save.best[0] ? (touch ? "Tap the floor to walk, and tap a companion to lead them." : "Arrow keys or a click to walk. Tab changes who you lead.")
+    const hint = state[12] >= 0 && HINTS[current] && !save.best[current] ? HINTS[current][touch ? 1 : 0]
       : room.foldMode && !save.best[current] ? (touch ? "This island is hinged. Fold turns its edge over." : "This island is hinged. F turns its edge over.") : "";
     setText(ui.hint, hint);
     ui.hint.hidden = !hint;
@@ -137,11 +160,13 @@ async function start() {
 
   // ---- What stands round the island ----
 
-  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "waves", "cross", "hint", "won", "tally", "next", "again", "undo", "reset", "fold", "view", "ribbon", "cast", "aloud", "trouble", "top", "bottom"].map((id) => [id, $(`#${id}`)]));
+  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "waves", "cross", "hint", "won", "tally", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom"].map((id) => [id, $(`#${id}`)]));
+  // Six rooms to a chapter.
   for (let id = 0; id < count; id++) {
+    if (id % 6 === 0) ui.ribbon.append(document.createElement("div"));
     const button = Object.assign(document.createElement("button"), { type: "button", textContent: NUMERALS[id] ?? id + 1 });
     button.addEventListener("click", () => { foley.unlock(); deal(id); });
-    ui.ribbon.append(button);
+    ui.ribbon.lastElementChild.append(button);
   }
   CAST.forEach(({ name, ring }, who) => {
     const button = Object.assign(document.createElement("button"), { type: "button", title: `${who + 1}, or Tab` });
@@ -153,7 +178,7 @@ async function start() {
     ui.cast.append(button);
   });
   function showRibbon() {
-    [...ui.ribbon.children].forEach((button, id) => {
+    [...ui.ribbon.querySelectorAll("button")].forEach((button, id) => {
       const done = Boolean(save.best[id]);
       button.classList.toggle("done", done);
       button.setAttribute("aria-label", `Room ${NUMERALS[id]}${done ? ", complete" : ""}`);
@@ -174,6 +199,7 @@ async function start() {
   ui.reset.addEventListener("click", () => send(RESET));
   ui.again.addEventListener("click", () => { send(RESET); canvas.focus({ preventScroll: true }); });
   ui.fold.addEventListener("click", () => send(FOLD));
+  ui.reflect.addEventListener("click", (event) => { send(REFLECT); if (event.detail > 0) canvas.focus({ preventScroll: true }); });
   ui.view.addEventListener("click", () => camera.look(!camera.overhead));
   ui.next.addEventListener("click", () => { deal((current + 1) % count); canvas.focus({ preventScroll: true }); });
 
@@ -181,6 +207,10 @@ async function start() {
   for (const bar of [ui.top, ui.bottom]) bar.addEventListener("click", (event) => { if (event.detail > 0) canvas.focus({ preventScroll: true }); });
 
   function showState(state) {
+    // The button is there only while a mirror would answer, and stays while whoever asked is still on the way across.
+    const asking = readShores()[6];
+    if (state[5] || asking || !state[10]) ui.reflect.hidden = !asking || state[5] === 1;
+    if (asking) setText(ui.reflect.querySelector("span"), ASKING[asking]);
     const key = `${state[1]} ${state[2]} ${state[3]} ${state[4]} ${state[5]} ${camera.overhead}`;
     if (key === shown) return;
     shown = key;
@@ -232,27 +262,42 @@ async function start() {
   const at = (event) => { const box = canvas.getBoundingClientRect(); return [event.clientX - box.left, event.clientY - box.top]; };
   /** What is under a point of the page: a companion, or a cell. */
   function pick([x, y]) {
-    const state = readState(), { stage } = renderer, wide = canvas.clientWidth, high = canvas.clientHeight;
+    const state = readState(), { stage } = renderer, wide = canvas.clientWidth, high_ = canvas.clientHeight;
     let who = -1, least = NEAR;
     for (let i = 0; i < 3; i++) {
       const spot = stage.spot(state, i);
       if (!spot) continue;
-      const [sx, sy] = apply(camera.view, spot), far = Math.hypot((sx + 1) / 2 * wide - x, (1 - sy) / 2 * high - y);
-      // On a small screen a cell may be narrower than that, and its neighbours have to stay in reach.
-      const [ex] = apply(camera.view, [spot[0] + 0.5, spot[1], spot[2]]), limit = Math.min(least, Math.max((ex - sx) / 2 * wide * 1.05, 12));
+      const [sx, sy] = apply(camera.view, spot), far = Math.hypot((sx + 1) / 2 * wide - x, (1 - sy) / 2 * high_ - y);
+      // On a small screen a cell may be narrower than that, and its neighbours have to stay in reach: above all the one behind,
+      // whose middle is hardly further from this chest than the companion's own feet.
+      const [ex] = apply(camera.view, [spot[0] + 0.5, spot[1], spot[2]]), limit = Math.min(least, Math.max((ex - sx) / 2 * wide * 0.8, 10));
       if (far < limit) [who, least] = [i, far];
     }
-    const { from, way } = camera.screenToWorldRay(x, y, wide, high), t = -from[1] / way[1];
+    const { from, way } = camera.screenToWorldRay(x, y, wide, high_), t = -from[1] / way[1];
     const col = Math.round(from[0] + way[0] * t + (room.width - 1) / 2), row = Math.round(from[2] + way[2] * t + (room.height - 1) / 2);
     const inside = t > 0 && col >= 0 && row >= 0 && col < room.width && row < room.height && stage.island.floorAt(col, row, state[1] === 1) !== 0;
-    return { who, cell: inside ? { col, row } : null, state };
+    // The cell somebody stands on is theirs too, down to their feet.
+    if (who < 0) who = [0, 1, 2].findIndex((i) => state[16 + i * 6] && Math.round(state[17 + i * 6]) === col && Math.round(state[18 + i * 6]) === row);
+    // The silver ghost, and the glass that leads to it, stand taller than their cells.
+    const { ghost } = stage, half = stage.island.half;
+    const near = ({ col: c, row: r }, high) => {
+      const spot = [c - half[0], high, r - half[1]], [sx, sy] = apply(camera.view, spot), [ex] = apply(camera.view, [spot[0] + 0.5, high, spot[2]]);
+      return Math.hypot((sx + 1) / 2 * wide - x, (1 - sy) / 2 * high_ - y) < Math.max((ex - sx) / 2 * wide * 0.8, 10);
+    };
+    const own = 16 + state[2] * 6, beside = ghost && Math.abs(ghost.mirror.col - state[own + 1]) + Math.abs(ghost.mirror.row - state[own + 2]) < 1.5;
+    const is = (place) => inside && col === place.col && row === place.row;
+    // Right beside a mirror, a tap on it leans on it, as on anything else that can be pushed.
+    const across = Boolean(ghost) && (is(ghost) || near(ghost, 0.42) || (!beside && (is(ghost.mirror) || near(ghost.mirror, 0.42))));
+    return { who, cell: inside ? { col, row } : null, state, across };
   }
 
   function tap(point) {
     foley.unlock();
-    const { who, cell, state } = pick(point);
+    const { who, cell, state, across } = pick(point);
     if (who >= 0 && who !== state[2]) return send(CHOOSE + who);
-    if (!cell || state[5]) return;
+    if (state[5]) return;
+    if (across) return send(REFLECT);
+    if (!cell) return;
     const steps = blood.folded_find_walk_path(game, cell.col, cell.row, bytes, BYTES);
     if (steps) {
       halt();
@@ -335,8 +380,9 @@ async function start() {
   /** Keeps the island clear of what stands above and below it. */
   function margins() {
     const high = canvas.clientHeight, narrow = canvas.clientWidth < 760;
-    const above = (narrow ? ui.top.offsetHeight + 26 : camera.overhead ? ui.top.offsetHeight + 24 : 44) / high, under = (ui.bottom.offsetHeight + (narrow ? 24 : 30)) / high;
-    camera.room = [Math.min(above, 0.24), Math.min(under, 0.3)];
+    const above = (narrow ? ui.top.offsetHeight + 26 : camera.overhead ? ui.top.offsetHeight + 24 : 44) / high, under = (ui.bottom.offsetHeight + (narrow ? 24 : 30) + (mirrored ? 40 : 0)) / high;
+    camera.room = [Math.min(above, 0.24), Math.min(under, narrow ? 0.42 : 0.3)];
+    document.body.style.setProperty("--bar", `${ui.bottom.offsetHeight}px`);
   }
   new ResizeObserver(() => { margins(); freshPace(); }).observe(document.body);
   for (const bar of [ui.top, ui.bottom]) new ResizeObserver(margins).observe(bar);
@@ -350,7 +396,7 @@ async function start() {
     const events = blood.folded_take_events(game);
     if (events) foley.play(events);
     // A step at a time, and no further once anything out of the ordinary has happened.
-    if (events & (DEEDS.LAUNCH | DEEDS.BUMP)) halt();
+    if (events & (DEEDS.LAUNCH | DEEDS.BUMP | DEEDS.REFLECT | DEEDS.SAIL)) halt();
     let state = readState();
     if (route.length && !state[10]) {
       blood.folded_input(game, route.shift());
@@ -366,7 +412,7 @@ async function start() {
     if (!calm.matches) clock += Math.min(ms, 100) / 1000;
     const { stage } = renderer;
     stage.still = calm.matches;
-    stage.pose(state, Math.min(ms, 100), clock);
+    stage.pose(state, Math.min(ms, 100), clock, readShores());
     camera.tick(ms);
     camera.corners = stage.corners;
     // Finding the right distance takes a while, and most frames stand where the last one did.
@@ -377,7 +423,7 @@ async function start() {
     requestAnimationFrame(frame);
   }
 
-  Object.assign(glimpse, { blood, game, camera, readState, pick, deal, draw: () => renderer.draw(camera, clock), size: () => [canvas.width, canvas.height], stage: () => renderer.stage,
+  Object.assign(glimpse, { blood, game, camera, readState, readShores, pick, deal, draw: () => renderer.draw(camera, clock), size: () => [canvas.width, canvas.height], stage: () => renderer.stage,
     /** Deals a room from the bytes of any FOLD file. */
     deck(file) { new Uint8Array(blood.memory.buffer, bytes, BYTES).set(file); const ok = blood.folded_load_binary(game, bytes, file.length); if (ok) show(); return ok === 1; } });
   showSettings();

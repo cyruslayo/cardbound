@@ -3,8 +3,8 @@
 
 import { DEVELOP, HEAD, NOISE } from "./gl_shaders.js";
 
-/** Surfaces beside MODEL: the glowing stitch between two biomes, and water. */
-export const SEAM = 20, WATER = 21;
+/** A surface beside MODEL: the glowing stitch between two biomes. */
+export const SEAM = 20;
 
 /** The film of the classic table, without its dark edges. */
 export const DEVELOP_DAY = { vertex: DEVELOP.vertex, fragment: DEVELOP.fragment.replace(HEAD, `${HEAD}#define DAY\n`) };
@@ -53,7 +53,7 @@ uniform sampler2DShadow uShadowMap;
 uniform sampler2D uCells;   // The light in each cell: gold, emerald, violet and crimson.
 uniform vec3 uEye, uToLight, uTint;
 uniform vec2 uHalf;         // From the middle of the island to the middle of its top left cell.
-uniform vec4 uFade;         // Glow, opacity, which walls (0 all, 1 those of stone, 2 those bathed in emerald), and how much beams tint it.
+uniform vec4 uFade;         // Glow, opacity, which walls (0 all, 1 those of stone, 2 those bathed in emerald) or 3 a ghost of silver or 4 of amethyst, and how much beams tint it.
 uniform float uTime;
 out vec4 outColour;
 ${NOISE}${TONES}${AROUND}
@@ -69,6 +69,16 @@ float sunlit() {
 }
 void main() {
   vec3 n = normalize(vNormal), toEye = normalize(uEye - vWorld);
+  if (uFade.z > 2.5) {
+    // A figure of light: bright where it curves away, with slow bands that climb through it.
+    float rim = pow(1.0 - abs(dot(n, toEye)), 1.6), band = 0.5 + 0.5 * sin(vWorld.y * 26.0 - uTime * 3.2), form = 0.5 + 0.5 * dot(n, uToLight);
+    bool echo = uFade.z > 3.5;
+    // Dark in its hollows, so that it stands out on marble as well as on water.
+    vec3 pale = echo ? vec3(1.10, 0.84, 1.45) : vec3(1.05, 1.18, 1.32), dark = echo ? vec3(0.17, 0.05, 0.46) : vec3(0.05, 0.13, 0.30);
+    vec3 body = mix(dark, pale * (echo ? vec3(0.52, 0.36, 0.72) : vec3(0.46, 0.56, 0.72)), form * form * 0.72 + 0.4 * min(dot(vColour, vec3(0.6)), 1.0));
+    outColour = vec4(mix(body, pale, clamp(rim * 1.1 + band * 0.06 + uFade.x, 0.0, 1.0)), clamp(uFade.y * (0.92 + 0.3 * rim), 0.0, 1.0));
+    return;
+  }
   int surface = int(vSurface.x + 0.5);
   vec2 cell = vWorld.xz + uHalf;
   float bathed = 0.0;
@@ -85,13 +95,6 @@ void main() {
     outColour = vec4(thread * (1.55 + 0.5 * shift) * (0.7 + 0.3 * n.y), 0.42 + 0.16 * shift);
     return;
   }
-  if (surface == ${WATER}) {
-    vec2 p = vWorld.xz * 3.1;
-    float a = noise(p + vec2(uTime * 0.35, uTime * 0.18)), b = noise(p * 1.9 - vec2(uTime * 0.28, -uTime * 0.4));
-    n = normalize(vec3((a - 0.5) * 0.5, 1.0, (b - 0.5) * 0.5));
-    albedo = mix(vec3(0.015, 0.20, 0.26), vec3(0.06, 0.46, 0.46), a * b * 1.6);
-    rough = 0.12;
-  }
   float facing = dot(n, uToLight), sun = facing > 0.0 ? facing * sunlit() : 0.0;
   vec3 half_ = normalize(uToLight + toEye);
   float nh = max(dot(n, half_), 0.0), fresnel = pow(1.0 - max(dot(n, toEye), 0.0), 5.0), r2 = rough * rough;
@@ -107,7 +110,7 @@ void main() {
   vec3 mirrored = around(reflect(-toEye, n));
   // Polished metal would turn green under a blue sky, so it sees most of that as plain light.
   mirrored = mix(mirrored, vec3(1.0, 0.92, 0.80) * (0.25 + dot(mirrored, vec3(0.3, 0.55, 0.15))), metal * 0.85);
-  colour += mirrored * (base + (1.0 - base) * fresnel * (1.0 - rough)) * (metal > 0.5 ? 0.85 : surface == ${WATER} ? 0.9 : 0.35 * (1.0 - rough));
+  colour += mirrored * (base + (1.0 - base) * fresnel * (1.0 - rough)) * (metal > 0.5 ? 0.85 : 0.35 * (1.0 - rough));
 
   // Beams tint whatever is near them.
   if (vWorld.y > -0.5) {
@@ -203,7 +206,7 @@ void main() {
   fragment: `${HEAD}
 in vec2 vPlace;
 in float vLong;
-uniform int uKind;       // 0 gold, 1 emerald, 2 violet, 3 crimson, 4 the light that stands over the Exit.
+uniform int uKind;       // 0 gold, 1 emerald, 2 violet, 3 crimson, 4 the light that stands over the Exit, 5 a line of sight, 6 the same to an Echo.
 uniform float uBright, uTime, uStart;
 out vec4 outColour;
 ${NOISE}${TONES}
@@ -234,6 +237,14 @@ void main() {
     float one = (noise(vec2(u * 5.0, uTime * 11.0)) - 0.5) * 1.3, two = (noise(vec2(u * 9.0 + 40.0, uTime * 15.0)) - 0.5) * 1.6;
     core = smoothstep(0.15, 0.02, abs(v - one)) + 0.7 * smoothstep(0.10, 0.01, abs(v - two));
     more = 0.35 * smoothstep(0.3, 0.1, away);
+  } else if (uKind > 4) {
+    // Gossamer: a hair of light, with motes that drift towards the image.
+    vec3 pale = uKind == 5 ? vec3(0.50, 0.80, 1.18) : vec3(0.68, 0.40, 1.20);
+    float hair = smoothstep(0.16, 0.02, away) * 0.55, mote = fract(u * 1.6 - uTime * 0.55) - 0.5;
+    more = smoothstep(0.30, 0.0, length(vec2(mote * 1.5, v * 0.7)));
+    float share = clamp(hair + more * 0.9 + halo * 0.10, 0.0, 1.0) * uBright;
+    outColour = vec4(pale * share, share * 0.55);
+    return;
   } else {
     float up = vPlace.y / vLong, soft = pow(1.0 - up, 1.6) * smoothstep(1.0, 0.0, away);
     outColour = vec4(vec3(1.0, 0.78, 0.36) * soft * uBright, soft * uBright * 0.42);
@@ -260,7 +271,7 @@ void main() {
 }`,
   fragment: `${HEAD}
 in vec2 vPlace, vWorld;
-uniform int uKind;      // 0 a ring round whoever has the move, 1 the cell under the mouse, 2 mist.
+uniform int uKind;      // 0 a ring round whoever has the move, 1 the cell under the mouse, 2 mist, 3 where a mirror leads, 4 a splash.
 uniform vec4 uLook;     // Colour, and opacity.
 uniform float uTime, uSeed;
 out vec4 outColour;
@@ -276,6 +287,14 @@ void main() {
     vec2 edge = abs(vPlace);
     float side = max(edge.x, edge.y);
     shape = smoothstep(0.80, 0.86, side) * smoothstep(0.96, 0.90, side) * step(0.38, min(edge.x, edge.y)) + 0.16 * step(side, 0.9);
+  } else if (uKind == 3) {
+    float r = length(vPlace), angle = atan(vPlace.y, vPlace.x), beat = 0.5 + 0.5 * sin(uTime * 2.4);
+    shape = 0.9 * smoothstep(0.05, 0.015, abs(r - 0.86)) + 0.5 * smoothstep(0.04, 0.01, abs(r - 0.66 - 0.05 * beat)) + 0.30 * smoothstep(0.9, 0.1, r);
+    shape += smoothstep(0.10, 0.0, abs(r - 0.86)) * pow(0.5 + 0.5 * cos(angle * 4.0 + uTime * 0.6), 14.0) * 0.9;
+    bloom = 0.35;
+  } else if (uKind == 4) {
+    float r = length(vPlace) + 0.10 * (noise(vWorld * 9.0) - 0.5);
+    shape = smoothstep(0.12, 0.03, abs(r - 0.84)) + 0.6 * smoothstep(0.08, 0.02, abs(r - 0.58));
   } else {
     float puff = noise(vWorld * 2.3 + vec2(uTime * 0.22 + uSeed * 9.0, uSeed * 5.0 - uTime * 0.1)) * 0.65 + noise(vWorld * 5.1 - vec2(uTime * 0.3, uSeed * 7.0)) * 0.35;
     shape = smoothstep(0.24, 0.72, puff) * smoothstep(1.0, 0.55, length(vPlace));

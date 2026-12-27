@@ -13,11 +13,11 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { inspect } from "./verify.mjs";
 
-const VERSION = "0.7.5", ASSETS = ["cartographer", "skiff", "lantern_prop", "moon_prop", "wraith", "key_prop", "arch_kit", "observatory_props", "atlas_props", "mason", "citadel_kit", "canyon_kit"], MOST_TRIANGLES = 4000;
-/** Tighter limits for what is new since the first four. Each piece of the arch kit is repeated all over a card, so it has a limit of its own, as have the two island kits. */
-const LIMITS = { wraith: 3500, key_prop: 450, observatory_props: 2000, atlas_props: 2800, mason: 3200, citadel_kit: 2400, canyon_kit: 2400 };
+const VERSION = "0.7.5", ASSETS = ["cartographer", "skiff", "lantern_prop", "moon_prop", "wraith", "key_prop", "arch_kit", "observatory_props", "atlas_props", "mason", "citadel_kit", "canyon_kit", "archipelago_kit", "shoals_kit"], MOST_TRIANGLES = 4000;
+/** Tighter limits for what is new since the first four. Each piece of the arch kit is repeated all over a card, so it has a limit of its own, as have the island kits. */
+const LIMITS = { wraith: 3500, key_prop: 450, observatory_props: 2000, atlas_props: 2800, mason: 3200, citadel_kit: 2400, canyon_kit: 2400, archipelago_kit: 2400, shoals_kit: 2400 };
 /** The most triangles in one piece of a kit. */
-const MOST_IN_A_PIECE = { arch_kit: 320, citadel_kit: 280, canyon_kit: 280 };
+const MOST_IN_A_PIECE = { arch_kit: 320, citadel_kit: 280, canyon_kit: 280, archipelago_kit: 280, shoals_kit: 280 };
 const here = dirname(fileURLToPath(import.meta.url)), web = join(here, "../../web/assets"), run = promisify(execFile);
 const ba = [process.env.BAKU_BA, join(homedir(), ".local/baku/current/bin/ba.exe"), join(process.env.LOCALAPPDATA ?? "", "baku/current/bin/ba.exe")].find((path) => path && existsSync(path));
 if (!ba) throw new Error(`Baku ${VERSION} was not found. See cardbound/BAKU_NOTES.md, or set BAKU_BA to ba.exe.`);

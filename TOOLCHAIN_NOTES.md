@@ -688,6 +688,36 @@ cannot be solved without. `blood test` fails if a stored par is not the exact sh
 
   Not shown yet: a steady 55 to 60 mean. The GPU has room for it in all but `High` at 1920x1080, but that needs an idle PC to confirm.
 
+## Mirrors and tides (Grand Phase 2)
+
+- **Rooms VII to XII** are in `core/folded_shores.blood`, drawn by hand. The solver only judged them. `folded_shores_tests.blood` holds each exact par and state count, that no
+  dead end can be reached, and what each room can not be won without. **Both files give the puzzles away.**
+- **The laws** are in `folded_mirrors.blood` (reflecting, the Echo) and `folded_tides.blood` (skipping, sailing, currents). A law can be switched off for a test with `Laws`.
+- **`FOLD` v2** adds four floors (currents, 12 to 15), two biomes and six kinds of thing. A room that fits v1 is still written as v1, so the first six files kept every byte, and a file
+  with the wrong version number is refused.
+- **New exports, so that no old test had to change:** `folded_atlas_count` (12), `folded_open_room` (any of the 12) and `folded_read_shores` (16 floats: the Echo, what `E` would do and
+  where to, the flash of a mirror, what is skipping or sailing). `folded_room_count` and `folded_load_room` still know six. Input 8 asks the mirror.
+- **The water** (`web/gl_folded_water.js`) is one flat square a cell. How deep it is, its foam and its currents are worked out for each pixel from a 16x24 chart of the room, the open island above the
+  folded one, and from the places of rafts and sunken boulders. So foam follows whatever moves and nothing is rebuilt. It replaced the old water of rooms V and VI too.
+- **Never scale time by something that changes from place to place.** The first currents did (`noise(p - way * time * strength)`), and the pattern tore more the longer the game ran. Blend two
+  patterns instead, one that runs and one that does not.
+- **The glass of a mirror** is marked in the stencil and the depth inside the mark is cleared. Then the nine cells round the place it leads to are drawn at 0.36 of their size with the same shadow map: no texture,
+  no second shadow pass. The triangles of those cells are cut from the island once for each place. Glass that faces away is skipped, and while the flap turns a pane shows only sky.
+- **A tap** on the ghost, or on the mirror from further off, reflects. Right beside a mirror a tap leans on it, or a finger could not push one.
+- **A companion is picked by its chest or its cell.** The reach of the chest is 0.8 of half a cell on a phone; at 1.05 a tap on the cell behind somebody chose them instead of walking there.
+- **Testing by taps:** after each tap wait two frames and until `stage.target` is empty, or on a busy PC the next tap replaces a route that has not begun.
+- **Speed** on the UHD 620 in headless Edge, one browser at a time, 3.5 s a scene, no other test running. The screen gave 56 frames a second that hour, so that is the most there could be; an hour earlier the same
+  scenes gave 60. Each cell is GPU ms (median) / mean frames a second:
+
+| Room | 1280x800 High | 1280x800 Crisp | 1920x1080 High | 1920x1080 Crisp (1632x918) |
+| --- | --- | --- | --- | --- |
+| VII | 12.0 / 56 | 9.0 / 56 | 11.3 / 56 | 11.2 / 56 |
+| X | 11.9 / 56 | 7.9 / 56 | 12.3 / 56 | 11.0 / 56 |
+| XI | 11.8 / 56 | 8.2 / 56 | 13.8 / 50, 1536 wide | 10.5 / 56 |
+| XII | 10.9 / 56 | 7.2 / 56 | 11.0 / 50, 1728 wide | 9.2 / 56 |
+
+  The GPU changes its own clock with the load, so a bigger picture does not always take longer. Compare the columns roughly.
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.

@@ -137,6 +137,21 @@ cast rays. `lighthouse` has 678 triangles, `foundry_anvil` 438, `confluence_cair
 - `lens` is white and apart from its `emitter`, so that one model serves all four colours.
 - To build only some: `node assets/baku/build.mjs mason citadel_kit canyon_kit`. The older models were not rebuilt.
 
+## The islands of glass and water (Grand Phase 2)
+
+| File | Triangles | Bytes | Pieces |
+| --- | --- | --- | --- |
+| `archipelago_kit.glb` | 1,653 | 132,180 | tile, wall, skirt, cypress, pine, mirror_frame, echo_frame, pane |
+| `shoals_kit.glb` | 1,507 | 117,504 | tile, wall, skirt, bollard, boulder, rock, raft |
+
+- No piece is over 280 triangles, and `build.mjs` refuses one that is.
+- **`deliver` moves a whole kit so that its lowest corner is at 0.** One piece that reaches below its floor lifts all the others. So `cypress` and `pine` stand 0.62 up, on a ledge of their own, and `bollard`
+  0.3: the game puts them back down (`Island` in `web/gl_folded.js`).
+- **The mirrors are tents of two leaning panes.** An upright pane can not be seen from straight above. `pane` is the one on the +x side; the game turns it for the other. Its middle and slope are
+  written in `gl_folded.js` as `PANE` and `PANE_FACES`, so change them together.
+- The boulder's moss is a small cap. The first one covered the whole crown, and in the game it looked like a bush.
+- To build only these: `node assets/baku/build.mjs archipelago_kit shoals_kit`. The older models were not rebuilt.
+
 ## Quirks
 
 - `budget.textures: 0` is refused: `budget.textures must be a positive integer`. Leave it out.

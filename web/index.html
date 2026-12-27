@@ -39,19 +39,30 @@
     #plaque p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 5px 0 0; color: var(--soft); font-variant-numeric: tabular-nums; }
     #biome { padding: 1px 9px; border-radius: 10px; background: #e9dcbd; color: #5b421a; font-size: 13px; }
     #biome[data-land="1"] { background: #f0c9a0; color: #6b2f12; }
-    #biome[data-land="both"] { background: linear-gradient(90deg, #e9dcbd 45%, #f0c9a0 55%); color: #5e3515; }
+    #biome[data-land="2"] { background: #c5e6e0; color: #14504f; }
+    #biome[data-land="3"] { background: #f3dfb0; color: #1d4f63; }
+    #biome[data-land="01"] { background: linear-gradient(90deg, #e9dcbd 45%, #f0c9a0 55%); color: #5e3515; }
+    #biome[data-land="23"] { background: linear-gradient(90deg, #c5e6e0 45%, #f3dfb0 55%); color: #1d4f56; }
+    #biome[data-land="0123"] { background: linear-gradient(90deg, #e9dcbd 20%, #f0c9a0 40%, #c5e6e0 65%, #f3dfb0 90%); color: #3c3f33; }
     #settings { display: flex; gap: 8px; }
-    #ribbon { display: flex; flex: none; gap: 5px; margin: 0; padding: 5px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 3px 14px rgb(35 52 79 / 0.16); pointer-events: auto; }
-    #ribbon button { position: relative; min-width: 46px; padding: 4px; border-color: transparent; background: none; box-shadow: none; font: 600 17px Georgia, serif; }
+    #ribbon { display: flex; flex: none; gap: 9px; margin: 0; padding: 5px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 3px 14px rgb(35 52 79 / 0.16); pointer-events: auto; }
+    #ribbon div { display: flex; gap: 3px; }
+    #ribbon div + div { padding-left: 9px; border-left: 1px solid var(--line); }
+    #ribbon button { position: relative; min-width: 38px; padding: 4px; border-color: transparent; background: none; box-shadow: none; font: 600 17px Georgia, serif; }
     #ribbon button:hover { background: #f4e7c8; }
     #ribbon [aria-current] { background: #23344f; color: #ffe7ae; }
     #ribbon [aria-current]:hover { background: #2d4467; }
     #ribbon .done::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 16px; height: 3px; margin-left: -8px; border-radius: 2px; background: #c8922e; }
     #cast { justify-content: flex-end; }
+    /* Leaves its place free, so that the ribbon stays where it is from island to island. */
+    @media (min-width: 1261px) { #cast[hidden] { display: flex !important; visibility: hidden; } }
     #cast button { padding-inline: 11px 13px; }
     #cast i { width: 14px; height: 14px; border: 3px solid var(--ring); border-radius: 50%; }
     #cast [aria-pressed="true"] { border-color: var(--ring); background: #fffdf6; box-shadow: 0 0 0 2px var(--ring), 0 2px 8px rgb(35 52 79 / 0.2); font-weight: 600; }
-    #hint { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); margin: 0; padding: 7px 16px; border-radius: 18px; background: rgb(35 52 79 / 0.8); color: #fff6df; text-align: center; text-wrap: balance; pointer-events: none; }
+    #reflect { position: absolute; left: 50%; bottom: calc(var(--bar, 60px) + 26px); transform: translateX(-50%); min-height: 46px; padding: 6px 20px 6px 16px; border: 1px solid #a9bdd8; border-radius: 23px; background: linear-gradient(180deg, rgb(250 253 255 / 0.97), rgb(214 227 243 / 0.97)); color: #243b5e; font-weight: 600; box-shadow: 0 0 0 3px rgb(220 236 255 / 0.55), 0 4px 18px rgb(35 52 79 / 0.3); animation: arrive 0.2s ease-out; }
+    #reflect:hover:not(:disabled) { background: #fff; border-color: #6f8fbd; }
+    #hint { position: absolute; left: 50%; bottom: calc(var(--bar, 60px) + 26px); transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); margin: 0; padding: 7px 16px; border-radius: 18px; background: rgb(35 52 79 / 0.8); color: #fff6df; text-align: center; text-wrap: balance; pointer-events: none; }
+    #reflect:not([hidden]) ~ #hint { bottom: calc(var(--bar, 60px) + 82px); }
     #won { position: absolute; left: 50%; top: 15%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: 16px 24px 18px; border: 1px solid #c8922e; border-radius: 16px; background: rgb(255 250 238 / 0.96); box-shadow: 0 10px 40px rgb(35 52 79 / 0.32); text-align: center; animation: arrive 0.35s ease-out; }
     #won h2 { margin: 0; font: 600 25px/1.2 Georgia, serif; }
     #won p { margin: 4px 0 13px; color: var(--soft); }
@@ -62,12 +73,12 @@
     #trouble { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; background: #dfeefa; text-align: center; }
     .aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-    @media (max-width: 1080px) {
+    @media (max-width: 1420px) { #cast kbd { display: none; } #bottom button { padding-inline: 10px; } #bottom #ribbon button { padding-inline: 2px; min-width: 33px; } }
+    @media (max-width: 1260px) {
       #settings .word, kbd { display: none; }
       #bottom { flex-wrap: wrap; justify-content: center; }
       #ribbon { order: 3; }
       #bottom > #tools, #bottom > #cast { flex: 1 1 auto; }
-      #hint { bottom: 142px; }
     }
     @media (max-width: 560px) {
       :root { --side: max(10px, env(safe-area-inset-left), env(safe-area-inset-right)); }
@@ -82,13 +93,15 @@
       #cast { order: -1; }
       #cast button { flex: 0 1 auto; min-width: 0; padding-inline: 9px; font-size: 14px; }
       #tools button { flex: 1 1 auto; gap: 5px; padding-inline: 7px; font-size: 14px; }
-      #ribbon { width: 100%; justify-content: space-between; }
-      #ribbon button { flex: 1; min-width: 44px; }
-      #hint { bottom: 186px; font-size: 14px; }
+      /* Two rows of six, a chapter to each. */
+      #ribbon { flex-direction: column; width: 100%; gap: 3px; padding: 4px; }
+      #ribbon div + div { padding: 3px 0 0; border: 0; border-top: 1px solid var(--line); }
+      #bottom #ribbon button { flex: 1; min-width: 44px; min-height: 40px; }
+      #hint { font-size: 14px; }
     }
     @media (max-width: 400px) { #tools svg { display: none; } #plaque p { gap: 2px 8px; } #biome { padding-inline: 7px; font-size: 12px; } }
     @media (max-height: 480px) { #won { top: 6px; } #hint { display: none; } }
-    @media (prefers-reduced-motion: reduce) { #won { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { #won, #reflect { animation: none; } }
   </style>
 </head>
 <body>
@@ -104,6 +117,7 @@
       <a class="button" id="classic" href="?mode=classic" aria-label="Classic Sunken Atlas" title="The Sunken Atlas and its 54 cards, as they were"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="11" height="15" rx="2"/><path d="M9 20.500l9.500-1.500a2 2 0 0 0 1.500-2.300L18.300 7"/></svg><span class="word">Classic Atlas</span></a>
     </div>
   </header>
+  <button type="button" id="reflect" title="E" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M9 7l-6 5 6 5zM15 7l6 5-6 5"/></svg><span>Reflect</span><kbd>E</kbd></button>
   <p id="hint" hidden></p>
   <section id="won" aria-labelledby="won-title" hidden>
     <h2 id="won-title">The way is open</h2>
@@ -124,15 +138,16 @@
   <p id="aloud" class="aloud" role="status"></p>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=27",
-    "./gl_camera.js": "./gl_camera.js?v=27",
-    "./gl_folded.js": "./gl_folded.js?v=27",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=27",
-    "./gl_gltf.js": "./gl_gltf.js?v=27",
-    "./gl_math.js": "./gl_math.js?v=27",
-    "./gl_meshes.js": "./gl_meshes.js?v=27",
-    "./gl_shaders.js": "./gl_shaders.js?v=27"
+    "./audio.js": "./audio.js?v=28",
+    "./gl_camera.js": "./gl_camera.js?v=28",
+    "./gl_folded.js": "./gl_folded.js?v=28",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=28",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=28",
+    "./gl_gltf.js": "./gl_gltf.js?v=28",
+    "./gl_math.js": "./gl_math.js?v=28",
+    "./gl_meshes.js": "./gl_meshes.js?v=28",
+    "./gl_shaders.js": "./gl_shaders.js?v=28"
   } }</script>
-  <script type="module" src="./folded.js?v=27" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./folded.js?v=28" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

@@ -433,7 +433,7 @@ export class Foley {
 // ---- The Folded Atlas ----
 
 // Event bits, matching core/folded_game.blood.
-export const DEEDS = { STEP: 1, BUMP: 2, PUSH: 4, HEAVE: 8, PHASE: 16, LAUNCH: 32, FOLD: 64, PINNED: 128, SWAP: 256, UNDO: 512, RESET: 1024, WIN: 2048, GILDED: 4096, CRIMSON: 8192, UMBRAL: 16384, MIST: 32768 };
+export const DEEDS = { STEP: 1, BUMP: 2, PUSH: 4, HEAVE: 8, PHASE: 16, LAUNCH: 32, FOLD: 64, PINNED: 128, SWAP: 256, UNDO: 512, RESET: 1024, WIN: 2048, GILDED: 4096, CRIMSON: 8192, UMBRAL: 16384, MIST: 32768, SPLASH: 65536, SAIL: 131072, REFLECT: 262144, ECHO: 524288, ECHO_GONE: 1048576, DULL: 2097152 };
 
 /** The sounds of the sunlit islands, for one input's events. */
 export function playFolded(ctx, out, events, now = ctx.currentTime) {
@@ -485,6 +485,46 @@ export function playFolded(ctx, out, events, now = ctx.currentTime) {
   if (events & E.SWAP) ring(now, [[1046.5, 0.05, 0.4], [1568, 0.03, 0.34], [2093, 0.012, 0.2]]);
   if (events & E.UNDO) tone(ctx, out, now, { from: 520 * vary, to: 330, type: "triangle", gain: 0.07, length: 0.08 });
   if (events & E.RESET) rustle(ctx, out, now, { sweep: [2200, 700], q: 0.8, gain: 0.12, attack: 0.03, length: 0.24 });
+  if (events & E.SPLASH) {
+    // A boulder skips: each touch is a slap, a burst of spray, and a drop's rising note, closer and softer, until it goes under.
+    const at = now + 0.16;
+    for (const [i, delay] of [0, 0.12, 0.225].entries()) {
+      const soft = 1 - i * 0.24;
+      rustle(ctx, out, at + delay, { sweep: [2600 * vary, 900], q: 0.6, gain: 0.26 * soft, attack: 0.003, length: 0.13 });
+      tone(ctx, out, at + delay, { from: 210 * vary * (1 + i * 0.14), to: 120, gain: 0.2 * soft, attack: 0.002, length: 0.07 });
+      tone(ctx, out, at + delay + 0.03, { from: 520 * vary * (1 + i * 0.16), to: 980 * (1 + i * 0.16), gain: 0.05 * soft, attack: 0.006, length: 0.09 });
+    }
+    rustle(ctx, out, at + 0.34, { sweep: [900, 260], filter: "lowpass", gain: 0.36, attack: 0.02, length: 0.34 });
+    for (let i = 0; i < 4; i++) tone(ctx, out, at + 0.46 + i * 0.075 + Math.random() * 0.02, { from: 300 + i * 90, to: 560 + i * 130, gain: 0.045 - i * 0.008, attack: 0.008, length: 0.07 });
+  }
+  if (events & E.SAIL) {
+    // Water that parts round wooden logs, a creak of rope, and a knock as they come to rest.
+    rustle(ctx, out, now, { sweep: [420, 1050, 700, 380], q: 0.7, gain: 0.26, attack: 0.12, length: 0.85 });
+    rustle(ctx, out, now + 0.06, { sweep: [2400, 3400, 2000], q: 1.1, gain: 0.05, attack: 0.2, length: 0.7 });
+    tone(ctx, out, now + 0.05, { from: 148 * vary, to: 172 * vary, type: "triangle", gain: 0.05, attack: 0.05, length: 0.22 });
+    tone(ctx, out, now + 0.42, { from: 166 * vary, to: 139 * vary, type: "triangle", gain: 0.04, attack: 0.05, length: 0.24 });
+    for (const [delay, gain] of [[0.7, 0.13], [0.77, 0.07]]) tone(ctx, out, now + delay, { from: 236 * vary, to: 150, type: "triangle", gain, attack: 0.002, length: 0.07 });
+  }
+  if (events & E.REFLECT) {
+    // Through the glass: a chime that climbs to the pane, and answers itself from the far side.
+    const notes = [1174.7, 1568, 1975.5, 2349.3];
+    notes.forEach((hz, i) => ring(now + i * 0.042, [[hz, 0.05 - i * 0.006, 0.7], [hz * 2.76, 0.01, 0.28]], 0.002));
+    [...notes].reverse().forEach((hz, i) => ring(now + 0.21 + i * 0.05, [[hz / 2, 0.034 - i * 0.004, 0.95]], 0.004));
+    rustle(ctx, out, now + 0.03, { sweep: [4200, 8200, 5200], q: 2.2, gain: 0.045, attack: 0.1, length: 0.42 });
+  }
+  // An Echo hums: pairs of notes so close that they swell and fade against each other.
+  if (events & E.ECHO) {
+    for (const [hz, gain, delay] of [[293.7, 0.06, 0], [295.6, 0.06, 0], [440, 0.04, 0.08], [442.7, 0.036, 0.08], [880, 0.016, 0.16], [884.4, 0.014, 0.16]]) tone(ctx, out, now + delay, { from: hz, gain, attack: 0.18, length: 1.7 });
+    ring(now + 0.05, [[1760, 0.02, 0.8]]);
+  }
+  if (events & E.ECHO_GONE) {
+    for (const [hz, gain] of [[442.7, 0.045], [440, 0.045], [295.6, 0.03]]) tone(ctx, out, now, { from: hz, to: hz * 0.75, gain, attack: 0.03, length: 0.55 });
+    rustle(ctx, out, now, { sweep: [3600, 1200], q: 1.6, gain: 0.035, attack: 0.06, length: 0.4 });
+  }
+  if (events & E.DULL) {
+    tone(ctx, out, now, { from: 740 * vary, to: 700, type: "triangle", gain: 0.045, attack: 0.002, length: 0.07 });
+    rustle(ctx, out, now, { sweep: [1800, 900], q: 1.5, gain: 0.05, length: 0.06 });
+  }
   const settled = now + (events & E.FOLD ? 0.62 : events & E.LAUNCH ? 0.4 : 0.14);
   if (events & E.GILDED) {
     tone(ctx, out, settled, { from: 330, to: 200, type: "triangle", gain: 0.16, attack: 0.002, length: 0.1 });

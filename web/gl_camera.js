@@ -11,6 +11,8 @@ export class Camera {
   /** Its two views, and how far it can be pushed: the table's own, unless told otherwise. */
   limits = { diorama: DIORAMA, overhead: OVERHEAD, yaw: YAW, lowest: LOWEST, highest: HIGHEST, reach: 90 };
   yaw = 0;
+  /** Where `look` turns to in the view that is not from overhead, for a table that shows itself better from a little to one side. */
+  home = 0;
   pitch = DIORAMA;
   overhead = false;
   #ease = null;
@@ -57,7 +59,7 @@ export class Camera {
     if (!ease) return;
     ease.spent += ms;
     const t = clamp(ease.spent / EASE_MS), along = t * t * (3 - 2 * t);
-    this.yaw = mix(ease.yaw, 0, along);
+    this.yaw = mix(ease.yaw, this.overhead ? 0 : this.home, along);
     this.pitch = mix(ease.pitch, ease.to, along);
     this.zoom = mix(ease.zoom, 1, along);
     if (t === 1) this.#ease = null;
