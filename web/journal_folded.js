@@ -19,6 +19,8 @@ export const LETTERS = [
     text: "You have come as far from the Spire as the world allows, and any step you take now is a step home. Here I tied the Zero Seam, with my own name for a thread. Do not cut it, Vesper. Finish the hem." },
   { name: "The Northern Stitch", place: "On an island that no road leads to", at: [37, 7],
     text: "So you came by the southern sea. I sewed north to south with the same thread, and left this stone where only a stranger to edges would ever land. The Sanctuaries keep others like it." },
+  { name: "The Zero Seam", place: "Where the four bound laws hold on their own", at: [64, 92],
+    text: "The last knot has loosened, Vesper, and not a single shore drifted away. What I stitched in haste, you taught to hold by itself—paper, light, glass, and tide keeping time without a master’s hand. The Atlas is free to unfold into dawn." },
 ];
 
 /** What a room or a shell has taught, and the room where it was already wanted: `from` and `to` are the numbers of rooms, and `voice` that of a shell. The words name the
@@ -34,7 +36,7 @@ export const SIGHTS = [
 /** Where a cell of the world lies on the compass. */
 export const onCompass = ({ col, row }, { width, height }) => [12 + 76 * col / (width - 1), 16 + 68 * row / (height - 1)];
 
-const NEAR = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 5], [2, 5], [5, 6], [4, 6], [3, 6], [1, 7], [4, 7]];
+const NEAR = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 5], [2, 5], [5, 6], [4, 6], [3, 6], [1, 7], [4, 7], [6, 8]];
 
 /** The compass and its web: a node for every shell that was heard, a thread between two that are neighbours, and a rumour of the rest. */
 function web(heard, fresh, sights) {
@@ -70,12 +72,12 @@ export function fillJournal(page, heard, fresh, sights = []) {
     list.append(item);
   }
   if (sights.length) list.append(Object.assign(document.createElement("li"), { className: "part", textContent: "Sightlines" }));
-  for (const { law, note, lesson, goal, claimed, fresh: is } of sights) {
+  for (const { law, note, lesson, goal, claimed, fresh: is, finale } of sights) {
     const item = document.createElement("li"), add = (tag, words) => item.append(Object.assign(document.createElement(tag), { textContent: words }));
-    item.className = `sight${is ? " fresh" : ""}${claimed ? " claimed" : ""}`;
+    item.className = `sight${is ? " fresh" : ""}${claimed ? " claimed" : ""}${finale ? " finale" : ""}`;
     add("h3", law);
     add("p", note);
-    add("small", `${lesson}  →  ${goal}${claimed ? " · claimed" : ""}`);
+    add("small", finale ? `${lesson} · ${goal}` : `${lesson}  →  ${goal}${claimed ? " · claimed" : ""}`);
     list.append(item);
   }
   if (!heard.length && !sights.length) list.append(Object.assign(document.createElement("li"), { className: "blank", textContent: "Nothing yet. They say that there are shells in this world that have kept a voice." }));

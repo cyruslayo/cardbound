@@ -1,0 +1,54 @@
+{
+  "numeral": "XXXVI",
+  "slot": 35,
+  "title": "Two Faces of Glass",
+  "sanctuary": "paper",
+  "idea": "Fold the Citadel flap to reshape the Echo's courtyard and place a pillar along its path, desynchronizing your Mirror-Echo onto the hidden plate.",
+  "front": [
+    "@@___.....",
+    "X=...~...~",
+    "@@...~...@",
+    ".....~....",
+    "..C.I~....",
+    ".....~....",
+    "__________"
+  ],
+  "lands": [
+    "0000022222",
+    "0000022222",
+    "0000022222",
+    "0000022222",
+    "0000022222",
+    "0000022222",
+    "0000022222"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "..",
+      ".p",
+      "..",
+      "@.",
+      "..",
+      "..",
+      "__"
+    ],
+    "lands": [
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00"
+    ]
+  },
+  "bolted": [
+    [4, 4]
+  ],
+  "star": {
+    "col": 21,
+    "row": 4,
+    "land": 0
+  }
+}

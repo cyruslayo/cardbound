@@ -1,0 +1,40 @@
+{
+  "numeral": "XXXII",
+  "slot": 31,
+  "title": "The Far Prism",
+  "sanctuary": "mirror",
+  "idea": "Project a Mirror-Echo across the chasm onto the sunlit Canyon terrace to phase-shift it into the gold beam, shading the Shadow Seal so you can pass through the Umbral Door.",
+  "front": [
+    "@@__@____.",
+    "Xu..@...@.",
+    "@@..@..@..",
+    "....I.@...",
+    "..C.@.@..s",
+    "....@.....",
+    "____@_____"
+  ],
+  "lands": [
+    "2222211111",
+    "2222211111",
+    "2222211111",
+    "2222211111",
+    "2222211111",
+    "2222211111",
+    "2222211111"
+  ],
+  "lamps": [
+    {
+      "at": [9, 0],
+      "colour": "gold",
+      "way": "south"
+    }
+  ],
+  "bolted": [
+    [4, 3]
+  ],
+  "star": {
+    "col": 21,
+    "row": 13,
+    "land": 2
+  }
+}

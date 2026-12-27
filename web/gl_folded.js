@@ -511,7 +511,11 @@ class Stage {
       const y = floating ? floating.high : (below ? 0 : standing ? this.#footing(col, row, folded) : this.ground(col, folded)) + lift;
       const model = multiply(own ? own.model : identity(), translate(col - half[0], y, row - half[1]), own ? scale(1, Math.max(own.rise, 0.02), 1) : identity());
       if (kind === PUSH_BLOCK) add(parts.push_block, model);
-      else if (kind === MIRROR_SLASH || kind === MIRROR_BACK) add(parts.mirror, multiply(model, turn((kind === MIRROR_BACK ? 1 : -1) * Math.PI / 4)));
+      else if (kind === MIRROR_SLASH || kind === MIRROR_BACK) {
+        const aboard = this.#afloat.some((other) => other?.raft && Math.hypot(other.at[0] - col, other.at[1] - row) < 0.6);
+        const prismModel = multiply(own ? own.model : identity(), translate(col - half[0], below ? lift : this.#footing(col, row, folded) + lift, row - half[1]), own ? scale(1, Math.max(own.rise, 0.02), 1) : identity(), scale(aboard ? 0.88 : 1), turn((kind === MIRROR_BACK ? 1 : -1) * Math.PI / 4));
+        add(parts.mirror, prismModel);
+      }
       else if (kind === BOULDER) add(fixed ? parts.rock : parts.boulder, multiply(model, turn((chance(i, 7) + floating.rolled) * Math.PI * 2)));
       else if (kind === RAFT) add(parts.raft, multiply(model, nod(floating.pitch)));
       else if (standing) {

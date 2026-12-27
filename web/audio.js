@@ -601,15 +601,21 @@ export function playFolded(ctx, out, events, now = ctx.currentTime) {
 
 /** Broken chords of G major with open strings ringing through, from the bass up, a bar of four beats each. */
 const BARS = [[43, 50, 55, 59, 62, 67], [40, 47, 55, 59, 64, 67], [48, 52, 55, 62, 64, 67], [50, 57, 62, 64, 66, 69]];
+/** Unfolded Dawn: warm D major-ninth voicings staying strictly within the 2200 Hz ceiling. */
+const MEADOW_DAWN_BARS = [[50, 57, 61, 64, 66, 69], [43, 50, 57, 59, 64, 66], [47, 54, 57, 61, 64, 66], [45, 52, 57, 61, 64, 69]];
 const PICKING = [0, 3, 2, 4, 5, 3, 4, 2], MELODY = [71, 74, 76, 79, 78, 74, 71, 69];
+const DAWN_MELODY = [69, 73, 74, 76, 78, 74, 73, 69];
 
-/** Morning on an island: a soft breeze, and a guitar that picks slowly, with a harp now and then high above it. */
+/** Morning on an island: a soft breeze, and a guitar that picks slowly, with a harp now and then high above it.
+ *  When `spirit >= 5` (Unfolded Dawn), shifts gently into serene warm major-ninth voicings and a soft dawn drone. */
 export class Meadow {
   #ctx;
   #out;
   #echo;
   #at;
   #beat = 0;
+  #dawnAt = 0;
+  spirit = 0;
 
   constructor(ctx, out, begin = ctx.currentTime) {
     this.#ctx = ctx;
@@ -641,20 +647,55 @@ export class Meadow {
     wind.start(begin);
     slow.start(begin);
     this.#at = begin + 1.2;
+    this.#dawnAt = begin + 1.0;
   }
 
   /** Plans everything that begins before `until`. */
   plan(until) {
+    const dawn = this.spirit >= 5;
     if (this.#at < until - 4) this.#at = until - 0.5;
+    if (this.#dawnAt < until - 14) this.#dawnAt = until - 0.5;
     while (this.#at < until) {
-      const bar = Math.floor(this.#beat / 8), step = this.#beat % 8, chord = BARS[bar % BARS.length], push = Math.random() * 0.018;
+      const bar = Math.floor(this.#beat / 8), step = this.#beat % 8, set = dawn ? MEADOW_DAWN_BARS : BARS, chord = set[bar % set.length], push = Math.random() * 0.018;
       // It rests for a bar after every eight, so that there is quiet too.
       if (bar % 10 < 8) {
         this.#string(this.#at + push, chord[PICKING[step]], step === 0 ? 0.052 : 0.032 + Math.random() * 0.009);
-        if (bar % 2 === 1 && step % 4 === 2 && Math.random() < 0.7) this.#harp(this.#at + push, MELODY[(bar * 3 + step) % MELODY.length]);
+        const tune = dawn ? DAWN_MELODY : MELODY;
+        if (bar % 2 === 1 && step % 4 === 2 && Math.random() < 0.7) this.#harp(this.#at + push, tune[(bar * 3 + step) % tune.length]);
       }
       this.#beat++;
-      this.#at += 0.44;
+      this.#at += dawn ? 0.50 : 0.44;
+    }
+    if (dawn) {
+      while (this.#dawnAt < until) {
+        const chord = MEADOW_DAWN_BARS[Math.floor(this.#beat / 16) % MEADOW_DAWN_BARS.length];
+        this.#dawnPad(this.#dawnAt, chord.slice(0, 5));
+        this.#dawnAt += 10.5;
+      }
+    }
+  }
+
+  /** A gentle, warm major-ninth harmonic bed for Unfolded Dawn, staying strictly under the 2200 Hz ceiling. */
+  #dawnPad(at, chord) {
+    const ctx = this.#ctx, soft = ctx.createBiquadFilter(), swell = ctx.createGain();
+    soft.type = "lowpass";
+    soft.frequency.value = 920;
+    soft.Q.value = 0.5;
+    swell.gain.setValueAtTime(0.0001, at);
+    swell.gain.linearRampToValueAtTime(0.011, at + 3.2);
+    swell.gain.setValueAtTime(0.011, at + 7.5);
+    swell.gain.linearRampToValueAtTime(0.0001, at + 11.5);
+    soft.connect(swell).connect(this.#out);
+    for (const note of chord) {
+      for (const cents of [-4, 4]) {
+        const osc = ctx.createOscillator();
+        osc.type = "triangle";
+        osc.frequency.value = midi(note);
+        osc.detune.value = cents;
+        osc.connect(soft);
+        osc.start(at);
+        osc.stop(at + 11.7);
+      }
     }
   }
 

@@ -16,7 +16,7 @@ import { fromDrawing, writePack, writeRoom } from "../web/fold_file.js";
 
 const args = process.argv.slice(2), check = args.includes("--check"), name = args.find((arg) => !arg.startsWith("--")) ?? "constellation_01";
 const root = new URL("../", import.meta.url), at = (path) => fileURLToPath(new URL(path, root));
-const TITLES = { constellation_01: "Constellation Wave 1", constellation_02: "Constellation Wave 2" }, VERIFIED = 2, ROOM = 65536;
+const TITLES = { constellation_01: "Constellation Wave 1", constellation_02: "Constellation Wave 2", constellation_03: "Constellation Wave 3" }, VERIFIED = 2, ROOM = 65536;
 
 const blood = (await WebAssembly.instantiate(readFileSync(at("web/cardbound.wasm")), {})).instance.exports;
 blood.__wasm_call_ctors?.();

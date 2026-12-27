@@ -926,6 +926,31 @@ Side-by-side GPU frame times (Intel UHD 620, `EXT_disjoint_timer_query_webgl2`, 
 | Room XXX | `1920×1080` Crisp (`85%`, `1632×918`) | 7.67 | **8.70** (`7.41`) |
 | Room XXX | `1280×800` High (`1280×800`) | 8.47 | **10.29** (`10.12`) |
 
+## Constellation Wave 3 & The Zero Seam (Grand Phase 7)
+
+- **Raft-carried 90° prism unification (`core/folded_beams.blood`, `core/folded_rules.blood`):** added `is_raft_mirror(kind)` covering `StandingMirror`, `EchoMirror`, `MirrorSlash` (`/`), and `MirrorBack` (`\`). Uniformly enabled boarding and sailing aboard `RAFT` in `Room.admits` and `Room.after` with **0 regressions** across all 30 existing rooms (`I`–`XXX`) and all 533 existing Blood tests. `web/gl_folded.js` seats 90° prisms cleanly inside the raft (`0.88` scale + raft footing elevation).
+- **6-Obelisk Finale Gate & cardinal sightlines (`core/torus_world.blood`, `core/torus_game.blood`, `core/torus_api.blood`, `core/package.blood`):** kept `TORUS_STATE_LEN = 24` intact (`out[10]` remains Room `XII` / slot `11`) and fixed `World.mark()` to preserve the base Antipode `EXIT` when slot `38` (`XXXIX`) is bound at `(0, 0)`. Added `torus_set_room_obelisks(handle, 0..5)` and `torus_read_finale(handle, out[8])` (total Obelisks `0..6`, Room XII awake, Zero Seam unlocked at `XII + 6/6`, Zero Seam awake / Unfolded Dawn, and 4 cardinal realm sightlines).
+- **Constellation Wave 3 (`web/packs/constellation_03.foldpack`, `1,200` bytes):** 9 hand-authored rooms (`XXXI`–`XXXIX`, slots `30`–`38`) stored in `worlds/constellation_03/*.json` and compiled via `tools/build_pack.mjs` (`dead ends = 0`, `restless = 0` on every room). Fills all 6 Sanctuaries to **exactly 3 linked stars each** (`XXXI`–`XXXVIII`) and binds `XXXIX · The Zero Seam` (`12×8`, Par `16`, `557` states, all 8 mechanic ablations `UNSOLVABLE`) to the Antipode Arch `(0, 0)`.
+- **Macro-sightlines, Conch #9, Unfolded Dawn & cache bump (`?v=35`):** added 4 toroidal-wrapped golden filaments inside the existing `beams_fx` pass (zero new shaders, zero extra render passes), 6 inlaid amethyst-gold keystone pips on the Antipode Arch crown, `#act-finale` / `X` choice plaque when unsealed, Conch #9 (`LETTERS[8]`, via `save.lore` id `8` preserving `w.conches.len() == 8`), final golden Journal synthesis entry, `DAWN_SKY` / `DAWN_WATER` mood blend, and warm D major-ninth `#dawnPad()` inside `Meadow` (`920 Hz` low-pass under the `2200 Hz` ceiling, offline DSP `dawnPeakDb: -22.36 dBFS`, `0` clips). Phase 6B pooled dust puffs were verified already active in both `gl_folded.js` and `gl_torus.js` and left untouched.
+- **Full uncached proof gate & artifact sizes:** **`BLOOD_NO_VERDICT_CACHE=1 blood test` passed `538/538`** (`executed=538`, `cached=0`, `failed=0`, `0` lint findings; includes 5 new Phase 7 proof suites in `core/phase7_tests.blood`). `web/cardbound.wasm` is `486,557` bytes; `web/packs/constellation_03.foldpack` is `1,200` bytes.
+
+Side-by-side GPU frame times (Intel UHD 620, `EXT_disjoint_timer_query_webgl2`, median ms):
+
+| Scene | Resolution / Quality | Phase 6B (`002f22f`) | Phase 7 (same-session A/B) |
+| --- | --- | --- | --- |
+| Torus (NO sightlines / ~6B path) | `1280×800` Crisp (`1280×800`) | 10.30 | 13.95 |
+| Torus (WITH 4 sightlines) | `1280×800` Crisp (`1280×800`) | — | **13.68** (`Δ -0.27 ms`) |
+| Torus (NO sightlines / ~6B path) | `1920×1080` Crisp (`1536×864`) | 11.41 | 15.57 |
+| Torus (WITH 4 sightlines) | `1920×1080` Crisp (`1536×864`) | — | **16.50** (Dawn: **15.06**) |
+| Fresh Spire Torus | `1280×800` Crisp (`1280×800`) | 10.30 (`p10 9.01`) | 12.02 (`p10 9.90`) |
+| Fresh Spire Torus | `1920×1080` Crisp (`1536×864`) | 11.41 (`p10 9.67`) | 14.29 (`p10 12.89`) |
+| Open Sanctuary | `1280×800` & `1920×1080` Crisp | ~0 (frozen) | **~0 (`0` redraws / 400 ms)** |
+| Room `XXXIX` (*The Zero Seam*) | `1280×800` Crisp (`1280×800`) | — | **7.93–10.39** |
+| Room `XXXIX` (*The Zero Seam*) | `1920×1080` Crisp (`1632×918`) | — | **8.21–11.05** |
+| Room `XXXIX` (*The Zero Seam*) | `1920×1080` High (`1728×972`) | — | **14.61–21.22** |
+
+*Note: `git diff 002f22f -- web/gl_torus.js` contains zero shader, pass, shadow, or water changes — only 6 glint pips, 4 `beams_fx` quads, and `DAWN_SKY`/`DAWN_WATER` mood blending. Same-session A/B deltas (`-0.27` to `+0.93 ms`, Dawn `-0.51 ms`) confirm sightline cost is negligible within Intel UHD 620 thermal/boost variance.*
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.

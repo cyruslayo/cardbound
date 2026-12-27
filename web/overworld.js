@@ -7,7 +7,7 @@ import { TorusRenderer, WorldCamera, readWorld } from "./gl_torus.js";
 
 const UNDO = 5, RESET = 6, BRIDGE = 7, REFLECT = 8;
 export const WAYS = { w: 1, arrowup: 1, d: 2, arrowright: 2, s: 3, arrowdown: 3, a: 4, arrowleft: 4 };
-const STATE = 24, BYTES = 1 << 16, FLOATS = 4096;
+const STATE = 24, FINALE = 8, BYTES = 1 << 16, FLOATS = 4096;
 const STEPS = [null, [0, -1], [1, 0], [0, 1], [-1, 0]];
 export const LANDS = ["Paper Citadel", "Prism Canyons", "Mirror Archipelago", "Tiderunner Shoals"];
 /** The sanctuary behind the standing mirror lies higher than the sea round it: where it begins, how high it is, for how many steps, and how fast it slopes away. */
@@ -26,9 +26,9 @@ export class Overworld {
   #balked = false;
   #slow = false;
 
-  /** `solved` are the rooms whose stars are awake, `heard` the voices already in the journal, `claimed` the Obelisks, `left` where the last play stopped, and `packs` the constellations
+  /** `solved` are the rooms whose stars are awake, `heard` the voices already in the journal, `claimed` the Obelisks, `roomObelisks` the Wave 2 room Obelisks claimed (0..5), `left` where the last play stopped, and `packs` the constellations
    *  whose stars belong on the map. They go up first, as everything else is told by what is there. */
-  constructor({ blood, alloc, give, packs = [], foley, parts, solved, heard, claimed = [], left }) {
+  constructor({ blood, alloc, give, packs = [], foley, parts, solved, heard, claimed = [], roomObelisks = 0, left }) {
     Object.assign(this, { blood, foley, parts });
     this.handle = blood.torus_init(0n);
     for (const pack of packs) give(pack, (at, long) => blood.torus_bind_pack(this.handle, at, long));
@@ -47,10 +47,14 @@ export class Overworld {
     }
     for (const voice of heard) { const conch = this.world.conches.findIndex((one) => one.voice === voice); if (conch >= 0) blood.torus_hear(this.handle, conch); }
     for (const stone of claimed) blood.torus_claim(this.handle, stone);
+    blood.torus_set_room_obelisks(this.handle, roomObelisks);
     blood.torus_take_events(this.handle);
     this.camera.size = [this.world.width, this.world.height];
     this.look();
   }
+
+  /** Updates how many of the five Wave 2 room Obelisks are claimed. */
+  syncRoomObelisks(count) { return this.blood.torus_set_room_obelisks(this.handle, count); }
 
   /** Makes everything that lives on the graphics card. Also called when it was lost. */
   furnish(kit) { this.renderer = new TorusRenderer(kit, this.parts, this.world, SUMMITS); this.#slow = false; }
@@ -58,11 +62,16 @@ export class Overworld {
   #read(name) { return new Uint8Array(this.blood.memory.buffer, this.bytes, this.blood[name](this.handle, this.bytes, BYTES)).slice(); }
   #numbers(name) { const long = this.blood[name](this.handle, this.floats, FLOATS); return new Float32Array(this.blood.memory.buffer, this.floats, long).slice(); }
   look() {
-    return (this.view = { state: this.#numbers("torus_read_state"), things: this.#numbers("torus_read_things"), shafts: this.#numbers("torus_read_shafts"), cells: this.#read("torus_read_cells"), marks: this.#read("torus_read_marks") });
+    return (this.view = { state: this.#numbers("torus_read_state"), finale: this.#numbers("torus_read_finale"), things: this.#numbers("torus_read_things"), shafts: this.#numbers("torus_read_shafts"), cells: this.#read("torus_read_cells"), marks: this.#read("torus_read_marks") });
   }
   file() { return pack(this.#read("torus_save")); }
 
   get state() { return this.view.state; }
+  get finale() { return this.view.finale; }
+  /** The 0..6 total claimed Obelisks (5 Wave 2 room Obelisks + 1 overworld Obelisk). */
+  get obelisksClaimed() { return this.finale[0]; }
+  get zeroSeamUnlocked() { return this.finale[2] > 0.5; }
+  get unfoldedDawn() { return this.finale[3] > 0.5; }
   /** The star that the Cartographer stands on, or -1. */
   get star() { return this.state[9] === 1 ? this.state[10] : -1; }
   /** The Sanctuary that the Cartographer stands in, or null. */

@@ -53,6 +53,8 @@ pub struct Journey {
     heard: Vec<bool> = []
     /// By the places of the Obelisks in the world.
     claimed: Vec<bool> = []
+    /// How many of the five room Obelisks (Wave 2, rooms XXI to XXV) have been claimed.
+    room_obelisks: u32 = 0
     seen: Vec<bool> = []
     /// Rooms whose star was visited in an earlier play, and is not here now, as its pack did not arrive.
     absent: Vec<u32> = []
@@ -349,6 +351,30 @@ pub fn Journey.lands_awake(j: Journey) -> u8 {
         if j.awake[i] && land != NO_LAND && lands / bit(land) % 2 == 0 { lands += bit(land) }
     }
     lands
+}
+
+/// How many Ancient Obelisks are claimed in all: up to 5 from the early Wave 2 rooms plus any claimed in the overworld.
+pub fn Journey.total_obelisks(j: Journey) -> u32 {
+    let count = std.num.min(j.room_obelisks, ROOM_OBELISKS_MAX)
+    for is in j.claimed { if is { count += 1 } }
+    count
+}
+
+/// Whether Room XII (the original Antipode star, room 11) is awake.
+pub fn Journey.room_twelve_awake(j: Journey) -> bool {
+    for i in 0..j.world.stars.len() { if j.world.stars[i].room == 11 && j.awake[i] { return true } }
+    false
+}
+
+/// Whether The Zero Seam (room XXXIX, slot 38) is awake.
+pub fn Journey.zero_seam_awake(j: Journey) -> bool {
+    for i in 0..j.world.stars.len() { if j.world.stars[i].room == ZERO_SEAM_SLOT && j.awake[i] { return true } }
+    false
+}
+
+/// Whether the Zero Seam binding at the Antipode Arch is unsealed: Room XII awake AND all 6 Obelisks claimed.
+pub fn Journey.zero_seam_unlocked(j: Journey) -> bool {
+    j.room_twelve_awake() && j.total_obelisks() >= OBELISKS_FOR_FINALE
 }
 
 // ---- What the player sees ----

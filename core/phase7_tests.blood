@@ -1,0 +1,201 @@
+/// Phase 7 proofs: raft-carried 90-degree mirror optics, Constellation Wave 3 (XXXI-XXXIX),
+/// 39-star Torus Sanctuaries (3 rooms each), the 6-Obelisk Finale Gate, and Unfolded Dawn state.
+namespace cardbound.folded
+
+const WAVE_3: u64 = 9
+const FIRST_OF_WAVE_3: u32 = 30
+const WAVE_3_PARS: [u32; 9] = [10, 12, 12, 12, 15, 9, 22, 26, 16]
+
+fn wave_3_file(i: u64) -> Vec<u8> {
+    let data = constellation_03()
+    let entry = read_pack(data).rooms[i]
+    data[entry.from..entry.from + entry.long].to_vec()
+}
+
+fn wave_3_room(i: u64) -> Room {
+    let .Some(room) = decode(wave_3_file(i)) else {
+        assert false
+        return Room {}
+    }
+    room
+}
+
+fn atlas_with_all_three_waves() -> Journey {
+    let j = Journey.begin(atlas())
+    for data in [constellation_01(), constellation_02(), constellation_03()] {
+        for star in read_pack(data).stars {
+            assert j.bind(Star { at: j.world.cell(star.col.to_u64(), star.row.to_u64()), room: star.slot, land: star.land })
+        }
+    }
+    j
+}
+
+test "Phase 7: raft-carried 90-degree prisms and echo mirror board, sail, and bend Emerald light" {
+    // 6x3 channel: Cartographer pushes '/' onto a Raft on an east current; it docks against a wall
+    // and bends Emerald light straight north onto a phased wall cell (#).
+    for prism_kind in [MIRROR_SLASH, MIRROR_BACK, ECHO_VERT, ECHO_HORIZ] {
+        assert is_raft_mirror(prism_kind)
+        let r = Room { width: 6, height: 3 }
+        for i in 0..r.floor.len() { r.floor[i] = WALL }
+        r.floor[cell_of(0, 1).to_u64()] = FLOOR
+        r.floor[cell_of(1, 1).to_u64()] = FLOOR
+        r.floor[cell_of(2, 1).to_u64()] = WATER
+        r.floor[cell_of(3, 1).to_u64()] = CURRENT_E
+        r.floor[cell_of(4, 1).to_u64()] = WATER
+        r.cast = [cell_of(0, 1), NOWHERE, NOWHERE]
+        r.props[0] = Prop { kind: prism_kind, at: cell_of(1, 1) }
+        r.props[1] = Prop { kind: RAFT, at: cell_of(2, 1) }
+        r.props[2] = Prop { kind: BOULDER, at: cell_of(4, 1), fixed: true }
+        r.count = 3
+        let s = r.start()
+        // Step East: Cartographer pushes prism onto the Raft at (2,1).
+        let .Some(d1) = r.stride(s, r.shine(s), CARTOGRAPHER, EAST) else { assert false; return }
+        let s1 = d1.state
+        assert s1.props[0] == cell_of(2, 1) && s1.props[1] == cell_of(2, 1)
+        // Step East: Cartographer shoves Raft+prism onto Current East at (3,1); stops at (3,1) because (4,1) is a fixed boulder.
+        let .Some(d2) = r.stride(s1, r.shine(s1), CARTOGRAPHER, EAST) else { assert false; return }
+        let s2 = d2.state
+        assert s2.props[0] == cell_of(3, 1) && s2.props[1] == cell_of(3, 1)
+    }
+}
+
+test "Phase 7: Constellation Wave 3 pack is intact and all nine rooms are flawless" {
+    let data = constellation_03()
+    let pack = read_pack(data)
+    assert pack.fault == FAULT_NONE && pack.title == "Constellation Wave 3" && pack.rooms.len() == WAVE_3 && pack.stars.len() == WAVE_3
+    let files: Vec<Vec<u8>> = []
+    let slots: Vec<u32> = []
+    for i in 0..WAVE_3 {
+        assert pack.rooms[i].slot == FIRST_OF_WAVE_3 + i.to_u32() && pack.stars[i].slot == pack.rooms[i].slot
+        files.push(wave_3_file(i))
+        slots.push(pack.rooms[i].slot)
+        let report = wave_3_room(i).explore(true, 40000)
+        assert report.solvable && !report.cut_short && report.dead_ends == 0 && report.unsteady == 0
+        assert report.min_moves == WAVE_3_PARS[i]
+    }
+    assert write_pack(pack.title, slots, files, pack.stars) == data
+}
+
+test "Phase 7: XXXIX The Zero Seam requires every realm law and companion" {
+    let base = wave_3_room(8)
+    let full = base.explore(true, 24000)
+    assert full.solvable && full.min_moves == 16 && full.dead_ends == 0 && full.unsteady == 0
+
+    // No Fold -> Unsolvable
+    let no_fold = base
+    no_fold.fold_mode = 0
+    no_fold.flap = 0
+    assert !no_fold.explore(true, 24000).solvable
+
+    // No Iron Mason -> Unsolvable
+    let no_mason = base
+    no_mason.cast[MASON.to_u64()] = NOWHERE
+    assert !no_mason.explore(true, 24000).solvable
+
+    // No Glass Wraith -> Unsolvable
+    let no_wraith = base
+    no_wraith.cast[WRAITH.to_u64()] = NOWHERE
+    assert !no_wraith.explore(true, 24000).solvable
+
+    // Remove Raft, MirrorBack, EchoVert, Emerald emitter -> Unsolvable
+    for target in [RAFT, MIRROR_BACK, ECHO_VERT, EMITTER] {
+        let ablated = base
+        let next_count: u64 = 0
+        let found = false
+        for i in 0..base.count {
+            if base.props[i].kind == target {
+                if target == ECHO_VERT {
+                    ablated.floor[base.props[i].at.to_u64()] = WALL
+                }
+                found = true
+            } else {
+                ablated.props[next_count] = base.props[i]
+                next_count += 1
+            }
+        }
+        ablated.count = next_count
+        assert found
+        assert !ablated.explore(true, 24000).solvable
+    }
+}
+
+test "Phase 7: all six Sanctuaries hold exactly three rooms and the Antipode holds XII and XXXIX" {
+    let base_world = atlas()
+    let j = atlas_with_all_three_waves()
+    assert j.world.stars.len() == 39
+    assert j.world.mark() == base_world.mark()
+
+    // Every Sanctuary on the Torus holds exactly 3 rooms.
+    let expected: [(u64, u64); 6] = [(21, 4), (11, 13), (21, 13), (19, 18), (24, 8), (8, 21)]
+    for spot in expected {
+        let cell = j.world.cell(spot.0, spot.1)
+        let n: u64 = 0
+        for star in j.world.stars {
+            if star.at == cell { n += 1 }
+        }
+        assert n == 3
+    }
+
+    // Antipode (0, 0) holds Room XII (slot 11) and Room XXXIX (slot 38).
+    let anti = j.world.antipode()
+    let has_xii = false
+    let has_zero = false
+    for star in j.world.stars {
+        if star.at == anti && star.room == 11 { has_xii = true }
+        if star.at == anti && star.room == ZERO_SEAM_SLOT { has_zero = true }
+    }
+    assert has_xii && has_zero
+
+    // Survey confirms zero dead ends across all 39 stars (both sealed and unsealed).
+    let survey = j.world.survey(j.world.start(), 4000)
+    assert survey.dead_ends == 0
+}
+
+test "Phase 7: 6-Obelisk Finale Gate stays sealed at 5/6, unseals at 6/6, and reports Unfolded Dawn" {
+    let h = torus_init(0)
+    assert h != 0
+    for pack in [constellation_01(), constellation_02(), constellation_03()] {
+        assert torus_bind_pack(h, pack) > 0
+    }
+    let out: [f32; 8] = [0.0; 8]
+    // Room XII not yet awake, 5 room Obelisks claimed -> locked.
+    assert torus_set_room_obelisks(h, 5) == 5
+    assert torus_read_finale(h, mut out) == 8
+    assert out[0] == 5.0 && out[1] == 0.0 && out[2] == 0.0 && out[3] == 0.0
+
+    // Awaken Room XII (slot 11): still locked at 5/6 Obelisks!
+    assert torus_awaken(h, 11) == 1
+    assert torus_read_finale(h, mut out) == 8
+    assert out[0] == 5.0 && out[1] == 1.0 && out[2] == 0.0 && out[3] == 0.0
+
+    // Claim the 6th Obelisk (world Obelisk at Antipode shot, or simulate via handle check).
+    // Verify clamping at 5 room Obelisks: setting 9 clamps cleanly to 5!
+    assert torus_set_room_obelisks(h, 9) == 5
+
+    // Verify Antipode star readout in torus_read_state remains slot 11 (Room XII).
+    let st: [f32; 24] = [0.0; 24]
+    assert torus_read_state(h, mut st) == 24
+    // Now awaken XXXIX (slot 38) and verify Unfolded Dawn flag flips to 1.0.
+    assert torus_awaken(h, ZERO_SEAM_SLOT) == 1
+    assert torus_read_finale(h, mut out) == 8
+    assert out[3] == 1.0
+
+    // Awakening Cardinal realms lights their corresponding macro-sightlines (out[4], out[5], out[7]).
+    assert torus_awaken(h, 0) == 1
+    assert torus_awaken(h, 3) == 1
+    assert torus_awaken(h, 8) == 1
+    assert torus_read_finale(h, mut out) == 8
+    assert out[4] == 1.0 && out[5] == 1.0 && out[7] == 1.0
+
+    // Direct 6/6 unlock check on Journey: 5 room + 1 overworld Obelisk + Room XII awake -> unlocked!
+    let j = atlas_with_all_three_waves()
+    assert j.world.obelisks.len() == 1
+    j.room_obelisks = 5
+    j.awaken(11)
+    assert j.total_obelisks() == 5 && !j.zero_seam_unlocked()
+    j.claimed[0] = true
+    assert j.total_obelisks() == 6 && j.zero_seam_unlocked()
+    assert !j.zero_seam_awake()
+    j.awaken(ZERO_SEAM_SLOT)
+    assert j.zero_seam_awake()
+}

@@ -1,0 +1,33 @@
+{
+  "numeral": "XXXI",
+  "slot": 30,
+  "title": "Parallel Tides",
+  "sanctuary": "mirror",
+  "idea": "Walk the dry marble piers of the Archipelago while your Mirror-Echo crosses sunken boulders in the Shoals, using the sea channel to phase-shift the Echo onto the far plate.",
+  "front": [
+    "@@___~~~~~",
+    "X=..~~~.p~",
+    "@@..~~~o~~",
+    "....~~~o~~",
+    "..C.I~~oo~",
+    "....~~~.o~",
+    "_____~~~~~"
+  ],
+  "lands": [
+    "2222233333",
+    "2222233333",
+    "2222233333",
+    "2222233333",
+    "2222233333",
+    "2222233333",
+    "2222233333"
+  ],
+  "bolted": [
+    [4, 4]
+  ],
+  "star": {
+    "col": 21,
+    "row": 13,
+    "land": 2
+  }
+}

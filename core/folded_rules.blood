@@ -108,7 +108,7 @@ pub fn Room.admits(room: Room, s: State, light: Light, kind: u8, cell: u8) -> bo
         VOID | PILLAR => false
         // Water. A raft has room for one, and a sunken boulder takes nothing that is pushed.
         _ => match room.kind_of(s, light.deck[cell.to_u64()]) {
-            RAFT => (kind == CARTOGRAPHER || kind == MASON || is_standing_mirror(kind)) && !held
+            RAFT => (kind == CARTOGRAPHER || kind == MASON || is_raft_mirror(kind)) && !held
             BOULDER => kind <= WRAITH && (room.laws.stepping || kind == WRAITH)
             _ => kind == WRAITH
         }
@@ -267,7 +267,7 @@ pub fn Room.after(room: Room, s: State, flight: Flight) -> State {
     if !flight.sails { return to }
     for k in 0..3u64 { if s.cast[k] == s.props[i] { to.cast[k] = flight.to } }
     for k in 0..room.count {
-        if k != i && s.props[k] == s.props[i] && is_standing_mirror(room.props[k].kind) && room.is_awake(s, k) { to.props[k] = flight.to }
+        if k != i && s.props[k] == s.props[i] && is_raft_mirror(room.props[k].kind) && room.is_awake(s, k) { to.props[k] = flight.to }
     }
     to
 }

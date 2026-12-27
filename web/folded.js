@@ -23,7 +23,9 @@ const CRESTS = [
   '<path d="M24 7v26M15 16h18M11 28c3 8 23 8 26 0"/><circle cx="24" cy="10" r="2.5"/>',
 ];
 /** The constellations that come with the game. Their rooms and stars are read from there, and it plays on without any that does not arrive. */
-const PACKS = ["constellation_01", "constellation_02"];
+const PACKS = ["constellation_01", "constellation_02", "constellation_03"];
+/** The secret finale bound onto the Antipode Arch once Room XII and all 6 Obelisks are complete. */
+const ZERO_SEAM_SLOT = 38;
 /** What the Sanctuaries are called, by where they stand. One from another pack goes by its land. */
 const VAULTS = { "21,4": "The Paper Sanctuary", "11,13": "The Prism Sanctuary", "21,13": "The Mirror Sanctuary", "19,18": "The Tidal Sanctuary", "24,8": "The Crimson Court", "8,21": "The Bridgehead" };
 /** From this slot on lie the rooms that a player has brought along. */
@@ -107,7 +109,8 @@ async function start() {
   let current = 0, shown = "", won = false, clock = 0;
   /** The code of the room that a link led to, while that is in play. */
   let shared = null;
-  const world = new Overworld({ blood, alloc, give, packs: good, foley, parts: readTorusParts(files), solved: Object.keys(save.best).map(Number), heard: save.lore, claimed: save.claimed, left: save.world });
+  const countRoomObelisks = () => Object.keys(save.secrets).filter((id) => Number(id) >= 0 && Number(id) < GUESTS).length;
+  const world = new Overworld({ blood, alloc, give, packs: good, foley, parts: readTorusParts(files), solved: Object.keys(save.best).map(Number), heard: save.lore, claimed: save.claimed, roomObelisks: countRoomObelisks(), left: save.world });
   world.furnish(play.renderer.lend());
   /** Where one is: out in the world, or down in a room. And the way between the two, as { down, t, then }, while on it. */
   let outside = true, passage = null, chart = false;
@@ -155,7 +158,7 @@ async function start() {
 
   // ---- What stands round the island ----
 
-  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "act", "pins", "badges", "crest", "mist", "whisper", "words", "hush", "book", "page", "shut", "shared", "remix", "onward", "notice", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder"].map((id) => [id, $(`#${id}`)]));
+  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "act", "act-finale", "pins", "badges", "crest", "mist", "whisper", "words", "hush", "book", "page", "shut", "shared", "remix", "onward", "notice", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder"].map((id) => [id, $(`#${id}`)]));
 
   /** Unboxed Land Crest + Serif Title flourish when crossing into a new Land or entering a Sanctuary. */
   let crestTimer = 0, lastLand = -1;
@@ -190,6 +193,9 @@ async function start() {
         else if (ws[9] === 1 && world.star >= 0) project([col, foot + 1.08, row], titles[world.world.stars[world.star].room] ?? "Enter", "↵");
         else if (ws[9] === 2) project([col, foot + 1.05, row], "Turn bridge", "F", "fold");
         else if (world.vault) project([col, foot + 1.25, row], nameOfVault(world.vault), "↵");
+        if (ws[9] === 1 && world.star >= 0 && world.world.stars[world.star].room === 11 && world.zeroSeamUnlocked && titles[ZERO_SEAM_SLOT]) {
+          project([col, foot + 1.56, row], "The Zero Seam", "X", "fold");
+        }
       } else if (state && state[5] !== 1) {
         const shores = play.readShores(), asking = shores[6], { island } = play.renderer.stage;
         if (asking > 0 && asking <= 3 && island) {
@@ -286,6 +292,7 @@ async function start() {
   ui.menu.addEventListener("click", () => openDrawer(ui.drawer.hidden));
   ui.hush.addEventListener("click", () => { ui.whisper.hidden = true; canvas.focus({ preventScroll: true }); });
   ui.act.addEventListener("click", (event) => { if (event.detail > 0) canvas.focus({ preventScroll: true }); act(); });
+  ui["act-finale"].addEventListener("click", (event) => { if (event.detail > 0) canvas.focus({ preventScroll: true }); actFinale(); });
 
   // ---- Rooms from outside ----
 
@@ -407,6 +414,11 @@ async function start() {
     else if (world.state[9] === 2) world.turnBridge();
     else if (world.vault) openVault(world.vault);
   }
+  /** Enters the 6-Obelisk secret finale from the Antipode Arch when unsealed. */
+  function actFinale() {
+    if (!outside || passage || chart || !world.zeroSeamUnlocked || !titles[ZERO_SEAM_SLOT]) return;
+    if (world.star >= 0 && world.world.stars[world.star].room === 11) enter(ZERO_SEAM_SLOT);
+  }
 
   // ---- In a Sanctuary ----
 
@@ -487,12 +499,12 @@ async function start() {
     for (const id of ["leave", "view"]) ui[id].hidden = out;
     ui.charts.hidden = !out;
     if (out) {
-      for (const id of ["fold", "cast", "won", "hint", "reflect", "shared"]) ui[id].hidden = true;
+      for (const id of ["fold", "cast", "won", "hint", "reflect", "shared", "act-finale"]) ui[id].hidden = true;
       ui.undo.title = "Z or Backspace";
       document.title = "Cardbound: The Folded Atlas";
       place = "";
     } else {
-      for (const id of ["act", "hint"]) ui[id].hidden = true;
+      for (const id of ["act", "act-finale", "hint"]) ui[id].hidden = true;
       shown = "";
       dress();
     }
@@ -510,7 +522,7 @@ async function start() {
     world.held = [];
     ui.map.setAttribute("aria-pressed", open);
     setText(ui.map.lastElementChild, open ? "Back" : "Map");
-    ui.act.hidden = ui.reflect.hidden = true;
+    ui.act.hidden = ui["act-finale"].hidden = ui.reflect.hidden = true;
     place = "";
     setText(ui.aloud, open ? "The map of the world. Choose a star that you have stood on to go there." : "Back in the world");
   }
@@ -528,11 +540,25 @@ async function start() {
     ui.journal.setAttribute("aria-expanded", open);
     if (!open) return void canvas.focus({ preventScroll: true });
     ui.whisper.hidden = true;
-    fillJournal(ui.page, save.lore, save.lore.filter((voice) => !save.read.includes(voice)), sightlines().map(({ i, from, voice, to, law, note }) => ({
+    const lines = sightlines().map(({ i, from, voice, to, law, note }) => ({
       law, note, fresh: !save.sighted.includes(i), claimed: from === undefined ? save.claimed.length > 0 : Boolean(save.secrets[to]),
       from: from === undefined ? LETTERS[voice].at : compassOf(from), to: compassOf(to),
       lesson: from === undefined ? LETTERS[voice].name : `${numeral(from)} ${titles[from]}`, goal: from === undefined ? VAULTS["19,18"] : `${numeral(to)} ${titles[to]}`,
-    })));
+    }));
+    if (world.unfoldedDawn) {
+      lines.push({
+        law: "The Unfolded Dawn",
+        note: "All six Ancient Obelisks resonate in concert across the Torus. The Zero Seam holds on its own, and the four bound laws breathe beneath a golden sky.",
+        fresh: !save.read.includes(8),
+        claimed: true,
+        finale: true,
+        from: "Antipode Arch · (0, 0)",
+        to: "All Four Realms",
+        lesson: "XXXIX The Zero Seam",
+        goal: "The Unfolded Dawn",
+      });
+    }
+    fillJournal(ui.page, save.lore, save.lore.filter((voice) => !save.read.includes(voice)), lines);
     save.read = [...save.lore];
     ui.page.querySelector("li.fresh")?.scrollIntoView({ block: "nearest" });
     save.sighted = sightlines().map(({ i }) => i);
@@ -620,11 +646,13 @@ async function start() {
     if (events || state[5]) stirred = true;
     if (stirred && !state[5] || events & (DEEDS.VOICE | DEEDS.UNVEIL | DEEDS.CLAIM)) { stirred = Boolean(state[5]); stash(); }
     const settled = !passage && !chart, star = settled ? world.star : -1, hinge = settled && state[9] === 2, inside = settled && !vault ? world.vault : null, land = LANDS[world.here];
-    const key = [star, hinge, inside?.cell, chart, land, awake, state[7], state[12], world.resettable(), star >= 0 && world.isAwake(star), state[5] && hinge].join();
+    const atAntipode = star >= 0 && world.world.stars[star].room === 11;
+    const obelisks = world.obelisksClaimed, finaleOpen = world.zeroSeamUnlocked && Boolean(titles[ZERO_SEAM_SLOT]);
+    const key = [star, hinge, inside?.cell, chart, land, awake, state[7], state[12], world.resettable(), star >= 0 && world.isAwake(star), state[5] && hinge, obelisks, finaleOpen, world.unfoldedDawn].join();
     if (key === place) return;
     const before = ui.act.hidden;
     place = key;
-    ui.name.replaceChildren(chart ? "The World, Entire" : "The Folded Atlas");
+    ui.name.replaceChildren(chart ? "The World, Entire" : world.unfoldedDawn ? "The Unfolded Atlas" : "The Folded Atlas");
     ui.biome.hidden = chart;
     ui.biome.dataset.land = world.here;
     setText(ui.biome, land);
@@ -633,15 +661,20 @@ async function start() {
     ui.reset.disabled = !world.resettable() || chart;
     ui.reset.title = "R: puts what was moved in this land back where it was. Stars and letters stay yours.";
     ui.act.hidden = star < 0 && !hinge && !inside;
+    ui["act-finale"].hidden = !settled || !atAntipode || !finaleOpen;
+    if (!ui["act-finale"].hidden) {
+      setText(ui["act-finale"].children[1], `XXXIX · ${titles[ZERO_SEAM_SLOT]}${world.unfoldedDawn ? " (Replay)" : ""}`);
+      ui["act-finale"].setAttribute("aria-label", `Enter room XXXIX, ${titles[ZERO_SEAM_SLOT]}`);
+    }
     ui.reflect.hidden = !settled || !state[12] || !ui.act.hidden;
     setText(ui.reflect.querySelector("span"), "Reflect");
     if (star >= 0) {
       const { room: id } = world.world.stars[star];
       ui.act.classList.toggle("waking", !world.isAwake(star));
       setText(ui.act.children[1], `${numeral(id)} · ${titles[id].replaceAll("-", "\u2011")}`);
-      setText(ui.act.children[2], "Enter");
-      ui.act.setAttribute("aria-label", `Enter room ${numeral(id)}, ${titles[id]}`);
-      if (before) setText(ui.aloud, `A Star-Blossom: room ${numeral(id)}, ${titles[id]}`);
+      setText(ui.act.children[2], atAntipode && !finaleOpen && world.isAwake(star) ? `${obelisks}/6` : "Enter");
+      ui.act.setAttribute("aria-label", `Enter room ${numeral(id)}, ${titles[id]}${atAntipode && !finaleOpen && world.isAwake(star) ? ` (${obelisks} of 6 Obelisks claimed toward the Zero Seam)` : ""}`);
+      if (before) setText(ui.aloud, atAntipode && world.isAwake(star) && !finaleOpen ? `Antipode Arch: ${obelisks} of 6 Ancient Obelisks claimed` : `A Star-Blossom: room ${numeral(id)}, ${titles[id]}`);
     } else if (inside) {
       ui.act.classList.toggle("waking", inside.stars.some((i) => !world.isAwake(i)));
       setText(ui.act.children[1], nameOfVault(inside));
@@ -678,18 +711,20 @@ async function start() {
     if (own && world.awaken(id)) stash();
     showRibbon();
     const done = (rooms) => rooms.every((room) => save.best[room]);
+    const finale = own && id === ZERO_SEAM_SLOT;
     const whole = own && (id === count - 1 && done(chapters[0].rooms) || first && done(atlas));
-    setText($("#won-title"), whole ? "The Atlas is whole again" : own ? "The star is awake" : "The way is open");
+    setText($("#won-title"), finale ? "The Zero Seam holds" : whole ? "The Atlas is whole again" : own ? "The star is awake" : "The way is open");
     const sight = first && SIGHTS.some(({ from }) => from === id);
-    if (sight) ui.journal.classList.add("news");
+    if (sight || finale) ui.journal.classList.add("news");
     setText(ui.tally, `${ui.name.textContent} in ${moves} ${moves === 1 ? "move" : "moves"}`);
-    setText(ui.more, own && isMystery(id) ? "✦ Uncharted Mystery: something here is still untouched" : sight ? "A new sightline is inked in your journal" : "");
+    setText(ui.more, finale ? "Master Orin's final Concord awaits across the Unfolded Dawn" : own && isMystery(id) ? "✦ Uncharted Mystery: something here is still untouched" : sight ? "A new sightline is inked in your journal" : "");
     present(moves);
   }
   /** The other way out: it wakes no star, and is kept apart from what does. */
   function claim(moves, id) {
     const own = id >= 0 && id < GUESTS;
     if (own && !(save.secrets[id] <= moves)) { save.secrets[id] = moves; keep(); }
+    world.syncRoomObelisks(countRoomObelisks());
     showRibbon();
     setText($("#won-title"), "The Obelisk is claimed");
     setText(ui.tally, `${ui.name.textContent} in ${moves} ${moves === 1 ? "move" : "moves"}`);
@@ -740,7 +775,8 @@ async function start() {
       } else if (key === "enter" || key === " " || key === "f") {
         event.preventDefault();
         if (key !== "f" || world.state[9] === 2) act();
-      } else if (key === "e") world.reflect();
+      } else if (key === "x") actFinale();
+      else if (key === "e") world.reflect();
       else if (key === "z" || key === "backspace") world.undo();
       else if (key === "r") world.reset();
       return;
@@ -856,6 +892,11 @@ async function start() {
     passage = null;
     place = "";
     // Back in the Sanctuary that one went down from, its sky shows what has changed.
+    if (!down && current === ZERO_SEAM_SLOT && world.unfoldedDawn) {
+      foley.setSpirit(5);
+      showCrest(0, "The Unfolded Dawn");
+      if (!save.lore.includes(8)) { whisper(8); stash(); }
+    }
     if (!down && world.vault && roomsOf(world.vault).includes(current)) openVault(world.vault);
   }
   function frame(now) {
@@ -906,6 +947,7 @@ async function start() {
     /** Deals a room from the bytes of any FOLD file. */
     deck(file) { const ok = play.deal(file); if (ok) show(); return ok; } });
   showSettings();
+  if (world.unfoldedDawn) foley.setSpirit(5);
   if (save.lore.some((voice) => !save.read.includes(voice)) || sightlines().some(({ i }) => !save.sighted.includes(i))) ui.journal.classList.add("news");
   try { const kept = localStorage.getItem(GUEST_KEY); if (kept) welcome(toBytes(kept)); } catch { /* Unreadable: the shelf starts empty. */ }
   showGuests();

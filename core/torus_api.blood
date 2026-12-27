@@ -6,6 +6,7 @@
 namespace cardbound.folded
 
 pub const TORUS_STATE_LEN: u64 = 24
+pub const TORUS_FINALE_LEN: u64 = 8
 pub const THING_LEN: u64 = 6
 pub const SHAFT_LEN: u64 = 5
 priv const SAVE_HEAD: u64 = 8
@@ -161,7 +162,7 @@ pub fn torus_read_state(handle: u64, mut out: [f32]) -> u32 {
     out[6] -= globe.journey.elapsed
     out[7] = flag(globe.journey.past.len() > 0)
     out[8] = at.to_f32()
-    for i in 0..globe.journey.world.stars.len() { if globe.journey.world.stars[i].at == at {
+    for i in 0..globe.journey.world.stars.len() { if globe.journey.world.stars[i].at == at && out[9] != 1.0 {
         out[9] = 1.0
         out[10] = i.to_f32()
     } }
@@ -344,6 +345,39 @@ pub fn torus_claim(handle: u64, obelisk: u32) -> u32 {
     if obelisk.to_u64() >= globe.journey.claimed.len() { return 0 }
     globe.journey.claimed[obelisk.to_u64()] = true
     1
+}
+
+/// Sets how many of the five room Obelisks (Wave 2, rooms XXI to XXV) have been claimed, clamped to 0..5.
+/// Returns the total claimed Obelisks including overworld Obelisks.
+@export("torus_set_room_obelisks")
+pub fn torus_set_room_obelisks(handle: u64, count: u32) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    globe.journey.room_obelisks = std.num.min(count, ROOM_OBELISKS_MAX)
+    globe.journey.total_obelisks()
+}
+
+/// Reads the 6-Obelisk finale gate and cardinal realm macro-sightline states (8 floats):
+///   0 total claimed Obelisks (0..6)
+///   1 Room XII (Antipode star 11) awakened
+///   2 Zero Seam (XXXIX) unlocked (Room XII awake AND total claimed Obelisks >= 6)
+///   3 Zero Seam (XXXIX) awakened (Unfolded Dawn active)
+///   4..7 cardinal realm sightlines: Citadel (0), Canyons (1), Archipelago behind-the-gate (2), Shoals (3).
+@export("torus_read_finale")
+pub fn torus_read_finale(handle: u64, mut out: [f32]) -> u32 {
+    if out.len() < TORUS_FINALE_LEN { return 0 }
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let lands = globe.journey.lands_awake()
+    out[0] = globe.journey.total_obelisks().to_f32()
+    out[1] = flag(globe.journey.room_twelve_awake())
+    out[2] = flag(globe.journey.zero_seam_unlocked())
+    out[3] = flag(globe.journey.zero_seam_awake())
+    out[4] = flag(lands % 2 == 1)
+    out[5] = flag(lands / 2 % 2 == 1)
+    out[6] = flag(globe.journey.has_passed_gate())
+    out[7] = flag(lands / 8 % 2 == 1)
+    TORUS_FINALE_LEN.to_u32()
 }
 
 // ---- What is saved: where everything stands, and which clouds have parted ----

@@ -1,0 +1,51 @@
+{
+  "numeral": "XXXV",
+  "slot": 34,
+  "title": "The Hinged Pier",
+  "sanctuary": "paper",
+  "idea": "Fold the limestone Citadel flap over the tidal channel so the Iron Mason can step beside the submerged boulder and dredge it onward to form a crossing to the Exit.",
+  "front": [
+    "__~~~~~~~",
+    "__~~~~X~~",
+    "__~~q~~@~",
+    "__~~~~.~~",
+    "____CM.~~",
+    "__~~~~~~~",
+    "_________"
+  ],
+  "lands": [
+    "003333333",
+    "003333033",
+    "003333333",
+    "003333033",
+    "000000033",
+    "003333333",
+    "000000000"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "~~",
+      "~~",
+      "..",
+      "..",
+      "..",
+      "~~",
+      "__"
+    ],
+    "lands": [
+      "33",
+      "33",
+      "00",
+      "00",
+      "00",
+      "33",
+      "00"
+    ]
+  },
+  "star": {
+    "col": 21,
+    "row": 4,
+    "land": 0
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "numeral": "XXXVIII",
+  "slot": 37,
+  "title": "The Blind Reflection",
+  "sanctuary": "seam_east",
+  "idea": "Pair the shadowless Glass Wraith with a desynced Mirror-Echo: the Wraith hovers over open water to stop the Drift-Raft directly beside the Umbral Door while your Echo shades the distant Shadow Seal.",
+  "front": [
+    "@@@~~@___.",
+    "@Xu~~@..@.",
+    "@@@R~@..@.",
+    "..o.I..@..",
+    "..C..@..@s",
+    "...w.@...@",
+    "____@_____"
+  ],
+  "lands": [
+    "0003311111",
+    "0003322221",
+    "0003322221",
+    "0030022222",
+    "0000011111",
+    "0003011111",
+    "0000000000"
+  ],
+  "lamps": [
+    {
+      "at": [9, 0],
+      "colour": "gold",
+      "way": "south"
+    }
+  ],
+  "bolted": [
+    [4, 3]
+  ],
+  "star": {
+    "col": 24,
+    "row": 8,
+    "land": 4
+  }
+}

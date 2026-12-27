@@ -32,6 +32,15 @@ const WHITE = [1, 1, 1], ROSE = [1.0, 0.44, 0.40], GOLDEN = [1.0, 0.70, 0.20], C
 const FACETS = [[1.0, 0.86, 0.55], [1.0, 0.42, 0.16], [0.25, 0.95, 0.85], [0.45, 0.55, 1.0]];
 /** Which way from the middle of the arch the leg of each land stands. */
 const LEGS = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+/** The four cardinal realm sanctuaries whose macro-sightlines converge on the Antipode Arch (0, 0). */
+const REALM_ANCHORS = [
+  { col: 21, row: 4, colour: [1.0, 0.84, 0.48] },   // Paper Citadel (North)
+  { col: 11, row: 13, colour: [1.0, 0.58, 0.24] },  // Prism Canyons (West)
+  { col: 24, row: 8, colour: [0.46, 0.94, 0.86] },  // Mirror Archipelago / Crimson Court (East)
+  { col: 19, row: 18, colour: [0.64, 0.72, 1.0] },  // Tiderunner Shoals (South)
+];
+/** Warm Unfolded Dawn palette tints (applied via existing uSkyMood / uWaterMood with zero shader cost). */
+const DAWN_SKY = [1.14, 1.05, 0.90], DAWN_WATER = [1.08, 1.06, 0.98];
 /** How high the bloom over a star hangs. */
 const BLOOM_HIGH = 0.60;
 
@@ -553,8 +562,8 @@ class TorusStage {
     return high;
   }
 
-  /** `view` is what Blood tells: { state, things, shafts, cells, marks }. `slowly`: whether clouds take their time to part. */
-  pose({ state, things, shafts, cells, marks }, ms, time, slowly = true) {
+  /** `view` is what Blood tells: { state, finale, things, shafts, cells, marks }. `slowly`: whether clouds take their time to part. */
+  pose({ state, finale = [], things, shafts, cells, marks }, ms, time, slowly = true) {
     const { globe, parts } = this, { world } = globe, { width, height } = world, ease = (speed) => (this.still ? 1 : 1 - Math.exp(-ms / speed)), clearing = this.#cleared(cells);
     const items = (this.items = []);
     this.beams = [];
@@ -676,6 +685,25 @@ class TorusStage {
       // All four lands are lit, and still it is shut: what it waits for shines in it, the red of the gate in the east.
       if ((state[18] & 31) === 15 && !state[19]) this.glints.push({ at: [star.col, y + 2.42, star.row], size: 1.9 + 0.5 * beat, look: [1.4, 0.12, 0.14, (0.55 + 0.4 * beat) * clear], seed: 9 });
       LEGS.forEach(([x, z], land) => { if ((state[18] >> land) & 1) this.glints.push({ at: [star.col + x, y + 1.05, star.row + z], size: 0.8, look: [...FACETS[land], 0.8 * clear], seed: land * 2 }); });
+      // Six inlaid keystone sockets across the crown of the Antipode Arch (amethyst-gold when claimed, recessed stone while empty).
+      const claimedCount = Math.round(finale[0] ?? 0), zeroAwake = (finale[3] ?? 0) > 0.5;
+      for (let k = 0; k < 6; k++) {
+        const ang = (k / 5 - 0.5) * 1.18, sx = star.col + Math.sin(ang) * 0.92, sy = y + 2.02 + Math.cos(ang) * 0.42;
+        const lit = k < claimedCount || zeroAwake;
+        const pipColour = lit ? (k % 2 ? [1.28, 0.92, 0.36] : [0.96, 0.62, 1.38]) : [0.22, 0.20, 0.28];
+        this.glints.push({ at: [sx, sy, star.row + 0.16], size: lit ? 0.34 + 0.05 * beat : 0.21, look: [...pipColour, (lit ? 0.95 : 0.38) * clear], seed: 80 + k });
+      }
+      if (zeroAwake) this.glints.push({ at: [star.col, y + 2.48, star.row], size: 2.3 + 0.25 * beat, look: [1.35, 1.02, 0.48, 0.92 * clear], seed: 99 });
+    });
+    // Feather-light overworld macro-sightlines inside existing beams_fx pass (zero new shaders or passes).
+    const dawnActive = (finale[3] ?? 0) > 0.5;
+    const anti = world.stars.find((s) => s.sealed) ?? { col: 0, row: 0 };
+    const shortestDelta = (from, to, size) => { const d = wrap(to - from, size); return d * 2 <= size ? d : d - size; };
+    REALM_ANCHORS.forEach(({ col, row }, idx) => {
+      if (!dawnActive && (finale[4 + idx] ?? 0) < 0.5) return;
+      const dx = shortestDelta(col, anti.col, width), dz = shortestDelta(row, anti.row, height);
+      const yFrom = globe.highAt(col, row) + 2.45, yTo = globe.highAt(anti.col, anti.row) + 2.45;
+      this.beams.push({ from: [col, yFrom, row], to: [col + dx, yTo, row + dz], wide: dawnActive ? 0.18 : 0.13, kind: 0, bright: dawnActive ? 0.78 : 0.50, start: idx * 0.4 });
     });
     world.conches.forEach((conch, i) => {
       const heard = marks[world.stars.length + i] & 1, clear = this.parted[world.at(conch.col, conch.row)], y = globe.highAt(conch.col, conch.row);
@@ -683,10 +711,12 @@ class TorusStage {
     });
 
     const hereBiome = world.biome[state[8]] ?? 0;
+    const targetWater = dawnActive ? BIOME_WATER[hereBiome].map((n, k) => mix(n, DAWN_WATER[k], 0.62)) : BIOME_WATER[hereBiome];
+    const targetSky = dawnActive ? BIOME_SKY[hereBiome].map((n, k) => mix(n, DAWN_SKY[k], 0.68)) : BIOME_SKY[hereBiome];
     const moodEase = this.still ? 1 : 1 - Math.exp(-ms / 420);
     for (let k = 0; k < 3; k++) {
-      this.waterMood[k] += (BIOME_WATER[hereBiome][k] - this.waterMood[k]) * moodEase;
-      this.skyMood[k] += (BIOME_SKY[hereBiome][k] - this.skyMood[k]) * moodEase;
+      this.waterMood[k] += (targetWater[k] - this.waterMood[k]) * moodEase;
+      this.skyMood[k] += (targetSky[k] - this.skyMood[k]) * moodEase;
     }
 
     for (let i = 0; i < shafts.length; i += 5) {

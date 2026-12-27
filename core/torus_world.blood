@@ -153,12 +153,17 @@ pub fn World.index(mut w: World) {
     }
 }
 
+pub const ZERO_SEAM_SLOT: u32 = 38
+pub const OBELISKS_FOR_FINALE: u32 = 6
+pub const ROOM_OBELISKS_MAX: u32 = 5
+
 /// Whether a star from outside can stand in a cell: on bare floor that nothing begins on and no bridge touches, where there is none yet, and for a room
-/// that has none. A Sanctuary takes any number of them.
+/// that has none. A Sanctuary takes any number of them. The Antipode Arch in a guarded world also accepts the Zero Seam finale star.
 pub fn World.can_bind(w: World, star: Star) -> bool {
     if star.at >= w.area() || star.land > NO_LAND || star.room >= 65536 { return false }
     for other in w.stars { if other.room == star.room { return false } }
-    w.ground[star.at] == SANCTUARY || w.is_bare(star.at)
+    if w.ground[star.at] == SANCTUARY || w.is_bare(star.at) { return true }
+    w.guarded && star.at == w.antipode() && w.ground[star.at] == EXIT && star.room == ZERO_SEAM_SLOT
 }
 
 /// Whether something new can be put up in a cell.
@@ -217,7 +222,7 @@ pub fn World.mark(w: World) -> u64 {
     let drawn = w.clone()
     for i in 0..w.bound {
         let at = drawn.stars[drawn.stars.len() - 1].at
-        if drawn.ground[at] == EXIT { drawn.ground[at] = FLOOR }
+        if drawn.ground[at] == EXIT && at != drawn.antipode() { drawn.ground[at] = FLOOR }
         drawn.stars.truncate(drawn.stars.len() - 1)
     }
     for at in w.raised { drawn.ground[at] = FLOOR }

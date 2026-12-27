@@ -22,6 +22,7 @@ Package {
             "torus_init", "torus_load_binary", "torus_read_world", "torus_input", "torus_tick", "torus_take_events", "torus_find_way",
             "torus_awaken", "torus_travel", "torus_hear", "torus_can_reset", "torus_read_state", "torus_read_things", "torus_read_shafts",
             "torus_read_cells", "torus_read_marks", "torus_save", "torus_restore", "torus_bind_star", "torus_bind_pack", "torus_bind_sanctuary", "torus_claim",
+            "torus_set_room_obelisks", "torus_read_finale",
         ]
     }
 }
