@@ -23,8 +23,7 @@ void main() {
 in vec3 vWorld;
 uniform sampler2D uSeen;  // For each cell of the map, how far its cloud has parted.
 uniform vec3 uEye;
-uniform vec4 uFrame;      // The part of the endless map that is shown clearly: its middle, and half its size.
-uniform float uTime, uEdge, uPuff, uGrain, uSheet; // uEdge: how much of a frame of cloud there is. uPuff: cloud everywhere.
+uniform float uTime, uSheet;
 out vec4 outColour;
 ${NOISE}${HAZE}${TO_DISPLAY}
 #ifdef CRISP
@@ -32,26 +31,21 @@ const int DECKS = 2;
 #else
 const int DECKS = 6;
 #endif
-float veiled(vec2 p) {
-  float c = 1.0 - texture(uSeen, (p + 0.5) / vec2(textureSize(uSeen, 0))).r;
-  vec2 over = abs(p - uFrame.xy) - uFrame.zw;
-  c = max(c, uEdge * smoothstep(-0.5, 2.5, max(over.x, over.y)));
-  return max(c, uPuff);
-}
+float veiled(vec2 p) { return 1.0 - texture(uSeen, (p + 0.5) / vec2(textureSize(uSeen, 0))).r; }
 // The grain of the banks lies aslant to the map and to the view, and finer grain aslant to that: else its rows would show as furrows.
 const mat2 ASLANT = mat2(0.79, 0.61, -0.61, 0.79), FINER = mat2(1.13, 2.34, -2.34, 1.13);
 float bank(vec2 q) { return noise(q) * 0.66 + noise(FINER * q + 7.3) * 0.34; }
 void main() {
   vec3 d = normalize(vWorld - uEye), sum = vec3(0.0);
   vec2 ground = uEye.xz - d.xz * (uEye.y / d.y);
-  if (uPuff < 0.01 && uEdge < 0.01 && veiled(ground) < 0.02 && veiled(vWorld.xz) < 0.02) discard;
+  if (veiled(ground) < 0.02 && veiled(vWorld.xz) < 0.02) discard;
   float left = 1.0;
   for (int i = 0; i < DECKS; i++) {
     float deep = float(i) / float(DECKS - 1), high = mix(${TOP.toFixed(2)}, ${FOOT.toFixed(2)}, deep * deep);
     vec2 p = uEye.xz + d.xz * ((high - uEye.y) / d.y);
     float c = veiled(p);
     if (c < 0.03) continue;
-    vec2 q = ASLANT * p * uGrain + vec2(0.55, -0.35) * deep + vec2(uTime * 0.045, uTime * 0.018);
+    vec2 q = ASLANT * p * 0.46 + vec2(0.55, -0.35) * deep + vec2(uTime * 0.045, uTime * 0.018);
     #ifdef CRISP
     float puff = i == 0 ? bank(q) : noise(q);
     float toward = noise(q + vec2(-0.15, 0.36));
@@ -105,6 +99,9 @@ ${TO_DISPLAY}
 float flare(vec2 p, float thin) { return exp(-abs(p.x) * thin) * exp(-abs(p.y) * 4.2) + exp(-abs(p.y) * thin) * exp(-abs(p.x) * 4.2); }
 void main() {
   float beat = 0.5 + 0.5 * sin(uTime * 2.1 + uSeed * 5.0), r = length(vPlace);
+  #if defined(TORUS) && defined(CRISP)
+  if (r > 0.84) discard; // Less than half a step of 8-bit colour: nothing of it would be seen.
+  #endif
   vec2 turned = mat2(0.7071, 0.7071, -0.7071, 0.7071) * vPlace;
   float light = flare(vPlace, 34.0) * (0.75 + 0.35 * beat) + flare(turned * 1.7, 30.0) * (0.55 - 0.3 * beat) + exp(-r * r * 26.0) * 0.8 + exp(-r * 5.5) * 0.28;
   light *= smoothstep(1.0, 0.55, r) * uLook.a;

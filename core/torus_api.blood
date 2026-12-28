@@ -334,7 +334,19 @@ pub fn torus_read_shafts(handle: u64, mut out: [f32]) -> u32 {
 pub fn torus_read_cells(handle: u64, mut out: [u8]) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    let j = globe.atlas.sheets[globe.atlas.active_sheet.to_u64()]
+    cells_of(globe.atlas.sheets[globe.atlas.active_sheet.to_u64()], mut out)
+}
+
+/// The same for either sheet, whichever is walked on: for the map.
+@export("torus_read_sheet_cells")
+pub fn torus_read_sheet_cells(handle: u64, sheet_id: u32, mut out: [u8]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    if sheet_id.to_u64() >= globe.atlas.sheets.len() { return 0 }
+    cells_of(globe.atlas.sheets[sheet_id.to_u64()], mut out)
+}
+
+priv fn cells_of(j: Journey, mut out: [u8]) -> u32 {
     let area = j.world.area()
     if out.len() < area { return 0 }
     let seen = j.apparent()

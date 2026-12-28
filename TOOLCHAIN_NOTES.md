@@ -1055,6 +1055,40 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 | Room `LXIII` (*The Loosed River*) | `1280×800` | — | **4.71 ms** (`p10 4.39`) |
 | Room `LXIII` (*The Loosed River*) | `1920×1080` (`1632×918`) | — | **7.48 ms** (`p10 6.91`) |
 
+### Recovery Pass 1: enforcer, map and overworld access
+
+- **Enforcer (`tools/enforcer.mjs`, `tools/build_pack.mjs`, `tools/quarantine.json`):** all 63 rooms are judged by what is on the decoded
+  board. The laws that a room needs are found by switching each off in the referee. Codes: `UNUSED_MECHANIC`, `EXIT_ERASED_BY_FOLD`,
+  `TRIVIAL`, `DEAD_END_CAP`, `CLONE_GROUP`, `UNPROVEN`. A room may fail only as the dated ledger says it does; a changed board or a new
+  defect is a hard failure. `--check` judges without building (about 9 s), `--audit` prints the full table, `--all --strict` fails until
+  the ledger is empty. `node tools/enforcer_test.mjs` runs its 13 mutations. Now: 39 clean, 24 in quarantine.
+- **Seals and ways (`core/torus_*.blood`):** a Sanctuary of a land opens to an awake star out in that land, never to a visit. Four Obverse
+  stars open the Crimson Gate, six raise three golden causeways; both are for the Cartographer alone, so nothing pushed can be lost by
+  them. The lamp, the bridge, the mirror and the boulders work as before. `torus_read_access` and `torus_read_locks` tell the page what is
+  locked and why; the page decides nothing by itself. None of it is in the TP file: it follows from the solved rooms.
+- **Pace:** `STROLL_MS` is 145 out in the world, and up to 1.26 times as fast in stride (115 ms a cell). `WALK_MS` in the rooms is still 220.
+- **Map (`web/atlas_map.js`):** a dialog with one 2D canvas and a real button for each star and Sanctuary. One whole sheet, always in the
+  same place; no pan, zoom or repeat. Labels are moved off each other by `spread`, and a thread leads to the place. WebGL draws nothing
+  while it is open. The old map view of `WorldCamera`, its flat meshes and its frame of cloud are gone.
+- **Crisp clouds:** their depth copy from the canvas never worked (`DEPTH_COMPONENT24` from `DEPTH24_STENCIL8` is
+  `GL_INVALID_OPERATION`, once a frame). It is removed, which leaves the picture as it was. A Crisp glint is cut off where it is less than
+  half a step of 8-bit colour.
+- **A view into WebAssembly memory must be made after the call that fills it.** `new Uint8Array(memory.buffer, at, blood.read())` reads
+  `memory.buffer` first, and throws if the call grew the memory.
+- **GPU, Crisp, Intel UHD 620.** Medians of 120 frames, both builds in turn in one run (1920x1080 is drawn at 1536x864). Compare only within
+  the table: the Phase 11A figures (7.93 and 4.98 ms at 1920x1080) were not reached, by `ac54f15` either. With `--disable-gpu-vsync
+  --disable-frame-rate-limit` (80 frames, 1920x1080): Obverse 15.12 and 13.48 ms, Reverse 7.12 and 6.85 ms.
+
+  | Scene | Window | `ac54f15` | Recovery Pass 1 |
+  | --- | --- | --- | --- |
+  | Obverse, Spire, new save | 1280x800 | 9.99 ms | 9.59 ms |
+  | Obverse, Spire, new save | 1920x1080 | 12.02 ms | 11.48 ms |
+  | Obverse, dawn, late save | 1280x800 | 13.34 ms | 12.87 ms |
+  | Obverse, dawn, late save | 1920x1080 | 16.86 ms | 16.42 ms |
+  | Reverse, Spire | 1280x800 | 5.19 ms | 4.99 ms |
+  | Reverse, Spire | 1920x1080 | 6.50 ms | 6.26 ms |
+  | Map, Sanctuary or Reverse Hall open | any | - | no draw calls |
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.

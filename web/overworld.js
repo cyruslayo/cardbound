@@ -29,6 +29,8 @@ export class Overworld {
   held = [];
   #balked = false;
   #slow = false;
+  /** How much faster than at a stroll a way from the map is walked. */
+  #hurry = 1;
   /** What the stars have opened, and what is locked on each sheet, as last asked. */
   #known = { access: null, locks: [] };
 
@@ -81,7 +83,6 @@ export class Overworld {
     blood.torus_select_sheet(this.handle, startSheet);
     this.world = this.worlds[startSheet];
     blood.torus_take_events(this.handle);
-    this.camera.size = [this.world.width, this.world.height];
     this.look();
     this.foley?.setSheet?.(startSheet);
   }
@@ -111,6 +112,10 @@ export class Overworld {
   }
   /** Whatever may have opened or shut something calls for this: the answers are asked for anew when they are next needed, and not in every frame. */
   #forget() { this.#known = { access: null, locks: [] }; }
+  /** Asks for everything anew: before the map is drawn. */
+  refresh() { this.#forget(); this.look(); }
+  /** What each cell of a sheet looks like, as in `view.cells`. */
+  cellsOf(sheetId) { const long = this.blood.torus_read_sheet_cells(this.handle, sheetId, this.bytes, BYTES); return new Uint8Array(this.blood.memory.buffer, this.bytes, long).slice(); }
   /** What the stars of the Obverse have opened. */
   get access() {
     if (!this.#known.access) {
@@ -178,7 +183,6 @@ export class Overworld {
     const sid = this.activeSheet;
     this.world = this.worlds[sid];
     if (this.renderer) this.renderer.swapSheet(sid, this.world, sid === 0 ? SUMMITS : []);
-    this.camera.size = [this.world.width, this.world.height];
     this.camera.focus = [this.state[0], this.state[1]];
     this.#forget();
     this.foley?.setSheet?.(sid);
@@ -212,15 +216,15 @@ export class Overworld {
   /** The Sanctuary that the Cartographer stands in, or null. */
   get vault() { return this.state[9] === 3 ? this.world.vaults.find(({ cell, stars }) => cell === this.state[8] && stars.length) ?? null : null; }
   get here() { return this.world.biome[this.state[8]]; }
-  isKnown(star) { return (this.view.marks[star] & 3) !== 0; }
   isAwake(star) { return (this.view.marks[star] & 1) !== 0; }
   isHeard(conch) { return (this.view.marks[this.world.stars.length + conch] & 1) !== 0; }
   isClaimed(stone) { return (this.view.marks[this.world.stars.length + this.world.conches.length + stone] & 1) !== 0; }
   resettable() { return this.blood.torus_can_reset(this.handle); }
 
-  halt() { this.route = []; this.renderer.stage.target = null; }
+  halt() { this.route = []; this.#hurry = 1; this.renderer.stage.target = null; }
   send(action) {
     this.halt();
+    if (action === UNDO || action === RESET) this.#forget();
     this.foley.unlock();
     this.blood.torus_input(this.handle, action);
   }
@@ -230,8 +234,32 @@ export class Overworld {
   reflect() { this.send(REFLECT); }
   press(way) { this.held = [way, ...this.held.filter((one) => one !== way)]; this.#balked = false; this.send(way); }
   release(way) { this.held = this.held.filter((one) => one !== way); }
-  /** Goes straight to a cell that could be walked to, or whose star is open. */
-  go({ col, row }) { this.halt(); this.held = []; return this.blood.torus_go(this.handle, col, row) === 1; }
+  /** Goes straight to a cell that could be walked to, or whose star is open, on either sheet. If that cannot be, nothing changes. */
+  go({ col, row }, sheetId = this.activeSheet) {
+    const from = this.activeSheet;
+    if (sheetId !== from && !this.selectSheet(sheetId)) return false;
+    this.halt();
+    this.held = [];
+    const ok = this.blood.torus_go(this.handle, col, row) === 1;
+    if (!ok && sheetId !== from) this.selectSheet(from);
+    if (!ok) return false;
+    // She is there at once, as the picture may stand still under a Sanctuary or a room.
+    for (let i = 0; i < 40 && this.#numbers("torus_read_state")[5]; i++) this.blood.torus_tick(this.handle, 100);
+    this.refresh();
+    this.camera.focus = null;
+    return true;
+  }
+  canWalk(col, row) { return this.blood.torus_find_way(this.handle, col, row, this.bytes, BYTES) > 0; }
+  /** Sets out for a cell on foot, and returns whether there is a way. */
+  walkTo(col, row, hurry = 1) {
+    const { width: w, height: h } = this.world, steps = this.blood.torus_find_way(this.handle, wrap(col, w), wrap(row, h), this.bytes, BYTES);
+    if (!steps) return false;
+    this.halt();
+    this.route = [...new Uint8Array(this.blood.memory.buffer, this.bytes, steps)];
+    this.renderer.stage.target = { col, row };
+    this.#hurry = hurry;
+    return true;
+  }
   awaken(room) { this.#forget(); return this.blood.torus_awaken(this.handle, room) === 1; }
 
   /** What lies under a point of the page: a cell of the endless map. */
@@ -274,13 +302,7 @@ export class Overworld {
         if (conchIdx >= 0) return { type: "conch", index: conchIdx, voice: this.world.conches[conchIdx].voice };
       }
     }
-    const steps = this.blood.torus_find_way(this.handle, wrap(at.col, w), wrap(at.row, h), this.bytes, BYTES);
-    if (steps) {
-      this.halt();
-      this.route = [...new Uint8Array(this.blood.memory.buffer, this.bytes, steps)];
-      this.renderer.stage.target = { col: at.col, row: at.row };
-      return null;
-    }
+    if (this.walkTo(at.col, at.row)) return null;
     // Right beside whatever is in the way, lean on it.
     const dx = at.col - Math.round(this.state[0]), dy = at.row - Math.round(this.state[1]);
     if (Math.abs(dx) + Math.abs(dy) === 1) this.send(dx === 1 ? 2 : dx === -1 ? 4 : dy === 1 ? 3 : 1);
@@ -291,6 +313,7 @@ export class Overworld {
   /** Lets time pass, and returns what happened. `idle` keeps the Cartographer from walking on. */
   tick(ms, idle = false) {
     const { blood, handle } = this;
+    ms *= this.#hurry;
     blood.torus_tick(handle, ms);
     let events = blood.torus_take_events(handle), state = this.#numbers("torus_read_state");
     if (events & (DEEDS.BUMP | DEEDS.LAUNCH | DEEDS.REFLECT | DEEDS.PUSH)) this.halt();
@@ -303,6 +326,7 @@ export class Overworld {
       events |= blood.torus_take_events(handle);
     } else if (!this.route.length && !state[5]) {
       this.renderer.stage.target = null;
+      this.#hurry = 1;
     }
     if (events) this.foley.play(events);
     // A plain step opens nothing.
@@ -321,13 +345,6 @@ export class Overworld {
     camera.tick(ms, [state[0] + state[3] * 0.5, state[1] + state[4] * 0.5]);
     camera.frame(aspect);
     renderer.draw(camera, clock);
-  }
-
-  /** Where a cell of the map is on the page, at its image nearest to the middle of the picture, or null if it is out of sight. */
-  whereIs({ col, row }, width, height, tall = 0.3) {
-    const [x, z] = this.camera.middle, { width: w, height: h } = this.world;
-    const spot = [x + wrap(col - x + w / 2, w) - w / 2, tall, z + wrap(row - z + h / 2, h) - h / 2], [sx, sy] = apply(this.camera.view, spot);
-    return { x: (sx + 1) / 2 * width, y: (1 - sy) / 2 * height };
   }
 
   /** The place that the camera dives to: the star underfoot, at the image where the Cartographer is. */

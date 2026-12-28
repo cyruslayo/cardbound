@@ -8,7 +8,7 @@
 
 import { createFigure, poseHeroNodes, stepFigure } from "./gl_animator.js";
 import { BEAM_HIGH, BIOME_SKY, BIOME_WATER, CELLS, CHART, CRIMSON_GATE, EXIT, GILDED_GATE, LIP, PILLAR, PLATE, PREFIXES, SHADOW_SIZE, SIDES, SILVER, SUNK, TILE, TO_SUN, VOID, WALL, WATER, block, chance, fromAbove, stitch } from "./gl_folded.js";
-import { DAY_SOLID, PATCH, RIBBON, SEAM, SKY, onTorus } from "./gl_folded_shaders.js";
+import { DAY_SOLID, PATCH, RIBBON, SKY, onTorus } from "./gl_folded_shaders.js";
 import { GLASS, LEVEL, RAFTS, ROCKS, SEA } from "./gl_folded_water.js";
 import { toCorners } from "./gl_gltf.js";
 import { Builder, STRIDE } from "./gl_meshes.js";
@@ -220,12 +220,11 @@ function topOf({ floats }) {
   return sum.map((n) => n / (all || 1));
 }
 
-/** The meshes of a world, in squares, and all of it once more in a few flat colours, for the map. */
+/** The meshes of a world, in squares. */
 function buildGlobe(world, parts, upload, summits = []) {
   const { width, height, floorAt } = world, high = raise(world, summits), biome = (col, row) => world.biome[world.at(col, row)], highAt = (col, row) => high[world.at(col, row)];
-  const spans = new Set(), gates = [], squares = [], plain = new Builder();
+  const spans = new Set(), gates = [], squares = [];
   for (const { col, row, dir, long } of world.bridges) for (let k = 0; k < long; k++) spans.add(world.at(col + SIDES[dir][0] * k, row + SIDES[dir][1] * k));
-  const paving = PREFIXES.map((land) => topOf(parts[`${land}tile`])), ashlar = PREFIXES.map((land) => topOf(parts[`${land}wall`])), rock = [[0.55, 0.45, 0.33], [0.50, 0.17, 0.08], [0.36, 0.44, 0.42], [0.07, 0.08, 0.12]];
   const faces = [false, true].map((edge) => PREFIXES.map((land) => faceOf(parts[`${land}tile`], edge)));
   const ivy = only(parts.ivy, (n, _, size) => n[2] > 0.3 && size > 0.0015);
   const isVoid = (col, row) => floorAt(col, row) === VOID;
@@ -234,20 +233,11 @@ function buildGlobe(world, parts, upload, summits = []) {
     for (let r = -3; r <= 3; r++) for (let c = -3; c <= 3; c++) if (isVoid(col + c, row + r)) far = Math.min(far, Math.hypot(c, r));
     return far;
   };
-  const cone = (b, x, y, z, wide, tall, colour) => {
-    b.colour = colour;
-    b.surface = 8;
-    for (let i = 0; i < 5; i++) {
-      const [p, q] = [i, i + 1].map((k) => [Math.cos(k * 1.2566), Math.sin(k * 1.2566)]);
-      for (const [px, py, pz, n] of [[0, tall, 0, [p[0], 0.6, p[1]]], [q[0] * wide, 0, q[1] * wide, [q[0], 0.6, q[1]]], [p[0] * wide, 0, p[1] * wide, [p[0], 0.6, p[1]]]]) b.corner([x + px, y + py, z + pz], n, [0.9, 0]);
-    }
-  };
-
   const lay = (col, row, { solid, cliff, decor, sea, cast }) => {
     const kind = floorAt(col, row);
     if (kind === VOID) return void adorn(col, row, decor);
     const own = biome(col, row), land = PREFIXES[own], lift = highAt(col, row), at = translate(col, lift, row), quarter = turn(Math.floor(chance(col, row, 3) * 4) * Math.PI / 2), water = wet(kind);
-    const shade = 0.93 + 0.1 * chance(col, row, 9), open = SIDES.map(([x, z]) => isVoid(col + x, row + z)), rim = open.some(Boolean) || [[-1, -1], [1, -1], [1, 1], [-1, 1]].some(([x, z]) => isVoid(col + x, row + z));
+    const open = SIDES.map(([x, z]) => isVoid(col + x, row + z)), rim = open.some(Boolean) || [[-1, -1], [1, -1], [1, 1], [-1, 1]].some(([x, z]) => isVoid(col + x, row + z));
     // A raised cell needs something under it, too, where its neighbour is lower.
     const step = lift > 0.02 && !rim && SIDES.some(([x, z]) => (wet(floorAt(col + x, row + z)) ? LEVEL : highAt(col + x, row + z)) < lift - 0.05);
     if (water) {
@@ -265,9 +255,6 @@ function buildGlobe(world, parts, upload, summits = []) {
     } else {
       solid.stamp(faces[rim || lift > 0 ? 1 : 0][own], multiply(at, translate(0, -TILE, 0), quarter), { hex: ["#ffffff", "#f3f0ea", "#fbf4ea", "#ebe8e4"][Math.floor(chance(col, row, 9) * 4)] });
       cast.at(at, () => { for (const [x, z] of [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]) cast.corner([x, -0.03, z], [0, 1, 0]); });
-      plain.colour = paving[own].map((c) => c * shade);
-      plain.surface = 8;
-      plain.at(at, () => { for (const [x, z] of [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]) plain.corner([x, 0, z], [0, 1, 0], [0.9, 0]); });
     }
     if (step) cliff.stamp(parts[`${land}skirt`], multiply(at, translate(0, -0.1 - lift - 0.3, 0), scale(1, lift + 0.3, 1), quarter));
     if (rim) {
@@ -278,12 +265,6 @@ function buildGlobe(world, parts, upload, summits = []) {
       const out = [[1, 0, open[1] || corner(1, 1)], [-1, 0, open[3] || corner(-1, 1)], [0, 1, open[2] || corner(-1, 1) || corner(1, 1)]].filter(([, , is]) => is);
       if (out.length) cliff.stamp(only(parts[`${land}skirt`], (n) => { const x = model[0] * n[0] + model[8] * n[2], z = model[2] * n[0] + model[10] * n[2]; return out.some(([a, b]) => x * a + z * b > (b ? -0.05 : 0.2)); }), model);
       if (own === CITADEL) SIDES.forEach((_, i) => { if (i && open[i] && chance(col, row, i + 5) > 0.45) cliff.stamp(ivy, multiply(at, turn((i - 2) * Math.PI / 2), translate(0, -0.99, 0.51))); });
-      plain.colour = rock[own].map((c) => c * shade);
-      plain.surface = 8;
-      SIDES.forEach((_, i) => {
-        if (!open[i]) return;
-        plain.at(multiply(at, turn(i * Math.PI / 2)), () => { for (const [x, y, z] of [[-0.5, 0, -0.5], [0.5, 0, -0.5], [0.36, -deep, -0.25], [-0.5, 0, -0.5], [0.36, -deep, -0.25], [-0.36, -deep, -0.25]]) plain.corner([x, y, z], [0, 0, -1], [0.9, 0]); });
-      });
     }
     if (rim && !water) {
       SIDES.forEach(([x, z], i) => {
@@ -292,8 +273,6 @@ function buildGlobe(world, parts, upload, summits = []) {
         if (own === ARCHIPELAGO && i !== 2 && luck > 0.42 && isVoid(col + 2 * x, row + 2 * z)) {
           const small = 0.86 + 0.36 * chance(col, row, i + 31), slide = (chance(col, row, i + 41) - 0.5) * 0.3, m = multiply(side, translate(slide, -0.62 * small, -0.47), scale(small)), tree = parts[luck > 0.72 ? "cypress" : "pine"];
           for (const b of [solid, cast]) b.stamp(tree, m);
-          const [tx, , tz] = apply(m, [0, 0, 0]);
-          cone(plain, tx, lift - 0.2, tz, 0.3, 1.1 * small, [0.06, 0.20, 0.09]);
         } else if (own === SHOALS && i !== 2 && luck > 0.55) {
           for (const b of [solid, cast]) b.stamp(parts.bollard, multiply(side, translate((chance(col, row, i + 41) - 0.5) * 0.5, -0.3, -0.43)));
         }
@@ -302,22 +281,16 @@ function buildGlobe(world, parts, upload, summits = []) {
     const both = (part, m, look) => { solid.stamp(part, m, look); cast.stamp(part, m); };
     if (kind === WALL) {
       both(parts[`${land}wall`], at);
-      plain.colour = ashlar[own];
-      plain.surface = 8;
-      plain.at(at, () => block(plain, [-0.48, 0.48], [0, 0.55], [-0.48, 0.48], [0.9, 0]));
     } else if (kind === PILLAR && world.stars.some((star) => star.sealed && LEGS.some(([x, z]) => world.at(star.col + x, star.row + z) === world.at(col, row)))) {
       // A leg of the arch stands here.
     } else if (kind === PILLAR) {
       both(parts.pillar, at);
-      plain.colour = [0.22, 0.20, 0.25];
-      plain.surface = 8;
-      plain.at(at, () => block(plain, [-0.42, 0.42], [0, 0.6], [-0.42, 0.42], [0.8, 0]));
-    } else if (kind === EXIT) { for (const b of [solid, cast, plain]) b.stamp(parts.pedestal, at); }
-    else if (kind === SANCTUARY) { for (const b of [solid, cast, plain]) b.stamp(parts.sanctuary, at); }
-    else if (kind === OBELISK) { for (const b of [solid, cast, plain]) b.stamp(parts.obelisk, at); }
+    } else if (kind === EXIT) { for (const b of [solid, cast]) b.stamp(parts.pedestal, at); }
+    else if (kind === SANCTUARY) { for (const b of [solid, cast]) b.stamp(parts.sanctuary, at); }
+    else if (kind === OBELISK) { for (const b of [solid, cast]) b.stamp(parts.obelisk, at); }
     else if (kind === PLATE) solid.stamp(parts.plate, at);
     else if (kind === CONCH) { for (const b of [solid, cast]) b.stamp(parts.conch, at); }
-    else if (kind === SPIRE) { for (const b of [solid, cast, plain]) b.stamp(parts.spire, at); }
+    else if (kind === SPIRE) { for (const b of [solid, cast]) b.stamp(parts.spire, at); }
     else if (kind === GLYPH) glyph(solid, at);
     else if (kind === EYELET) eyelet(solid, at);
     else if (kind === GILDED_GATE || kind === CRIMSON_GATE) {
@@ -326,8 +299,6 @@ function buildGlobe(world, parts, upload, summits = []) {
       if (kind === CRIMSON_GATE) both(parts.crimson_posts, model);
       else both(parts.door_posts, multiply(model, scale(1, 1.65, 1.2)), { hex: "#f0dcb0" });
       gates.push({ kind, col, row, model });
-      plain.colour = kind === CRIMSON_GATE ? [0.5, 0.03, 0.04] : [0.8, 0.5, 0.1];
-      plain.at(model, () => block(plain, [-0.5, 0.5], [0, 0.8], [-0.1, 0.1], [0.5, 0]));
     }
 
     // Two lands are sewn together wherever they meet, also over the edge of the map.
@@ -337,9 +308,6 @@ function buildGlobe(world, parts, upload, summits = []) {
       const ends = [-1, 1].map((way) => isVoid(col + z * way, row + x * way) && isVoid(to[0] + z * way, to[1] + x * way));
       const y = Math.max(water ? LEVEL + 0.035 : lift, wet(floorAt(...to)) ? LEVEL + 0.035 : highAt(...to)), m = multiply(translate(col + x / 2, y, row + z / 2), turn(x ? Math.PI / 2 : 0));
       stitch(solid, m, ends, col * 3 + row);
-      plain.surface = SEAM;
-      plain.colour = [1, 1, 1];
-      plain.at(m, () => block(plain, [-0.5, 0.5], [0, 0.03], [-0.07, 0.07], [col * 3 + row, 0]));
     }
   };
 
@@ -437,13 +405,17 @@ function buildGlobe(world, parts, upload, summits = []) {
           b.surface = 8;
           for (const side of [-0.45, 0.45]) put(side, 0, 0.04, 0.25, -0.13, 0.03, [0.3, 1]);
           b.glow = 0.4;
-          // The stitches, over the joint and along both edges.
-          for (const side of [-0.24, 0, 0.24]) put(side, 0.25, 0.03, 0.1, 0, 0.014, [0.3, 1]);
-          for (const side of [-0.36, 0.36]) put(side, 0, 0.022, 0.1, 0, 0.012, [0.3, 1]);
+          // The stitches, over the joint and along both edges: no more than their tops.
+          const sew = (side, ahead, w, l) => {
+            const [x, z, u, v] = along ? [at + ahead, side, l, w] : [side, at + ahead, w, l], y = high + 0.013;
+            for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) b.corner([x + p * u, y, z + q * v], [0, 1, 0], [0.3, 1]);
+          };
+          for (const side of [-0.24, 0, 0.24]) sew(side, 0.25, 0.03, 0.1);
+          for (const side of [-0.36, 0.36]) sew(side, 0, 0.022, 0.1);
           b.glow = 0;
         }
       });
-      found.push({ mesh: upload(b), col, row, big: run.length });
+      found.push({ mesh: upload(fromAbove(b)), col, row, big: run.length });
     }
     return found;
   };
@@ -486,29 +458,21 @@ function buildGlobe(world, parts, upload, summits = []) {
       waterField[at + 3] = Math.round((clamp(flowY, -1, 1) * 0.5 + 0.5) * 255);
     }
   }
-  return { world, high, highAt, gates, squares, decks, span, chart, waterField, fw, fh, spans, plain: upload(fromAbove(plain)) };
+  return { world, high, highAt, gates, squares, decks, span, chart, waterField, fw, fh, spans };
 }
 
 /** Follows the Cartographer over the endless map, rises until all of it is in sight, and comes down to a star. */
 export class WorldCamera {
   static PLAY = 41 * DEGREE;
-  static MAP = 80 * DEGREE;
   focus = null;
   yaw = 0;
   pitch = WorldCamera.PLAY;
   zoom = 1;
-  /** How far the map has risen, from 0 to 1, and whether it is to. */
-  risen = 0;
-  overhead = false;
-  /** Where the map was dragged to, from the Cartographer, and how close one looks at it. */
-  pan = [0, 0];
-  lens = 1;
   /** What to come right down to, as { to: [x, y, z], t }. */
   dive = null;
   still = false;
-  /** How much of the map there is, and how far the picture is moved up or down: a share of half its height. */
-  size = [32, 24];
-  shift = [0.06, 0];
+  /** How far the picture is moved up or down: a share of half its height. */
+  shift = 0.06;
   eye = [0, 10, 10];
   view = identity();
   far = 20;
@@ -518,33 +482,23 @@ export class WorldCamera {
     this.pitch = clamp(this.pitch + pitch, 34 * DEGREE, 72 * DEGREE);
   }
 
-  /** Moves the map under a finger, by shares of the picture's height. */
-  slide(x, y) { this.pan = [this.pan[0] - x * LENS * this.far, this.pan[1] - y * LENS * this.far / Math.sin(WorldCamera.MAP)]; }
-
   /** `at` is where the Cartographer stands. */
   tick(ms, at) {
     if (!this.focus) this.focus = [...at];
     const away = Math.hypot(at[0] - this.focus[0], at[1] - this.focus[1]), ease = this.still ? 1 : 1 - Math.exp(-ms / (away > 3 ? 240 : 130));
     this.focus = this.focus.map((n, i) => n + (at[i] - n) * ease);
-    const step = this.still ? 1 : ms / 620;
-    this.risen = clamp(this.risen + (this.overhead ? step : -step));
-    if (!this.overhead) { this.pan = this.pan.map((n) => n * (1 - ease)); this.lens = mix(this.lens, 1, ease); }
   }
 
-  /** How far off it stands on the ground, and over the whole map. */
-  ranges(aspect) { return [Math.max(22, 8.6 / (LENS * aspect)) / this.zoom, Math.max((this.size[0] + 2) / (LENS * aspect), (this.size[1] + 3.5) / LENS) / this.lens]; }
-
   frame(aspect) {
-    const t = smooth(0, 1, this.risen), [near, high] = this.ranges(aspect), far = Math.exp(mix(Math.log(near), Math.log(high), t));
-    const pitch = mix(this.pitch, WorldCamera.MAP, t), yaw = mix(this.yaw, 0, t), flat = Math.cos(pitch) * far;
-    const [x, z] = this.focus.map((n, i) => n + this.pan[i] * t), to = [x, 0.2 * (1 - t), z];
+    const { pitch, yaw } = this, far = Math.max(22, 8.6 / (LENS * aspect)) / this.zoom, flat = Math.cos(pitch) * far;
+    const [x, z] = this.focus, to = [x, 0.2, z];
     this.far = far;
     this.middle = [x, z];
     this.eye = [x + Math.sin(yaw) * flat, to[1] + Math.sin(pitch) * far, z + Math.cos(yaw) * flat];
-    this.haze = [mix(near + 4, 900, t * t), mix(near + 27, 1000, t * t)];
+    this.haze = [far + 4, far + 27];
     // How far one can see over the ground, for what need not be drawn.
     this.reach = Math.min(this.haze[1], far * 1.4 + 6);
-    let look = to, slide = mix(this.shift[0], this.shift[1], t);
+    let look = to, slide = this.shift;
     if (this.dive?.t > 0) {
       const { to: star, t: near_ } = this.dive, way = normalize(this.eye.map((n, i) => n - to[i])), close = star.map((n, i) => n + way[i] * 1.5);
       this.eye = this.eye.map((n, i) => mix(n, close[i], near_));
@@ -674,7 +628,7 @@ class TorusStage {
     if (up) {
       this.#risen = Math.min(this.#risen + ms / 1400, 1);
       const sink = -1.6 * (1 - this.#risen) ** 3;
-      for (const { mesh, col, row, big } of globe.causeways) add(mesh, translate(col, sink, row), { big });
+      for (const { mesh, col, row, big } of globe.causeways) add(mesh, translate(col, sink, row), { big, shadow: false });
     }
 
     // The bridges. Each lies face down on the ground behind its hinge until it is turned.
@@ -1179,16 +1133,12 @@ export class TorusRenderer {
     if (this.#cloud) {
       gl.deleteFramebuffer(this.#cloud.frame);
       gl.deleteTexture(this.#cloud.texture);
-      gl.deleteRenderbuffer(this.#cloud.depth);
     }
-    const texture = this.#kit.texture(gl.RGBA8, cw, ch, gl.LINEAR), frame = gl.createFramebuffer(), depth = gl.createRenderbuffer();
+    const texture = this.#kit.texture(gl.RGBA8, cw, ch, gl.LINEAR), frame = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, cw, ch);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    return (this.#cloud = { frame, texture, depth, width: cw, height: ch });
+    return (this.#cloud = { frame, texture, width: cw, height: ch });
   }
 
   /** Every place at which a box on the map is in view, as [x, z] to move it by. */
@@ -1224,11 +1174,11 @@ export class TorusRenderer {
   /** `time` is in seconds. The camera has been framed. */
   draw(camera, time) {
     const kit = this.#kit, { gl, bind, program, strip } = kit, { canvas } = gl, { stage, globe, crisp } = this, { view, eye, middle, reach } = camera, { width, height } = canvas;
-    const screen = crisp ? null : kit.fit(width, height, crisp), high = camera.risen > 0.5, world = globe.world;
+    const screen = crisp ? null : kit.fit(width, height, crisp), world = globe.world;
     const list = [];
     for (const square of globe.squares) {
       const { x, z, wide, long } = square;
-      if (!high && camera.risen < 0.05 && stage.isFullyVeiled(x + 0.5, z + 0.5, wide, long)) continue;
+      if (stage.isFullyVeiled(x + 0.5, z + 0.5, wide, long)) continue;
       for (const [dx, dz] of this.#spots(view, middle, reach, [x - 0.7, x + wide + 0.7], [-4.5, 2.6], [z - 0.6, z + long + 0.6])) {
         list.push({ square, model: translate(dx, 0, dz), far: Math.hypot(x + wide / 2 + dx - eye[0], z + long / 2 + dz - eye[2]) });
       }
@@ -1260,7 +1210,7 @@ export class TorusRenderer {
     };
 
     // Shadows are drawn anew when something moved, or when the camera has gone a little way.
-    const step = 2, sun = Math.min(high ? 23 : 14.5 * Math.max(camera.far / 19, 0.8), 23), stood = middle.map((n) => Math.round(n / step) * step), key = `${stood} ${sun.toFixed(1)} ${stage.mark}`;
+    const step = 2, sun = Math.min(14.5 * Math.max(camera.far / 19, 0.8), 23), stood = middle.map((n) => Math.round(n / step) * step), key = `${stood} ${sun.toFixed(1)} ${stage.mark}`;
     if (key !== this.#lit) {
       this.#lit = key;
       this.#light = this.#sunlight(stood, sun);
@@ -1323,14 +1273,11 @@ export class TorusRenderer {
     };
     use(solid);
     for (const item of items) if (item.alpha === 1) paint(item);
-    if (high) for (const [dx, dz] of this.#spots(view, middle, reach, [-0.6, world.width], [-4, 2], [-0.6, world.height])) paint({ mesh: globe.plain, model: translate(dx, 0, dz) });
-    else {
-      gl.enable(gl.CULL_FACE);
-      for (const { square, model } of list) if (square.solid) paint({ mesh: square.solid, model });
-      for (const { square, model } of list) if (square.cliff) paint({ mesh: square.cliff, model });
-      for (const { square, model, far } of list) if (square.decor && far <= 22) paint({ mesh: square.decor, model });
-      gl.disable(gl.CULL_FACE);
-    }
+    gl.enable(gl.CULL_FACE);
+    for (const { square, model } of list) if (square.solid) paint({ mesh: square.solid, model });
+    for (const { square, model } of list) if (square.cliff) paint({ mesh: square.cliff, model });
+    for (const { square, model, far } of list) if (square.decor && far <= 22) paint({ mesh: square.decor, model });
+    gl.disable(gl.CULL_FACE);
 
     if (list.some(({ square }) => square.sea)) {
       const at = use(program("sea torus", this.sea, crisp));
@@ -1353,7 +1300,7 @@ export class TorusRenderer {
     gl.depthMask(false);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     countDraw(gl.TRIANGLES, 3);
-    if (!high) this.#panes(camera, use, time);
+    this.#panes(camera, use, time);
 
     gl.enable(gl.BLEND);
     const spread = (each, size, draw) => {
@@ -1393,8 +1340,7 @@ export class TorusRenderer {
         const near = Math.hypot((from[0] + to[0]) / 2 + dx - eye[0], (from[2] + to[2]) / 2 + dz - eye[2]);
         gl.uniform3f(ribbon.uFrom, from[0] + dx, from[1], from[2] + dz);
         gl.uniform3f(ribbon.uTo, to[0] + dx, to[1], to[2] + dz);
-        // Seen from high up, a beam has to be broad to be seen at all.
-        gl.uniform1f(ribbon.uWide, wide * (kind === 3 ? mix(1, 2.2, camera.risen) : 1));
+        gl.uniform1f(ribbon.uWide, wide);
         gl.uniform1i(ribbon.uKind, kind);
         gl.uniform1f(ribbon.uBright, bright * (kind === 3 ? 1 : 1 - 0.85 * smooth(...camera.haze, near)));
         gl.uniform1f(ribbon.uStart, start);
@@ -1405,22 +1351,14 @@ export class TorusRenderer {
     use(patch);
     spread(stage.puffs, ({ size }) => size, lay);
 
-    // The clouds over what nobody has seen, and round the map. Once there are none left in sight, they cost nothing.
-    const hasClouds = camera.risen > 0 || list.some(({ square: { x, z, wide, long } }) => stage.isVeiled(x + 0.5, z + 0.5, wide, long));
-    const t = smooth(0, 1, camera.risen);
+    // The clouds over what nobody has seen. Once there are none left in sight, they cost nothing.
+    const hasClouds = list.some(({ square: { x, z, wide, long } }) => stage.isVeiled(x + 0.5, z + 0.5, wide, long));
     if (hasClouds) {
       const veil = use(program("veil", this.veil, crisp));
       gl.uniform4f(veil.uAt, middle[0], VEIL.top, middle[1], camera.reach + 12);
-      gl.uniform4f(veil.uFrame, ...middle, world.width / 2 + 0.3, world.height / 2 + 0.3);
-      gl.uniform1f(veil.uEdge, smooth(0.55, 1, camera.risen));
-      // One rises through a layer of cloud to the map.
-      gl.uniform1f(veil.uPuff, camera.still ? 0 : 0.62 * Math.pow(Math.sin(Math.PI * camera.risen), 2));
-      gl.uniform1f(veil.uGrain, mix(0.46, 0.42, t));
       if (crisp) {
         const cloud = this.#fitCloud(width, height);
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, screen ? screen.scene.frame : null);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, cloud.frame);
-        gl.blitFramebuffer(0, 0, width, height, 0, 0, cloud.width, cloud.height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+        // The clouds of this leaner picture lie over everything, so they need nothing of its depth.
         gl.bindFramebuffer(gl.FRAMEBUFFER, cloud.frame);
         gl.viewport(0, 0, cloud.width, cloud.height);
         gl.clearColor(0, 0, 0, 0);
@@ -1451,9 +1389,8 @@ export class TorusRenderer {
     const glint = use(program("glint torus", this.glint, crisp));
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.uniform2f(glint.uLens, camera.lensing[0], camera.lensing[5]);
-    const grown = mix(1, camera.far / 26, t);
-    spread(stage.glints, ({ size }) => size * grown, ({ size, look, seed }, at) => {
-      gl.uniform4f(glint.uAt, ...at, size * grown);
+    spread(stage.glints, ({ size }) => size, ({ size, look, seed }, at) => {
+      gl.uniform4f(glint.uAt, ...at, size);
       gl.uniform4f(glint.uLook, look[0], look[1], look[2], look[3] * (1 - 0.7 * smooth(...camera.haze, Math.hypot(at[0] - eye[0], at[2] - eye[2]))));
       gl.uniform1f(glint.uSeed, seed);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -1494,12 +1431,12 @@ export class TorusRenderer {
     const { drop, gl } = this.#kit, gone = (mesh) => { if (mesh) gl.deleteBuffer(mesh.indices); drop(mesh); };
     for (const slot of this.#sheets.values()) {
       for (const { solid, cliff, decor, sea, cast } of slot.globe.squares) [solid, cliff, decor, sea, cast].forEach(gone);
-      [slot.globe.plain, ...slot.globe.decks].forEach(gone);
+      slot.globe.decks.forEach(gone);
       for (const texture of [slot.cells, slot.seen, slot.chart, slot.waterField]) gl.deleteTexture(texture);
     }
     this.#sheets.clear();
     gl.deleteTexture(this.#shadow.texture);
     gl.deleteFramebuffer(this.#shadow.frame);
-    if (this.#cloud) { gl.deleteFramebuffer(this.#cloud.frame); gl.deleteTexture(this.#cloud.texture); gl.deleteRenderbuffer(this.#cloud.depth); }
+    if (this.#cloud) { gl.deleteFramebuffer(this.#cloud.frame); gl.deleteTexture(this.#cloud.texture); }
   }
 }

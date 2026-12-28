@@ -250,3 +250,20 @@ test "Recovery 1: the referee's own way is a way, and as short as it says" {
     }
     assert folded_referee_way([1u8, 2, 3], 1000, mut into) == 0
 }
+
+test "Recovery 1: the map can look at either sheet without turning the page" {
+    let handle = torus_init(0)
+    let own: [u8; 768] = [0; 768]
+    let same: [u8; 768] = [0; 768]
+    let other: [u8; 768] = [0; 768]
+    assert torus_read_cells(handle, mut own) == 768 && torus_read_sheet_cells(handle, 0, mut same) == 768
+    assert torus_read_sheet_cells(handle, 1, mut other) == 768 && torus_read_sheet_cells(handle, 2, mut other) == 0
+    let seen: u32 = 0
+    let differs = false
+    for i in 0..768u64 {
+        assert own[i] == same[i]
+        if other[i] != own[i] { differs = true }
+        if other[i] & 4 != 0 { seen += 1 }
+    }
+    assert differs && seen > 0
+}
