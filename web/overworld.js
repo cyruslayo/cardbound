@@ -13,6 +13,10 @@ export const LANDS = ["Paper Citadel", "Prism Canyons", "Mirror Archipelago", "T
 /** The sanctuary behind the standing mirror lies higher than the sea round it: where it begins, how high it is, for how many steps, and how fast it slopes away. */
 const SUMMITS = [{ col: 23, row: 19, high: 0.45, flat: 5, slope: 0.15 }];
 const NEAR = 30;
+/** What `torus_read_locks` says of a star, as `LOCK_...` in core/torus_game.blood. */
+export const LOCK = { NONE: 0, VAULT: 1, GATE: 2, SEA: 3, ARCH: 4, SEAM: 5, SHEET: 6, LOST: 7 };
+/** The ways over the sea that take no stars, by the rooms they lead to. All the others lie past the bridge. */
+const BY_HAND = { 9: "skip the boulders into the strait", 10: "cross at the Standing Mirror on the pier" };
 
 const wrap = (n, size) => ((n % size) + size) % size;
 const pack = (bytes) => btoa(String.fromCharCode(...bytes));
@@ -25,67 +29,202 @@ export class Overworld {
   held = [];
   #balked = false;
   #slow = false;
+  /** How much faster than at a stroll a way from the map is walked. */
+  #hurry = 1;
+  /** What the stars have opened, and what is locked on each sheet, as last asked. */
+  #known = { access: null, locks: [] };
 
-  /** `solved` are the rooms whose stars are awake, `heard` the voices already in the journal, `claimed` the Obelisks, `roomObelisks` the Wave 2 room Obelisks claimed (0..5), `left` where the last play stopped, and `packs` the constellations
-   *  whose stars belong on the map. They go up first, as everything else is told by what is there. */
-  constructor({ blood, alloc, give, packs = [], foley, parts, solved, heard, claimed = [], roomObelisks = 0, left }) {
+  /** `solved` are the rooms whose stars are awake, `heard` the voices already in the journal, `claimed` the Obelisks, `roomObelisks` the Wave 2 room Obelisks claimed (0..5),
+   *  `left` legacy v1 TP base64 (or ignored when `sheetSaves` is provided), `sheetSaves` keyed Save v2 sheets `{ obverse, reverse }`, `activeSheet` `"obverse" | "reverse"`,
+   *  and `packs` the constellations whose stars belong on the map. */
+  constructor({ blood, alloc, give, packs = [], foley, parts, solved, heard, claimed = [], roomObelisks = 0, left = "", sheetSaves = null, activeSheet = "obverse" }) {
     Object.assign(this, { blood, foley, parts });
     this.handle = blood.torus_init(0n);
     for (const pack of packs) give(pack, (at, long) => blood.torus_bind_pack(this.handle, at, long));
     this.bytes = alloc(BYTES);
     this.floats = alloc(FLOATS * 4);
-    this.world = readWorld(this.#read("torus_read_world"));
+    this.worlds = [];
+    for (const sid of [0, 1]) {
+      blood.torus_select_sheet(this.handle, sid);
+      this.worlds[sid] = readWorld(this.#read("torus_read_world"));
+    }
+    blood.torus_select_sheet(this.handle, 0);
+    this.world = this.worlds[0];
     for (const room of solved) blood.torus_awaken(this.handle, room);
-    if (left) {
+    const restoreBytes = (sid, b64) => {
+      if (!b64) return;
       try {
-        const file = unpack(left);
+        const file = unpack(b64);
         new Uint8Array(blood.memory.buffer, this.bytes, file.length).set(file);
-        blood.torus_restore(this.handle, this.bytes, file.length);
+        blood.torus_restore_sheet(this.handle, sid, this.bytes, file.length);
       } catch {
-        // Not a place that this world knows: start at the Spire.
+        // Not a place that this sheet knows: start at its Spire.
+      }
+    };
+    if (sheetSaves) {
+      restoreBytes(0, sheetSaves.obverse?.tp);
+      restoreBytes(1, sheetSaves.reverse?.tp);
+    } else if (left) {
+      restoreBytes(0, left);
+    }
+    for (const voice of heard) {
+      for (const sid of [0, 1]) {
+        const conch = this.worlds[sid].conches.findIndex((one) => one.voice === voice);
+        if (conch >= 0) {
+          blood.torus_select_sheet(this.handle, sid);
+          blood.torus_hear(this.handle, conch);
+        }
       }
     }
-    for (const voice of heard) { const conch = this.world.conches.findIndex((one) => one.voice === voice); if (conch >= 0) blood.torus_hear(this.handle, conch); }
+    blood.torus_select_sheet(this.handle, 0);
     for (const stone of claimed) blood.torus_claim(this.handle, stone);
     blood.torus_set_room_obelisks(this.handle, roomObelisks);
+    const startSheet = activeSheet === "reverse" ? 1 : 0;
+    blood.torus_select_sheet(this.handle, startSheet);
+    this.world = this.worlds[startSheet];
     blood.torus_take_events(this.handle);
-    this.camera.size = [this.world.width, this.world.height];
     this.look();
+    this.foley?.setSheet?.(startSheet);
   }
 
   /** Updates how many of the five Wave 2 room Obelisks are claimed. */
-  syncRoomObelisks(count) { return this.blood.torus_set_room_obelisks(this.handle, count); }
+  syncRoomObelisks(count) { this.#forget(); return this.blood.torus_set_room_obelisks(this.handle, count); }
 
   /** Makes everything that lives on the graphics card. Also called when it was lost. */
-  furnish(kit) { this.renderer = new TorusRenderer(kit, this.parts, this.world, SUMMITS); this.#slow = false; }
+  furnish(kit) {
+    this.renderer = new TorusRenderer(kit, this.parts, this.world, this.activeSheet === 0 ? SUMMITS : []);
+    if (this.activeSheet !== 0) this.renderer.swapSheet(this.activeSheet, this.world, []);
+    this.#slow = false;
+  }
 
-  #read(name) { return new Uint8Array(this.blood.memory.buffer, this.bytes, this.blood[name](this.handle, this.bytes, BYTES)).slice(); }
+  #read(name) { const long = this.blood[name](this.handle, this.bytes, BYTES); return new Uint8Array(this.blood.memory.buffer, this.bytes, long).slice(); }
   #numbers(name) { const long = this.blood[name](this.handle, this.floats, FLOATS); return new Float32Array(this.blood.memory.buffer, this.floats, long).slice(); }
   look() {
-    return (this.view = { state: this.#numbers("torus_read_state"), finale: this.#numbers("torus_read_finale"), things: this.#numbers("torus_read_things"), shafts: this.#numbers("torus_read_shafts"), cells: this.#read("torus_read_cells"), marks: this.#read("torus_read_marks") });
+    return (this.view = {
+      state: this.#numbers("torus_read_state"),
+      finale: this.#numbers("torus_read_finale"),
+      sheetInfo: this.#numbers("torus_sheet_info"),
+      things: this.#numbers("torus_read_things"),
+      shafts: this.#numbers("torus_read_shafts"),
+      cells: this.#read("torus_read_cells"),
+      marks: this.#read("torus_read_marks"),
+    });
   }
+  /** Whatever may have opened or shut something calls for this: the answers are asked for anew when they are next needed, and not in every frame. */
+  #forget() { this.#known = { access: null, locks: [] }; }
+  /** Asks for everything anew: before the map is drawn. */
+  refresh() { this.#forget(); this.look(); }
+  /** What each cell of a sheet looks like, as in `view.cells`. */
+  cellsOf(sheetId) { const long = this.blood.torus_read_sheet_cells(this.handle, sheetId, this.bytes, BYTES); return new Uint8Array(this.blood.memory.buffer, this.bytes, long).slice(); }
+  /** What the stars of the Obverse have opened. */
+  get access() {
+    if (!this.#known.access) {
+      const [stars, gate, gateStars, causeways, causewayStars, sealed, a, b, c, d, lit, reverseStars, arch] = this.#numbers("torus_read_access");
+      this.#known.access = { stars, gate: gate > 0, gateStars, causeways: causeways > 0, causewayStars, sealed, realms: [a, b, c, d].map(Boolean), lit: lit > 0, reverseStars, arch };
+    }
+    return this.#known.access;
+  }
+  /** What is in the way of each star of a sheet, as `LOCK`. */
+  locks(sheetId = this.activeSheet) {
+    if (!this.#known.locks[sheetId]) {
+      // Asked first: the memory may grow while Blood answers, and what looked into the old one is gone then.
+      const long = this.blood.torus_read_locks(this.handle, sheetId, this.bytes, BYTES);
+      this.#known.locks[sheetId] = new Uint8Array(this.blood.memory.buffer, this.bytes, long).slice();
+    }
+    return this.#known.locks[sheetId];
+  }
+  /** What is in the way of a room, on whichever sheet its star is, or null if it has none. */
+  lockOf(room) {
+    for (const sheetId of [0, 1]) {
+      const star = this.worlds[sheetId].stars.findIndex((one) => one.room === room);
+      if (star >= 0) return { sheetId, star, lock: this.locks(sheetId)[star] };
+    }
+    return null;
+  }
+  /** The same in words: what has to be done first. */
+  why(sheetId, star) {
+    const { access } = this, own = this.worlds[sheetId].stars[star];
+    switch (this.locks(sheetId)[star]) {
+      case LOCK.NONE: return "";
+      case LOCK.VAULT: return `Sealed — wake 1 ${LANDS[this.worlds[sheetId].biome[this.worlds[sheetId].at(own.col, own.row)]]} star first`;
+      case LOCK.GATE: return `Locked — wake ${access.gateStars} Obverse stars (or aim the West Crimson Lamp) · ${access.stars}/${access.gateStars}`;
+      case LOCK.SEA: return `Locked — wake ${access.causewayStars} Obverse stars (or ${BY_HAND[own.room] ?? "turn the bridge in the Citadel"}) · ${access.stars}/${access.causewayStars}`;
+      case LOCK.ARCH: {
+        const missing = LANDS.filter((_, land) => !((access.arch >> land) & 1));
+        if (!((access.arch >> 4) & 1)) missing.push("behind the Crimson Gate");
+        return `Sealed — wake 1 star in each realm and 1 behind the Crimson Gate · still ${missing.join(", ")}`;
+      }
+      case LOCK.SEAM: return `Sealed — wake XII and claim all 6 Obelisks · ${this.obelisksClaimed}/6`;
+      case LOCK.SHEET: return `Locked — wake XII and ${access.reverseStars} Obverse stars to turn the page · ${access.stars}/${access.reverseStars}`;
+      default: return "Out of reach — turn the page from the ground that lies under it";
+    }
+  }
+  /** Whether a Sanctuary of the Obverse still waits for a star of its land. */
+  isSealed({ stars }, sheetId = this.activeSheet) { return stars.some((star) => this.locks(sheetId)[star] === LOCK.VAULT); }
   file() { return pack(this.#read("torus_save")); }
+  sheetFile(sheetId) { const long = this.blood.torus_save_sheet(this.handle, sheetId, this.bytes, BYTES); return long ? new Uint8Array(this.blood.memory.buffer, this.bytes, long).slice() : null; }
+  readOverlay(sheetId) { const len = this.blood.torus_read_sheet_overlay(this.handle, sheetId, this.bytes, BYTES); return new Uint8Array(this.blood.memory.buffer, this.bytes, len).slice(); }
 
   get state() { return this.view.state; }
   get finale() { return this.view.finale; }
+  get sheetInfo() { return this.view.sheetInfo; }
+  get activeSheet() { return Math.round(this.view.sheetInfo?.[0] ?? 0); }
+  get reverseUnlocked() { return (this.view.sheetInfo?.[2] ?? 0) > 0.5; }
+  get canFlipHere() { return (this.view.sheetInfo?.[3] ?? 0) > 0.5; }
+  get flipTarget() { return [Math.round(this.view.sheetInfo?.[4] ?? 16), Math.round(this.view.sheetInfo?.[5] ?? 12)]; }
+  get pinFlags() { return Math.round(this.view.sheetInfo?.[6] ?? 0); }
+  get freedHalls() { return Math.round(this.view.sheetInfo?.[7] ?? 0); }
   /** The 0..6 total claimed Obelisks (5 Wave 2 room Obelisks + 1 overworld Obelisk). */
   get obelisksClaimed() { return this.finale[0]; }
   get zeroSeamUnlocked() { return this.finale[2] > 0.5; }
   get unfoldedDawn() { return this.finale[3] > 0.5; }
+
+  #syncActiveSheet() {
+    const sid = this.activeSheet;
+    this.world = this.worlds[sid];
+    if (this.renderer) this.renderer.swapSheet(sid, this.world, sid === 0 ? SUMMITS : []);
+    this.camera.focus = [this.state[0], this.state[1]];
+    this.#forget();
+    this.foley?.setSheet?.(sid);
+    this.#slow = false;
+  }
+
+  /** Executes a Book-Turn across Obverse and Reverse if unlocked and mirrored cell is walkable. */
+  flipSheet() {
+    this.halt();
+    this.held = [];
+    const ok = this.blood.torus_flip_sheet(this.handle) === 1;
+    if (!ok) return false;
+    this.blood.torus_take_events(this.handle);
+    this.look();
+    this.#syncActiveSheet();
+    return true;
+  }
+
+  /** Switches directly to another sheet (used by Tapestry Map fast travel to visited Reverse Halls). */
+  selectSheet(sheetId) {
+    if (sheetId === this.activeSheet) return true;
+    this.halt();
+    this.held = [];
+    if (this.blood.torus_select_sheet(this.handle, sheetId) !== 1) return false;
+    this.look();
+    this.#syncActiveSheet();
+    return true;
+  }
   /** The star that the Cartographer stands on, or -1. */
   get star() { return this.state[9] === 1 ? this.state[10] : -1; }
   /** The Sanctuary that the Cartographer stands in, or null. */
   get vault() { return this.state[9] === 3 ? this.world.vaults.find(({ cell, stars }) => cell === this.state[8] && stars.length) ?? null : null; }
   get here() { return this.world.biome[this.state[8]]; }
-  isKnown(star) { return (this.view.marks[star] & 3) !== 0; }
   isAwake(star) { return (this.view.marks[star] & 1) !== 0; }
   isHeard(conch) { return (this.view.marks[this.world.stars.length + conch] & 1) !== 0; }
   isClaimed(stone) { return (this.view.marks[this.world.stars.length + this.world.conches.length + stone] & 1) !== 0; }
   resettable() { return this.blood.torus_can_reset(this.handle); }
 
-  halt() { this.route = []; this.renderer.stage.target = null; }
+  halt() { this.route = []; this.#hurry = 1; this.renderer.stage.target = null; }
   send(action) {
     this.halt();
+    if (action === UNDO || action === RESET) this.#forget();
     this.foley.unlock();
     this.blood.torus_input(this.handle, action);
   }
@@ -95,9 +234,33 @@ export class Overworld {
   reflect() { this.send(REFLECT); }
   press(way) { this.held = [way, ...this.held.filter((one) => one !== way)]; this.#balked = false; this.send(way); }
   release(way) { this.held = this.held.filter((one) => one !== way); }
-  /** Goes straight to a star, or to the Spire for -1. */
-  travel(star) { this.halt(); this.held = []; return this.blood.torus_travel(this.handle, star < 0 ? 0xffffffff : star) === 1; }
-  awaken(room) { return this.blood.torus_awaken(this.handle, room) === 1; }
+  /** Goes straight to a cell that could be walked to, or whose star is open, on either sheet. If that cannot be, nothing changes. */
+  go({ col, row }, sheetId = this.activeSheet) {
+    const from = this.activeSheet;
+    if (sheetId !== from && !this.selectSheet(sheetId)) return false;
+    this.halt();
+    this.held = [];
+    const ok = this.blood.torus_go(this.handle, col, row) === 1;
+    if (!ok && sheetId !== from) this.selectSheet(from);
+    if (!ok) return false;
+    // She is there at once, as the picture may stand still under a Sanctuary or a room.
+    for (let i = 0; i < 40 && this.#numbers("torus_read_state")[5]; i++) this.blood.torus_tick(this.handle, 100);
+    this.refresh();
+    this.camera.focus = null;
+    return true;
+  }
+  canWalk(col, row) { return this.blood.torus_find_way(this.handle, col, row, this.bytes, BYTES) > 0; }
+  /** Sets out for a cell on foot, and returns whether there is a way. */
+  walkTo(col, row, hurry = 1) {
+    const { width: w, height: h } = this.world, steps = this.blood.torus_find_way(this.handle, wrap(col, w), wrap(row, h), this.bytes, BYTES);
+    if (!steps) return false;
+    this.halt();
+    this.route = [...new Uint8Array(this.blood.memory.buffer, this.bytes, steps)];
+    this.renderer.stage.target = { col, row };
+    this.#hurry = hurry;
+    return true;
+  }
+  awaken(room) { this.#forget(); return this.blood.torus_awaken(this.handle, room) === 1; }
 
   /** What lies under a point of the page: a cell of the endless map. */
   pick([x, y], width, height) {
@@ -139,13 +302,7 @@ export class Overworld {
         if (conchIdx >= 0) return { type: "conch", index: conchIdx, voice: this.world.conches[conchIdx].voice };
       }
     }
-    const steps = this.blood.torus_find_way(this.handle, wrap(at.col, w), wrap(at.row, h), this.bytes, BYTES);
-    if (steps) {
-      this.halt();
-      this.route = [...new Uint8Array(this.blood.memory.buffer, this.bytes, steps)];
-      this.renderer.stage.target = { col: at.col, row: at.row };
-      return null;
-    }
+    if (this.walkTo(at.col, at.row)) return null;
     // Right beside whatever is in the way, lean on it.
     const dx = at.col - Math.round(this.state[0]), dy = at.row - Math.round(this.state[1]);
     if (Math.abs(dx) + Math.abs(dy) === 1) this.send(dx === 1 ? 2 : dx === -1 ? 4 : dy === 1 ? 3 : 1);
@@ -156,6 +313,7 @@ export class Overworld {
   /** Lets time pass, and returns what happened. `idle` keeps the Cartographer from walking on. */
   tick(ms, idle = false) {
     const { blood, handle } = this;
+    ms *= this.#hurry;
     blood.torus_tick(handle, ms);
     let events = blood.torus_take_events(handle), state = this.#numbers("torus_read_state");
     if (events & (DEEDS.BUMP | DEEDS.LAUNCH | DEEDS.REFLECT | DEEDS.PUSH)) this.halt();
@@ -168,8 +326,11 @@ export class Overworld {
       events |= blood.torus_take_events(handle);
     } else if (!this.route.length && !state[5]) {
       this.renderer.stage.target = null;
+      this.#hurry = 1;
     }
     if (events) this.foley.play(events);
+    // A plain step opens nothing.
+    if (events & ~DEEDS.STEP) this.#forget();
     this.look();
     return events;
   }
@@ -178,18 +339,12 @@ export class Overworld {
   draw(ms, clock, aspect, still) {
     const { camera, renderer, view } = this, { stage } = renderer, { state } = view;
     stage.still = camera.still = still;
+    stage.locks = this.locks();
     stage.pose(view, ms, clock, this.#slow);
     this.#slow = true;
     camera.tick(ms, [state[0] + state[3] * 0.5, state[1] + state[4] * 0.5]);
     camera.frame(aspect);
     renderer.draw(camera, clock);
-  }
-
-  /** Where a cell of the map is on the page, at its image nearest to the middle of the picture, or null if it is out of sight. */
-  whereIs({ col, row }, width, height, tall = 0.3) {
-    const [x, z] = this.camera.middle, { width: w, height: h } = this.world;
-    const spot = [x + wrap(col - x + w / 2, w) - w / 2, tall, z + wrap(row - z + h / 2, h) - h / 2], [sx, sy] = apply(this.camera.view, spot);
-    return { x: (sx + 1) / 2 * width, y: (1 - sy) / 2 * height };
   }
 
   /** The place that the camera dives to: the star underfoot, at the image where the Cartographer is. */

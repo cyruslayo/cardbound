@@ -20,8 +20,10 @@ pub const SPIRE: u8 = 18
 pub const SANCTUARY: u8 = 19
 /// An Ancient Obelisk, out in the world.
 pub const OBELISK: u8 = 20
+/// A recessed Brass Light Eyelet that passes Crimson light straight through the paper to the opposite sheet.
+pub const EYELET: u8 = 21
 priv const LAST_GROUND_V1: u8 = 18
-priv const LAST_GROUND: u8 = 20
+priv const LAST_GROUND: u8 = 21
 
 /// The land of a star that lies where lands meet, and counts for none of them.
 pub const NO_LAND: u8 = 4
@@ -76,7 +78,20 @@ pub struct World {
     /// How many of the last stars came from outside, and are no part of the world as it was drawn.
     bound: u64 = 0
     laws: Laws = Laws {}
+    // What stars open, beside what can be opened by hand. None of it is in the file, and a world that says nothing of it has none of it.
+    /// How many stars have to be awake for the Crimson Gates to stand open to the Cartographer, and for the causeways to rise, or 0 if no number does it.
+    gate_stars: u32 = 0
+    causeway_stars: u32 = 0
+    /// The cells of the causeways. Only the Cartographer can stand on them, so that nothing that is pushed is ever lost there.
+    causeways: Vec<u64> = []
+    /// Sanctuaries that are sealed until a star of their own land is awake, out in the world.
+    vaults: Vec<u64> = []
 }
+
+/// What the stars have granted, as the bits of `Place.granted`: 1, 2, 4 and 8 the Sanctuary of a land, 16 the gates, 32 the causeways.
+pub const GRANT_GATE: u32 = 16
+pub const GRANT_CAUSEWAYS: u32 = 32
+pub fn has(granted: u32, what: u32) -> bool { granted / what % 2 == 1 }
 
 pub fn World.area(w: World) -> u64 { w.width * w.height }
 pub fn World.cell(w: World, col: u64, row: u64) -> u64 { row % w.height * w.width + col % w.width }
@@ -196,7 +211,7 @@ pub fn World.is_behind_gate(w: World, cell: u64) -> bool {
             let to = w.next(queue[next], dir)
             if w.ground[to] == CRIMSON_GATE { gate = true }
             let open = match w.ground[to] {
-                FLOOR | PLATE | EXIT | GLYPH | SANCTUARY | OBELISK => true
+                FLOOR | PLATE | EXIT | GLYPH | SANCTUARY | OBELISK | EYELET => true
                 _ => false
             }
             if !open || met[to] { continue }

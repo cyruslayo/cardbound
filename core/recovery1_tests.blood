@@ -1,0 +1,269 @@
+/// The proofs of Recovery Pass 1: seals that hold, gates and causeways that stars open, the ways that open them by hand still, walkways round the Spire,
+/// the pace of a stroll, and plays saved before any of it. **This file gives the puzzles away.**
+namespace cardbound.folded
+
+/// The Obverse with every star that the packs put up on it.
+fn full_obverse() -> Journey {
+    let j = Journey.begin(obverse_world())
+    for data in [constellation_01(), constellation_02(), constellation_03(), constellation_04(), constellation_05()] {
+        for star in read_pack(data).stars {
+            if star.sheet != 0 { continue }
+            let at = j.world.cell(star.col.to_u64(), star.row.to_u64())
+            // Several in one place are a Sanctuary, and the packs never raise one here that is not drawn.
+            assert j.bind(Star { at, room: star.slot, land: star.land })
+        }
+    }
+    j
+}
+
+fn Journey.lock_of(j: Journey, room: u32) -> u8 {
+    let locks = j.locks()
+    for i in 0..locks.len() { if j.world.stars[i].room == room { return locks[i] } }
+    assert false
+    255
+}
+
+/// The rooms out in the world that lie past each kind of lock, and all the rest of the first twelve.
+const OVER_SEA: [u32; 5] = [5, 9, 10, 13, 18]
+const IN_THE_OPEN: [u32; 6] = [0, 1, 2, 3, 4, 6]
+
+fn Journey.can_walk(j: Journey, col: u64, row: u64) -> bool {
+    let from = j.place.clone()
+    from.at = j.world.home
+    j.world.flood(from, j.world.glow(from)).contains(j.world.cell(col, row))
+}
+
+test "Recovery 1: with no star awake the gate, the sea and four Sanctuaries are shut" {
+    let j = full_obverse()
+    assert j.stars_awake() == 0 && j.place.granted == 0
+    for room in IN_THE_OPEN { assert j.lock_of(room) == LOCK_NONE }
+    for room in OVER_SEA { assert j.lock_of(room) == LOCK_SEA }
+    assert j.lock_of(7) == LOCK_GATE
+    assert j.lock_of(11) == LOCK_ARCH
+    assert j.lock_of(38) == LOCK_SEAM
+    for vault in j.world.vaults { assert j.world.is_vault_sealed(j.place, vault) }
+    // The Bridgehead, and the court.
+    assert !j.can_walk(8, 21) && !j.can_walk(24, 8)
+}
+
+test "Recovery 1: four stars open the gate to all who walk, and six raise the causeways" {
+    let j = full_obverse()
+    for room in 0..3u32 { assert j.awaken(room) }
+    assert !has(j.place.granted, GRANT_GATE) && j.lock_of(7) == LOCK_GATE
+    assert j.awaken(3)
+    assert has(j.place.granted, GRANT_GATE) && !has(j.place.granted, GRANT_CAUSEWAYS)
+    assert j.lock_of(7) == LOCK_NONE && j.can_walk(26, 10) && j.can_walk(24, 8)
+    for room in OVER_SEA { assert j.lock_of(room) == LOCK_SEA }
+    assert j.awaken(4)
+    assert !has(j.place.granted, GRANT_CAUSEWAYS)
+    assert j.awaken(6)
+    assert has(j.place.granted, GRANT_CAUSEWAYS)
+    for room in OVER_SEA { assert j.lock_of(room) == LOCK_NONE }
+    for at in [(6u64, 5u64), (9u64, 17u64), (27u64, 20u64), (8u64, 21u64)] { assert j.can_walk(at.0, at.1) }
+    // The arch still asks for all four lands, and for one from behind the gate.
+    assert j.lock_of(11) == LOCK_ARCH && !j.can_walk(0, 0)
+    assert j.awaken(8) && j.lock_of(11) == LOCK_ARCH
+    assert j.awaken(7) && j.place.unsealed && j.lock_of(11) == LOCK_NONE && j.can_walk(0, 0)
+    // Nothing that is pushed can go where only the stars have made a way.
+    let light = j.world.glow(j.place)
+    for cell in j.world.causeways {
+        assert j.world.allows(j.place, light, CARTOGRAPHER, cell)
+        for kind in [PUSH_BLOCK, EMITTER, BOULDER, MIRROR_BACK] { assert !j.world.allows(j.place, light, kind, cell) }
+    }
+}
+
+fn Journey.stone(j: Journey) -> u64 {
+    for i in 0..j.world.things.len() { if j.world.things[i].kind == PUSH_BLOCK { return i } }
+    NONE
+}
+
+test "Recovery 1: with no star awake, the lamp still opens the gate and the bridge still crosses the seam" {
+    let j = full_obverse()
+    let lamp = NONE
+    for i in 0..j.world.things.len() { if j.world.things[i].kind == EMITTER { lamp = i } }
+    j.place.things[lamp] = j.world.cell(5, 9)
+    assert j.lock_of(7) == LOCK_NONE && j.can_walk(26, 10) && j.place.granted == 0
+    j.place = j.world.start()
+    // The stone on its plate opens the way to the hinge.
+    j.place.things[j.stone()] = j.world.cell(20, 5)
+    j.place.turned[0] = true
+    assert j.can_walk(8, 21)
+    assert j.can_walk(6, 5)
+    assert j.lock_of(5) == LOCK_NONE
+    assert j.lock_of(13) == LOCK_NONE
+    assert j.lock_of(18) == LOCK_NONE
+    assert j.can_walk(8, 21) && j.lock_of(9) == LOCK_SEA && j.lock_of(10) == LOCK_SEA
+}
+
+test "Recovery 1: standing before a sealed Sanctuary opens nothing, and one star of its land opens that one alone" {
+    let j = full_obverse()
+    let canyons = j.world.cell(11, 13)
+    j.place.at = canyons
+    j.look_round()
+    for i in 0..j.world.stars.len() { if j.world.stars[i].at == canyons { assert !j.visited[i] } }
+    assert j.world.is_vault_sealed(j.place, canyons) && j.lock_of(23) == LOCK_VAULT
+    // Not even what an earlier play says about having been there.
+    for i in 0..j.world.stars.len() { if j.world.stars[i].at == canyons { j.visited[i] = true } }
+    j.grant()
+    assert j.lock_of(23) == LOCK_VAULT
+    // A star of another land does nothing for it. Then one of its own.
+    assert j.awaken(0) && j.world.is_vault_sealed(j.place, canyons)
+    let k = full_obverse()
+    assert k.awaken(2)
+    let shut: u32 = 0
+    for vault in k.world.vaults { if k.world.is_vault_sealed(k.place, vault) { shut += 1 } }
+    assert shut == 3 && !k.world.is_vault_sealed(k.place, canyons) && k.lock_of(23) == LOCK_NONE
+    // A play in which one of its rooms was solved already is not shut out.
+    let old = full_obverse()
+    assert old.awaken(23) && !old.world.is_vault_sealed(old.place, canyons)
+}
+
+test "Recovery 1: the map goes where one could walk, and nowhere else" {
+    let j = full_obverse()
+    let start = j.place.clone()
+    for at in [(26u64, 10u64), (6u64, 5u64), (0u64, 0u64), (12u64, 5u64), (900u64, 900u64)] {
+        assert !j.go_to(at.0 + at.1 * 32) && j.place == start
+    }
+    assert j.go_to(j.world.cell(9, 8)) && j.place.at == j.world.cell(9, 8)
+    // A star that is awake can be gone back to, however it was come to.
+    let k = full_obverse()
+    assert k.awaken(5) && k.go_to(k.world.cell(6, 5))
+}
+
+test "Recovery 1: nothing is lost by what the stars open" {
+    for granted in [0u32, GRANT_GATE] {
+        let w = obverse_world()
+        let begin = w.start()
+        begin.granted = granted
+        let found = w.survey(begin, 4000)
+        assert !found.cut_short && found.dead_ends == 0
+        // Everything but the arch can be come to, with or without the stars' help.
+        for i in 0..w.stars.len() { assert found.stars[i] != w.stars[i].sealed }
+    }
+}
+
+test "Recovery 1: nothing is lost with the causeways up, and the seals off" {
+    for unsealed in [false, true] {
+        let w = obverse_world()
+        let begin = w.start()
+        begin.granted = GRANT_GATE + GRANT_CAUSEWAYS
+        begin.unsealed = unsealed
+        let found = w.survey(begin, 4000)
+        assert !found.cut_short && found.dead_ends == 0
+        for i in 0..w.stars.len() { assert found.stars[i] || !unsealed && w.stars[i].sealed }
+    }
+}
+
+/// The most cells that are cut off from the Spire by one that is taken away.
+fn World.worst_choke(w: World) -> u64 {
+    let s = w.start()
+    let light = w.glow(s)
+    let near = w.flood(s, light)
+    let worst: u64 = 0
+    for cell in near {
+        if cell == w.home { continue }
+        let shut = w.glow(s)
+        shut.who[cell] = 0
+        worst = std.num.max(worst, near.len() - 1 - w.flood(s, shut).len())
+    }
+    worst
+}
+
+test "Recovery 1: no single cell by the Spire holds half the world any more" {
+    let before = phase_11a_world().worst_choke()
+    let now = obverse_world().worst_choke()
+    assert before == 53 && now == 23
+}
+
+test "Recovery 1: the Reverse has none of these locks, however many of its stars are awake" {
+    let j = Journey.begin(reverse_world())
+    let hall = j.world.cell(REVERSE_HALL1_CELL.0, REVERSE_HALL1_CELL.1)
+    for room in 100..108u32 { assert j.bind(Star { at: hall, room, land: SHOALS }) }
+    for room in 100..108u32 { assert j.awaken(room) }
+    assert j.place.granted == 0
+    assert !j.can_walk(4, 8)
+}
+
+test "Recovery 1: a play from Phase 11A goes on where it was" {
+    // The mark that every play from that phase carries.
+    assert phase_11a_world().mark() == 44703 && obverse_world().mark() != 44703
+    let old = Journey.begin(phase_11a_world())
+    old.walk(WEST)
+    old.hurry()
+    old.place.things[0] = old.world.things[0].at
+    old.heard[2] = true
+    old.claimed[0] = true
+    old.visited[3] = true
+    let data = old.write()
+    let j = full_obverse()
+    assert j.read(data)
+    assert j.place.at == old.place.at && j.place.things == old.place.things && j.heard == old.heard && j.claimed == old.claimed && j.visited[3]
+    assert j.place.granted == 0 && j.events == 0
+    // Its own plays too, and standing on a causeway if there still is one.
+    let k = full_obverse()
+    for room in 0..7u32 { assert k.awaken(room) }
+    assert k.go_to(k.world.cell(8, 16))
+    k.hurry()
+    let on = k.write()
+    let again = full_obverse()
+    for room in 0..7u32 { assert again.awaken(room) }
+    assert again.read(on) && again.place.at == k.place.at
+    let bare = full_obverse()
+    assert bare.read(on) && bare.place.at == bare.world.home
+    // And no older world takes up a play from this one.
+    let older = Journey.begin(phase_11a_world())
+    assert !older.read(on)
+}
+
+test "Recovery 1: a stroll is quicker than a step in a room, and gets into its stride" {
+    assert WALK_MS == 220.0 && STROLL_MS == 145.0
+    let j = Journey.begin(obverse_world())
+    let took: Vec<f32> = []
+    for i in 0..6u64 {
+        // West along the long road, each step asked for once the last is done.
+        j.walk(WEST)
+        let ms: f32 = 0.0
+        while j.scenes.len() > 0 {
+            j.tick(1.0)
+            ms += 1.0
+        }
+        took.push(ms)
+    }
+    assert took[0] >= 144.0 && took[0] <= 146.0
+    for i in 1..6u64 { assert took[i] <= took[i - 1] }
+    assert took[5] >= 114.0 && took[5] <= 117.0
+    // Whoever rests begins again.
+    j.tick(60.0)
+    assert j.strides == 0
+}
+
+test "Recovery 1: the referee's own way is a way, and as short as it says" {
+    let into: [u8; 600] = [0; 600]
+    for id in 0..12u32 {
+        let file = room_file(id)
+        let long = folded_referee_way(file, 100000, mut into)
+        assert long > 0
+        let moves: u32 = 0
+        for i in 0..long.to_u64() { if into[i] != 67 && into[i] != 77 && into[i] != 87 { moves += 1 } }
+        let .Some(room) = decode(file) else { assert false }
+        assert moves == room.explore(true, 100000).min_moves
+    }
+    assert folded_referee_way([1u8, 2, 3], 1000, mut into) == 0
+}
+
+test "Recovery 1: the map can look at either sheet without turning the page" {
+    let handle = torus_init(0)
+    let own: [u8; 768] = [0; 768]
+    let same: [u8; 768] = [0; 768]
+    let other: [u8; 768] = [0; 768]
+    assert torus_read_cells(handle, mut own) == 768 && torus_read_sheet_cells(handle, 0, mut same) == 768
+    assert torus_read_sheet_cells(handle, 1, mut other) == 768 && torus_read_sheet_cells(handle, 2, mut other) == 0
+    let seen: u32 = 0
+    let differs = false
+    for i in 0..768u64 {
+        assert own[i] == same[i]
+        if other[i] != own[i] { differs = true }
+        if other[i] & 4 != 0 { seen += 1 }
+    }
+    assert differs && seen > 0
+}

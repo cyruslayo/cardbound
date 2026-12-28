@@ -1,0 +1,272 @@
+/// Grand Phase 11A proofs: Multi-sheet pure-Blood `Atlas` engine (Obverse + Reverse),
+/// Reverse unlock rule, Book-Turn reflection `x' = (32 - col) % 32`, Obverse Prism + Light Eyelet
+/// cross-sheet propagation (including Undo), Conch #10 gate, overlay map, PACK v3, and Phase 10 save migration.
+namespace cardbound.folded
+
+test "Phase 11A: Reverse stays locked before Room XII + 24 stars and unlocks without secret Obelisks" {
+    let a = Atlas.begin()
+    assert a.sheets.len() == 2 && a.active_sheet == 0
+    assert !a.reverse_unlocked()
+    assert !a.flip()
+
+    // Bind Wave 1 + Wave 2 stars (12 + 8 + 10 = 30 Obverse stars).
+    for data in [constellation_01(), constellation_02()] {
+        for star in read_pack(data).stars {
+            assert a.sheets[0].bind(Star { at: a.sheets[0].world.cell(star.col.to_u64(), star.row.to_u64()), room: star.slot, land: star.land })
+        }
+    }
+
+    // Wake 24 stars NOT including Room XII (slot 11): still locked.
+    for room in 0..25u32 {
+        if room == 11 { continue }
+        assert a.sheets[0].awaken(room)
+    }
+    assert !a.reverse_unlocked()
+
+    // Wake Room XII (slot 11) with 0 secret Obelisks: immediately unlocks!
+    assert a.sheets[0].awaken(11)
+    assert a.sheets[0].total_obelisks() == 0
+    assert a.reverse_unlocked()
+    assert a.flip() && a.active_sheet == 1
+}
+
+test "Phase 11A: Book-Turn mirrors x' = (32 - col) % 32 and refuses cleanly over Void or Water" {
+    let a = Atlas.begin()
+    for data in [constellation_01(), constellation_02()] {
+        for star in read_pack(data).stars {
+            assert a.sheets[0].bind(Star { at: a.sheets[0].world.cell(star.col.to_u64(), star.row.to_u64()), room: star.slot, land: star.land })
+        }
+    }
+    for room in 0..25u32 { assert a.sheets[0].awaken(room) }
+    assert a.reverse_unlocked()
+
+    // Spire (16, 12) is a fixed point on the vertical crease.
+    assert a.mirror_coord(16, 12) == (16, 12)
+    assert a.mirror_coord(0, 0) == (0, 0)
+    assert a.mirror_coord(29, 10) == (3, 10)
+    assert a.mirror_coord(3, 10) == (29, 10)
+    assert a.mirror_coord(30, 8) == (2, 8)
+
+    let check_spire = a.can_flip()
+    assert check_spire.0 && check_spire.1 == 16 && check_spire.2 == 12
+    assert a.flip() && a.active_sheet == 1
+    assert a.sheets[1].place.at == a.sheets[1].world.cell(16, 12)
+    assert a.sheets[1].events & FLIP_SHEET != 0
+
+    // Reverse Hall 1 (16, 15) is directly walkable from Reverse Spire (16, 12).
+    let light_rev = a.sheets[1].world.glow(a.sheets[1].place)
+    let hall1 = a.sheets[1].world.cell(REVERSE_HALL1_CELL.0, REVERSE_HALL1_CELL.1)
+    assert a.sheets[1].world.way(a.sheets[1].place, light_rev, hall1).len() > 0
+
+    // Disconnected Reverse West & East Islands are unreachable by walking from Reverse Spire.
+    let rev_west = a.sheets[1].world.cell(3, 10)
+    let rev_east = a.sheets[1].world.cell(27, 11)
+    assert a.sheets[1].world.way(a.sheets[1].place, light_rev, rev_west).len() == 0
+    assert a.sheets[1].world.way(a.sheets[1].place, light_rev, rev_east).len() == 0
+
+    // Flip back to Obverse and verify flipping over Void/Water is refused safely without moving.
+    assert a.flip() && a.active_sheet == 0
+    a.sheets[0].place.at = a.sheets[0].world.cell(14, 6) // Mirrors to (18, 6) = VOID on Reverse
+    let blocked = a.can_flip()
+    assert !blocked.0 && blocked.1 == 18 && blocked.2 == 6
+    let before_at = a.sheets[0].place.at
+    assert !a.flip() && a.active_sheet == 0 && a.sheets[0].place.at == before_at
+
+    // Antipode (0, 0) is a fixed point on solid stone on both sheets.
+    a.sheets[0].place.unsealed = true
+    a.sheets[0].place.at = a.sheets[0].world.cell(0, 0)
+    assert a.can_flip().0 && a.flip() && a.active_sheet == 1
+    assert a.sheets[1].place.at == a.sheets[1].world.cell(0, 0)
+
+    // Book-Turn onto Disconnected Reverse West Island via Obverse (29, 10) -> Reverse (3, 10).
+    assert a.flip() && a.active_sheet == 0
+    a.sheets[0].place.at = a.sheets[0].world.cell(29, 10)
+    let west_chk = a.can_flip()
+    assert west_chk.0 && west_chk.1 == 3 && west_chk.2 == 10
+    assert a.flip() && a.active_sheet == 1 && a.sheets[1].place.at == rev_west
+}
+
+test "Phase 11A: Obverse Prism + Light Eyelet drops Reverse West Island gate for Conch #10 and survives Undo" {
+    let a = Atlas.begin()
+    let ob_w = a.sheets[0].world.clone()
+    let rev_w = a.sheets[1].world.clone()
+
+    // Find the Obverse Crimson emitter and the pushable MIRROR_BACK prism.
+    let lamp_idx = NONE
+    let prism_idx = NONE
+    for i in 0..ob_w.things.len() {
+        if ob_w.things[i].kind == EMITTER { lamp_idx = i }
+        if ob_w.things[i].kind == MIRROR_BACK { prism_idx = i }
+    }
+    assert lamp_idx != NONE && prism_idx != NONE
+    assert a.through.pin_flags == 0
+
+    // Initially, Crimson beam does not hit (30, 8), so Reverse (3, 8) gate is closed.
+    let conch_cell = rev_w.cell(REVERSE_CONCH_10.0, REVERSE_CONCH_10.1)
+    let hall3_cell = rev_w.cell(REVERSE_HALL3_CELL.0, REVERSE_HALL3_CELL.1)
+    a.sheets[1].place.at = rev_w.cell(3, 10)
+    let rev_dark = rev_w.glow(a.sheets[1].place)
+    assert !rev_dark.lit[rev_w.cell(3, 8)]
+    assert rev_w.way(a.sheets[1].place, rev_dark, conch_cell).len() == 0
+    assert rev_w.way(a.sheets[1].place, rev_dark, hall3_cell).len() == 0
+
+    // Push Obverse Crimson lamp north from (5, 10) to (5, 9), then push MIRROR_BACK north from (30, 10) to (30, 9).
+    a.sheets[0].place.things[lamp_idx] = ob_w.cell(5, 9)
+    a.sheets[0].place.at = ob_w.cell(30, 11)
+    a.sheets[0].walk(NORTH)
+    assert a.sheets[0].place.things[prism_idx] == ob_w.cell(30, 9)
+    a.sync_through()
+    assert a.through.pin_flags == 1
+
+    // On Reverse, (2, 8) now emits Crimson EAST straight through gate (3, 8), opening both Conch #10 and Hall 3 plinth!
+    let rev_lit = rev_w.glow(a.sheets[1].place)
+    assert rev_lit.lit[rev_w.cell(2, 8)] && rev_lit.lit[rev_w.cell(3, 8)]
+    assert rev_w.way(a.sheets[1].place, rev_lit, conch_cell).len() > 0
+    assert rev_w.way(a.sheets[1].place, rev_lit, hall3_cell).len() > 0
+
+    // Undo the Obverse prism push: pin_flags cleanly clears back to 0 and Reverse gate shuts again.
+    a.sheets[0].undo()
+    a.sheets[0].hurry()
+    assert a.sheets[0].place.things[prism_idx] == ob_w.cell(30, 10)
+    a.sync_through()
+    assert a.through.pin_flags == 0
+    let rev_shut = rev_w.glow(a.sheets[1].place)
+    assert !rev_shut.lit[rev_w.cell(3, 8)]
+    assert rev_w.way(a.sheets[1].place, rev_shut, conch_cell).len() == 0
+}
+
+test "Phase 11A: Obverse Prism + Eyelet preserves zero dead ends and accepts Phase 10 TP v3 saves" {
+    let ob = obverse_world()
+    let survey = ob.survey(ob.start(), 4000)
+    assert survey.dead_ends == 0
+
+    // Save from Phase 10 atlas_world() (TP v3) restores losslessly into obverse_world().
+    let p10 = Journey.begin(atlas())
+    p10.place.at = p10.world.cell(16, 13)
+    let p10_bytes = p10.write()
+    assert p10_bytes[2] == 3
+
+    let migrated = Journey.begin(obverse_world())
+    assert migrated.read(p10_bytes)
+    assert migrated.place.at == migrated.world.cell(16, 13)
+    // Newly added Phase 11A prism stays cleanly at (30, 10).
+    let found_prism = false
+    for i in 0..migrated.world.things.len() {
+        if migrated.world.things[i].kind == MIRROR_BACK {
+            assert migrated.place.things[i] == migrated.world.cell(30, 10)
+            found_prism = true
+        }
+    }
+    assert found_prism
+}
+
+test "Phase 11A: torus_read_sheet_overlay and PACK v3 multi-sheet round-trip" {
+    let h = torus_init(0)
+    let ob_ov: [u8; 768] = [0; 768]
+    let rev_ov: [u8; 768] = [0; 768]
+    assert torus_read_sheet_overlay(h, 0, mut ob_ov) == 768
+    assert torus_read_sheet_overlay(h, 1, mut rev_ov) == 768
+    assert ob_ov[8 * 32 + 30] == 4   // Obverse Light Eyelet
+    assert rev_ov[8 * 32 + 2] == 4   // Reverse Light Eyelet
+    assert rev_ov[15 * 32 + 16] == 3 // Reverse Hall 1 Sanctuary
+    assert rev_ov[12 * 32 + 16] == 1 // Reverse Spire Home land
+    assert rev_ov[2 * 32 + 10] == 0  // Reverse Void
+
+    // Verify PACK v3 encodes and decodes cross-sheet stars cleanly.
+    let f0 = room_file(0)
+    let f1 = room_file(1)
+    let stars = [
+        Binding { col: 21, row: 4, slot: 51, land: 0, sheet: 0 },
+        Binding { col: 16, row: 15, slot: 57, land: 3, sheet: 1 },
+    ]
+    let pack_bytes = write_pack("MultiSheet Test", [51u32, 57], [f0, f1], stars)
+    assert pack_bytes[4] == 3
+    let parsed = read_pack(pack_bytes)
+    assert parsed.fault == FAULT_NONE && parsed.stars.len() == 2
+    assert parsed.stars[0].sheet == 0 && parsed.stars[1].sheet == 1
+    assert torus_bind_pack(h, pack_bytes) == 2
+
+    // Hall 1 has 1 bound star (slot 57); awakening it flips freed_halls bit 0!
+    let info: [f32; 8] = [0.0; 8]
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 0.0
+    assert torus_awaken(h, 57) == 1
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 1.0
+}
+
+const WAVE_5: u64 = 12
+const FIRST_OF_WAVE_5: u32 = 51
+const WAVE_5_PARS: [u32; 12] = [10, 3, 4, 5, 4, 8, 6, 7, 7, 9, 5, 8]
+const WAVE_5_DEAD: [u64; 12] = [25, 0, 1280, 29, 0, 930, 0, 4, 25, 0, 90, 2275]
+
+fn wave_5_file(i: u64) -> Vec<u8> {
+    let data = constellation_05()
+    let entry = read_pack(data).rooms[i]
+    data[entry.from..entry.from + entry.long].to_vec()
+}
+
+fn wave_5_room(i: u64) -> Room {
+    let .Some(room) = decode(wave_5_file(i)) else {
+        assert false
+        return Room {}
+    }
+    room
+}
+
+test "Phase 11A: Constellation Wave 5 PACK v3 is intact and all twelve rooms match Par and ablations" {
+    let data = constellation_05()
+    let pack = read_pack(data)
+    assert data[4] == 3
+    assert pack.fault == FAULT_NONE && pack.title == "Constellation Wave 5" && pack.rooms.len() == WAVE_5 && pack.stars.len() == WAVE_5
+    let files: Vec<Vec<u8>> = []
+    let slots: Vec<u32> = []
+    for i in 0..WAVE_5 {
+        assert pack.rooms[i].slot == FIRST_OF_WAVE_5 + i.to_u32() && pack.stars[i].slot == pack.rooms[i].slot
+        assert pack.stars[i].sheet == (if i < 6 { 0u8 } else { 1u8 })
+        files.push(wave_5_file(i))
+        slots.push(pack.rooms[i].slot)
+        let report = wave_5_room(i).explore(true, 200000)
+        assert report.solvable && !report.cut_short && report.unsteady == 0
+        assert report.min_moves == WAVE_5_PARS[i]
+        assert report.dead_ends == WAVE_5_DEAD[i]
+    }
+    assert write_pack(pack.title, slots, files, pack.stars) == data
+
+    // Mandatory ablation proofs (honest subset proven UNSOLVABLE).
+    let masks: [(u64, [u32; 3]); 10] = [
+        (1, [LAW_SILVER, 0, 0]),
+        (2, [LAW_PRISMS, LAW_CRIMSON, 0]),
+        (3, [LAW_WRAITH, LAW_SILVER, LAW_BRAKING]),
+        (4, [LAW_RAFTS, 0, 0]),
+        (5, [LAW_BOULDERS, 0, 0]),
+        (6, [LAW_RAFTS, 0, 0]),
+        (7, [LAW_RAFTS, 0, 0]),
+        (8, [LAW_RAFTS, 0, 0]),
+        (10, [LAW_RAFTS, 0, 0]),
+        (11, [LAW_RAFTS, 0, 0]),
+    ]
+    for entry in masks {
+        let file = wave_5_file(entry.0)
+        for bit_off in entry.1 {
+            if bit_off == 0 { continue }
+            assert verify_with_laws(file, 200000, ALL_LAWS_MASK - bit_off).status == UNSOLVABLE
+        }
+    }
+}
+
+test "Phase 11A: all 5 constellations bind 63 total Shrines (57 Obverse 6/6 + 6 Reverse Hall 1) and freeing Hall 1 sets freed_halls bit 0" {
+    let h = torus_init(0)
+    assert torus_bind_pack(h, constellation_01()) == 8
+    assert torus_bind_pack(h, constellation_02()) == 10
+    assert torus_bind_pack(h, constellation_03()) == 9
+    assert torus_bind_pack(h, constellation_04()) == 12
+    assert torus_bind_pack(h, constellation_05()) == 12
+
+    // Awaken first 5 of Hall 1 (slots 57..61): freed_halls stays 0.
+    let info: [f32; 8] = [0.0; 8]
+    for slot in 57..62u32 { assert torus_awaken(h, slot) == 1 }
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 0.0
+
+    // Awaken 6th room LXIII (slot 62): freed_halls bit 0 flips to 1!
+    assert torus_awaken(h, 62) == 1
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 1.0
+}

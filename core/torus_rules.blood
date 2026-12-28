@@ -8,6 +8,8 @@
 ///
 ///   and so are a Sanctuary and an Obelisk.
 ///
+///   and so is a causeway that has risen, whatever it goes over. A Crimson Gate that the stars have opened is open to the Cartographer alone.
+///
 ///   * but a sealed star only once a star is awake in each of the four lands, and in a guarded world also one behind a Crimson Gate.
 ///
 /// Crimson light stops at walls, pillars, conches, stones and lamps, passes the Cartographer, water and void, and opens the Crimson Gate that it falls on.
@@ -26,6 +28,10 @@ pub struct Place {
     turned: Vec<bool> = []
     /// Whether the seals are off the stars.
     unsealed: bool = false
+    /// Cross-sheet Brass Eyelet flags synced from `Atlas.through.pin_flags` (Bit 0: Light Eyelet pierced).
+    pin_flags: u32 = 0
+    /// What the stars that are awake have opened, by the bits in `torus_world.blood`.
+    granted: u32 = 0
 }
 
 pub fn World.start(w: World) -> Place {
@@ -84,13 +90,25 @@ pub fn World.glow(w: World, s: Place) -> Shine {
     for land in 0..4u64 { light.gilded[land] = plates[land] > 0 && plates[land] == borne[land] }
     if w.laws.colours / bit(CRIMSON) % 2 == 1 {
         for i in 0..w.things.len() { if w.things[i].kind == EMITTER { w.trace(s, mut light, i) } }
+        if s.pin_flags % 2 == 1 {
+            for i in 0..area {
+                if w.ground[i] == EYELET {
+                    light.lit[i] = true
+                    w.trace_from(s, mut light, i, EAST)
+                }
+            }
+        }
     }
     light
 }
 
 priv fn World.trace(w: World, s: Place, mut light: Shine, lamp: u64) {
-    let dir = w.things[lamp].dir
-    let from = s.things[lamp]
+    w.trace_from(s, mut light, s.things[lamp], w.things[lamp].dir)
+}
+
+priv fn World.trace_from(w: World, s: Place, mut light: Shine, from_cell: u64, start_dir: u8) {
+    let dir = start_dir
+    let from = from_cell
     let at = from
     let long: u64 = 0
     // Four ways through each cell: after that many it has been everywhere it can go.
@@ -128,16 +146,23 @@ priv fn World.trace(w: World, s: Place, mut light: Shine, lamp: u64) {
 /// Whether somebody or something can stand in a cell, if nobody else does.
 pub fn World.allows(w: World, s: Place, light: Shine, kind: u8, cell: u64) -> bool {
     let held = light.who[cell] != NONE || s.at == cell
+    if kind == CARTOGRAPHER && w.is_raised(s, cell) { return true }
     match w.ground_at(s, cell) {
         FLOOR | PLATE => true
         EXIT => kind == CARTOGRAPHER && (s.unsealed || !w.is_sealed(cell))
-        GLYPH | SANCTUARY | OBELISK => kind == CARTOGRAPHER
+        GLYPH | SANCTUARY | OBELISK | EYELET => kind == CARTOGRAPHER
         GILDED_GATE => light.gilded[w.biome[cell].to_u64()] || held
-        CRIMSON_GATE => light.lit[cell] || held
+        CRIMSON_GATE => light.lit[cell] || held || kind == CARTOGRAPHER && has(s.granted, GRANT_GATE)
         WATER => kind == CARTOGRAPHER && light.deck[cell] != NONE && w.laws.stepping
         _ => false
     }
 }
+
+/// Whether a causeway lies over a cell now.
+pub fn World.is_raised(w: World, s: Place, cell: u64) -> bool { has(s.granted, GRANT_CAUSEWAYS) && w.causeways.contains(cell) }
+
+/// Whether a Sanctuary is still sealed.
+pub fn World.is_vault_sealed(w: World, s: Place, cell: u64) -> bool { w.vaults.contains(cell) && !has(s.granted, bit(w.biome[cell]).to_u32()) }
 
 priv fn World.is_sealed(w: World, cell: u64) -> bool {
     for star in w.stars { if star.at == cell { return star.sealed } }
@@ -209,7 +234,7 @@ pub fn World.vista(w: World, s: Place, light: Shine) -> Option<Vista> {
             let opaque = match w.ground_at(s, at) {
                 WALL | PILLAR | CONCH | SPIRE => true
                 GILDED_GATE => !(light.gilded[w.biome[at].to_u64()] || there != NONE)
-                CRIMSON_GATE => !(light.lit[at] || there != NONE)
+                CRIMSON_GATE => !(light.lit[at] || there != NONE || has(s.granted, GRANT_GATE))
                 _ => false
             }
             if opaque { break }

@@ -1,0 +1,29 @@
+{
+  "numeral": "LIV",
+  "slot": 53,
+  "title": "The Far Hand",
+  "sanctuary": "The Mirror Sanctuary",
+  "sheet": 0,
+  "epiphany": "Your Mirror-Echo pushes a 90° prism on an unreachable island to bend light across Vesper's path.",
+  "front": [
+    "_________",
+    ".C..!X___",
+    "..H..____",
+    "..../.___",
+    "_________"
+  ],
+  "lands": [
+    "222221111",
+    "222211111",
+    "222211111",
+    "111111111",
+    "222212222"
+  ],
+  "lamps": [
+    { "at": [1, 3], "colour": "crimson", "way": "east" }
+  ],
+  "ablations": ["prisms", "crimson"],
+  "allowed_dead_ends": 1280,
+  "dead_end_note": "Pushing the 90-degree prism out of the Crimson beam lane requires Undo.",
+  "star": { "col": 21, "row": 13, "land": 2, "sheet": 0 }
+}

@@ -19,7 +19,7 @@ const setText = (element, text) => { if (element.textContent !== text) element.t
 
 // ---- What is kept: the drawing and the constellation, under a key of the Studio's own. The game's progress is only looked at, for its settings. ----
 
-const SAVE_KEY = "folded_studio_v1", GAME_KEY = "folded_atlas_v1";
+const SAVE_KEY = "folded_studio_v1", GAME_KEY_V2 = "folded_atlas_v2", GAME_KEY = "folded_atlas_v1";
 const read = (key) => { try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; } };
 
 /** What Blood finds wrong with a room, by its number, in words. */
@@ -34,7 +34,7 @@ const whatIsWrong = (fault) => FAULTS[fault] ?? "This is not a whole room.";
 export const glimpse = { rate: 1 };
 
 async function start() {
-  const kept = read(SAVE_KEY), game = read(GAME_KEY), version = new URL(import.meta.url).search;
+  const kept = read(SAVE_KEY), gameV2 = read(GAME_KEY_V2), game = gameV2.version === 2 ? gameV2 : read(GAME_KEY), version = new URL(import.meta.url).search;
   const foley = new Foley(playFolded, Meadow), camera = new Camera();
   const soundMode = ["full", "foley", "muted"].includes(game.sound) ? game.sound : (game.muted === true ? "muted" : "full");
   foley.setMode(soundMode);

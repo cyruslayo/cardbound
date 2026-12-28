@@ -1,0 +1,43 @@
+{
+  "numeral": "LIX",
+  "slot": 58,
+  "title": "Against the Ink",
+  "sanctuary": "The Loosed River",
+  "sheet": 1,
+  "epiphany": "A current printed on the underside of the flap runs the opposite way, sending the raft back upstream.",
+  "front": [
+    "__________",
+    "C.R>>>~.._",
+    "__~~~~#..X",
+    "__________",
+    "__________"
+  ],
+  "lands": [
+    "3333333333",
+    "3333333003",
+    "3333330000",
+    "3333333333",
+    "3333333333"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "___",
+      "<<<",
+      "...",
+      "___",
+      "___"
+    ],
+    "lands": [
+      "333",
+      "333",
+      "000",
+      "333",
+      "333"
+    ]
+  },
+  "ablations": ["rafts"],
+  "allowed_dead_ends": 4,
+  "dead_end_note": "Letting the raft drift into the far dead stop without folding requires Undo.",
+  "star": { "col": 16, "row": 15, "land": 3, "sheet": 1 }
+}

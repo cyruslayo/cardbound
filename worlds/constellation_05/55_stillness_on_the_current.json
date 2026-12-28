@@ -1,0 +1,27 @@
+{
+  "numeral": "LV",
+  "slot": 54,
+  "title": "Stillness on the Current",
+  "sanctuary": "The Tidal Sanctuary",
+  "sheet": 0,
+  "epiphany": "Reflecting the hovering Glass Wraith across a Silver mirror places her onto open current to brake the raft mid-stream.",
+  "front": [
+    "_____X____",
+    ".CR>>>>>~.",
+    "______-___",
+    "_____W.___",
+    "__________"
+  ],
+  "lands": [
+    "3333333333",
+    "3333333333",
+    "3333332333",
+    "3333322333",
+    "3333333333"
+  ],
+  "bolted": [[6, 2]],
+  "ablations": ["wraith", "silver", "braking"],
+  "allowed_dead_ends": 29,
+  "dead_end_note": "Sailing past the exit dock before placing the Wraith requires Undo.",
+  "star": { "col": 19, "row": 18, "land": 3, "sheet": 0 }
+}

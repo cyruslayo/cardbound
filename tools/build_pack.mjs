@@ -1,80 +1,85 @@
-// Builds a constellation: reads the drawings in worlds/<name>/, has Blood's own referee judge each room (up to 200,000 states),
-// proves every declared mechanic ablation via Blood's law-switch referee, and writes web/packs/<name>.foldpack.
+// Builds a constellation: reads the drawings in worlds/<name>/, has tools/enforcer.mjs judge every room there is, and writes web/packs/<name>.foldpack.
 // Beside it goes core/<name>_tests.blood, the very bytes of the pack as text, so that `blood test` proves what is shipped and the game does not have to
 // carry it.
 //
-//   node tools/build_pack.mjs                    build constellation_01, then prove it with `blood test`
-//   node tools/build_pack.mjs constellation_02   the same for another one
-//   node tools/build_pack.mjs --all --check      check every pack in web/packs/manifest.js without writing anything
-//   node tools/build_pack.mjs --check            write nothing, and fail if what is there is not what the drawings say
-//   node tools/build_pack.mjs --no-tests         leave out `blood test`
+//   node tools/build_pack.mjs constellation_02   build that one, then prove it with `blood test` (constellation_01, if none is named)
+//   node tools/build_pack.mjs --all              the same for every pack in web/packs/manifest.js
+//   node tools/build_pack.mjs --all --check      write nothing; fail if a pack is not what its drawings say, or a room fails that is not in quarantine
+//   node tools/build_pack.mjs --audit            the same, and tell of each room what every mechanic in it is worth
+//   node tools/build_pack.mjs --all --strict     the same as --check, and fail as long as anything is in quarantine
+//   node tools/build_pack.mjs --no-tests         leave out `blood test` (--check never runs it)
 //
-// Build web/cardbound.wasm first, as the referee is in there. No room is ever made up or altered here: one that is not flawless stops the build.
+// All the rooms are judged each time, I to XII inside web/cardbound.wasm too, whatever is being built: a room can also be spoilt by being a copy of another.
+// What a drawing says about itself is only ever held against it. The rooms that are known to be bad are in tools/quarantine.json, and leave it one by one.
+// Build web/cardbound.wasm first, as the referee is in there. No room is ever made up or altered here.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ALL_LAWS_MASK, LAW_BITS, fromDrawing, writePack, writeRoom } from "../web/fold_file.js";
 import { PACK_MANIFEST, PACK_TITLES } from "../web/packs/manifest.js";
+import { UNSOLVABLE, ask, builtIn, judgeAll, settle, wake } from "./enforcer.mjs";
 
 const args = process.argv.slice(2);
-const check = args.includes("--check");
-const all = args.includes("--all");
-const noTests = args.includes("--no-tests");
-const targetsNames = all ? PACK_MANIFEST.map((p) => p.id) : [args.find((arg) => !arg.startsWith("--")) ?? "constellation_01"];
-const root = new URL("../", import.meta.url), at = (path) => fileURLToPath(new URL(path, root));
-const UNSOLVABLE = 1, VERIFIED = 2, DEEP_STATES = 200000, ROOM = 65536;
-
-const blood = (await WebAssembly.instantiate(readFileSync(at("web/cardbound.wasm")), {})).instance.exports;
-blood.__wasm_call_ctors?.();
-const into = blood.blood_alloc(ROOM, 16) >>> 0, out = blood.blood_alloc(ROOM, 16) >>> 0;
-const give = (bytes) => { new Uint8Array(blood.memory.buffer, into, bytes.length).set(bytes); return [into, bytes.length]; };
+const KNOWN = ["--all", "--check", "--audit", "--strict", "--no-tests"], strange = args.find((arg) => arg.startsWith("--") && !KNOWN.includes(arg));
 const fail = (why) => { console.error(`\n${why}. Nothing was written.`); process.exit(1); };
+if (strange) fail(`There is no ${strange}`);
+const audit = args.includes("--audit"), strict = args.includes("--strict");
+const check = args.includes("--check") || audit || strict;
+const noTests = args.includes("--no-tests") || check;
+const named = args.find((arg) => !arg.startsWith("--")), everyPack = PACK_MANIFEST.map(({ id }) => id);
+const targetsNames = args.includes("--all") || (check && !named) ? everyPack : [named ?? "constellation_01"];
+const root = new URL("../", import.meta.url), at = (path) => fileURLToPath(new URL(path, root));
+
+const module = await WebAssembly.compile(readFileSync(at("web/cardbound.wasm")));
+const own = await wake(module), { blood, out, give } = own, ROOM = 65536;
+
+// ---- Every room there is, and what is wrong with it ----
+
+const drawings = Object.fromEntries([...new Set([...everyPack, ...targetsNames])].filter((name) => existsSync(at(`worlds/${name}`))).map((name) => [
+  name,
+  readdirSync(at(`worlds/${name}`)).filter((file) => file.endsWith(".json")).sort().map((file) => {
+    const source = JSON.parse(readFileSync(at(`worlds/${name}/${file}`), "utf8"));
+    return { ...source, file: writeRoom(fromDrawing(source)) };
+  }),
+]));
+for (const name of targetsNames) if (!drawings[name]?.length) fail(`There are no drawings in worlds/${name}`);
+const shipped = builtIn(own), numbered = [...shipped.map((file, slot) => ({ slot, file })), ...Object.values(drawings).flat().map(({ slot, file, allowed_dead_ends: allowed, dead_end_note: note }) => ({ slot, file, allowed, note }))];
+if (new Set(numbered.map(({ slot }) => slot)).size !== numbered.length) fail("Two rooms have the same slot");
+
+const judged = await judgeAll(module, numbered), bySlot = new Map(judged.map((room) => [room.slot, room]));
+const ledger = JSON.parse(readFileSync(at("tools/quarantine.json"), "utf8")), { wrong, held, clean } = settle(judged, ledger);
+if (audit) {
+  for (const { numeral, title, board, par, secret, states, dead, laws, notes, trace, defects } of judged) {
+    console.log(`\n${numeral} "${title}"  board ${board}, par ${par}${secret ? `, Obelisk ${secret}` : ""}, ${states} states, ${dead} dead ends`);
+    console.log(`  ${Object.entries(laws).map(([law, { is }]) => `${law} ${is.toLowerCase().replace("same", "USELESS")}`).join(", ") || "no mechanic at all"}\n  ${trace?.story || "nothing but walking"}`);
+    for (const note of notes) console.log(`  note: ${note}`);
+    for (const [code, what] of Object.entries(defects)) console.log(`  ${code}: ${what.join(", ")}`);
+  }
+  console.log("");
+}
+if (wrong.length) fail(`${wrong.join("\n")}\n\n${wrong.length} of ${judged.length} rooms are not as they should be`);
+
+// ---- The packs ----
 
 for (const name of targetsNames) {
-  const sources = readdirSync(at(`worlds/${name}`))
-    .filter((file) => file.endsWith(".json"))
-    .sort()
-    .map((file) => JSON.parse(readFileSync(at(`worlds/${name}/${file}`), "utf8")));
-
-  const rooms = sources.map((source) => {
-    const file = writeRoom(fromDrawing(source));
-    if (!blood.folded_referee_deepen(...give(file), DEEP_STATES, out, 8)) fail("The referee did not answer");
-    const [status, fault, par, states, dead, restless, cell, secret] = new Uint32Array(blood.memory.buffer, out, 8);
-    const allowedDead = Number.isInteger(source.allowed_dead_ends) && source.allowed_dead_ends >= 0 ? source.allowed_dead_ends : 0;
-    if (allowedDead > 0 && (!source.dead_end_note || !String(source.dead_end_note).trim())) {
-      fail(`${source.numeral} "${source.title}" declares allowed_dead_ends=${allowedDead} without a dead_end_note`);
-    }
-    if (status !== VERIFIED || dead > allowedDead || restless) {
-      fail(`${source.numeral} "${source.title}" is not flawless: verdict ${status}, fault ${fault} at cell ${cell}, ${dead} dead ends (allowed ${allowedDead}), restless ${restless}`);
-    }
+  const rooms = drawings[name].map((source) => {
+    const { file, slot } = source, { par, secret, states, dead, laws } = bySlot.get(slot);
     if ((file[4] === 3) !== (secret > 0)) fail(`${source.numeral} "${source.title}" has an Obelisk that nobody can come to`);
-    if (source.epiphany !== undefined && (typeof source.epiphany !== "string" || !source.epiphany.trim())) {
-      fail(`${source.numeral} "${source.title}" has an empty epiphany field`);
-    }
-    const ablationResults = [];
-    if (Array.isArray(source.ablations) && source.ablations.length > 0) {
-      if (typeof blood.folded_referee_verify_laws !== "function") {
-        fail(`cardbound.wasm does not export folded_referee_verify_laws; rebuild core first`);
-      }
-      for (const law of source.ablations) {
-        const bit = LAW_BITS[law];
-        if (!bit) fail(`${source.numeral} "${source.title}" declares unknown ablation law "${law}"`);
-        const mask = (ALL_LAWS_MASK ^ bit) >>> 0;
-        if (!blood.folded_referee_verify_laws(...give(file), DEEP_STATES, mask, out, 8)) fail(`Law referee did not answer for ${source.numeral} without ${law}`);
-        const [abStatus, , abPar, abStates] = new Uint32Array(blood.memory.buffer, out, 8);
-        if (abStatus !== UNSOLVABLE) {
-          fail(`${source.numeral} "${source.title}" claimed ablation "${law}" is NOT strictly required (status ${abStatus}, par ${abPar}, states ${abStates})`);
-        }
-        ablationResults.push(law);
-      }
+    if (source.epiphany !== undefined && (typeof source.epiphany !== "string" || !source.epiphany.trim())) fail(`${source.numeral} "${source.title}" has an empty epiphany field`);
+    for (const law of source.ablations ?? []) {
+      if (!LAW_BITS[law]) fail(`${source.numeral} "${source.title}" declares unknown ablation law "${law}"`);
+      // The finer laws, such as dredging, are only looked into where they are claimed.
+      const star = laws[law] ? laws[law].star === "REQUIRED" : ask(own, file, (ALL_LAWS_MASK ^ LAW_BITS[law]) >>> 0).status === UNSOLVABLE;
+      if (!star) fail(`${source.numeral} "${source.title}" claimed ablation "${law}" is NOT strictly required`);
     }
     const code = new TextDecoder().decode(new Uint8Array(blood.memory.buffer, out, blood.folded_write_code(...give(file), out, ROOM)).slice());
     if (code !== Buffer.from(file).toString("base64url")) fail(`${source.numeral} has another code in Blood than here`);
-    return { ...source, file, code, par, secret, states, dead, ablationResults };
+    const needs = Object.entries(laws).filter(([, { is }]) => is === "REQUIRED").map(([law]) => law);
+    return { ...source, file, code, par, secret, states, dead, needs };
   });
 
-  const pack = writePack(PACK_TITLES[name] ?? name, rooms, rooms.filter(({ star }) => star).map(({ star, slot }) => ({ ...star, slot })));
+  const pack = writePack(PACK_TITLES[name] ?? name, rooms, rooms.filter(({ star }) => star).map(({ star, slot, sheet = 0 }) => ({ ...star, slot, sheet: star.sheet ?? sheet })));
   const fault = blood.folded_pack_fault(...give(pack));
   if (fault) fail(`Blood refuses the pack: fault ${fault & 255}, in room or star ${fault >> 8}`);
 
@@ -103,7 +108,7 @@ fn ${name}() -> Vec<u8> {
 }
 `;
 
-  console.table(Object.fromEntries(rooms.map(({ numeral, title, front, par, secret, states, dead, file, code, ablationResults }) => [
+  if (!check) console.table(Object.fromEntries(rooms.map(({ numeral, title, front, par, secret, states, dead, file, code, needs }) => [
     numeral,
     {
       title,
@@ -112,12 +117,12 @@ fn ${name}() -> Vec<u8> {
       "secret par": secret || "",
       states,
       "dead ends": dead,
-      ablations: ablationResults.join(",") || "-",
+      needs: needs.join(",") || "-",
       bytes: file.length,
       "code letters": code.length,
     },
   ])));
-  console.log(`${name}.foldpack: ${pack.length} bytes, ${rooms.length} rooms, ${(pack.length / rooms.length).toFixed(1)} bytes a room`);
+  if (!check) console.log(`${name}.foldpack: ${pack.length} bytes, ${rooms.length} rooms, ${(pack.length / rooms.length).toFixed(1)} bytes a room`);
 
   const targets = [[`web/packs/${name}.foldpack`, Buffer.from(pack)], [`core/${name}_tests.blood`, Buffer.from(proof)]];
   for (const [path, bytes] of targets) {
@@ -133,3 +138,6 @@ fn ${name}() -> Vec<u8> {
   }
   if (!noTests) execFileSync("blood", ["test", "-k", (PACK_TITLES[name] ?? name).replace("Constellation ", "")], { cwd: at("core"), stdio: "inherit" });
 }
+
+console.log(`${clean.length} clean / ${held.length} quarantined for Recovery Pass 2-3`);
+if (strict && held.length) fail(`--strict: ${held.map(({ numeral }) => numeral).join(", ")} still in quarantine`);

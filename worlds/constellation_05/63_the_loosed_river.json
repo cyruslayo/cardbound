@@ -1,0 +1,43 @@
+{
+  "numeral": "LXIII",
+  "slot": 62,
+  "title": "The Loosed River",
+  "sanctuary": "The Loosed River",
+  "sheet": 1,
+  "epiphany": "Unfolding releases the river across the strait, and re-folding turns that exact parchment into the final dock and walkway to the exit.",
+  "front": [
+    "___________",
+    "C.M.R>>>>~X",
+    "..~..~~~~..",
+    "..W..~~~...",
+    "___________"
+  ],
+  "lands": [
+    "33033333330",
+    "33033333330",
+    "33333333300",
+    "33233333000",
+    "33333333333"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "___",
+      "...",
+      "...",
+      "___",
+      "___"
+    ],
+    "lands": [
+      "000",
+      "000",
+      "000",
+      "000",
+      "000"
+    ]
+  },
+  "ablations": ["rafts"],
+  "allowed_dead_ends": 2275,
+  "dead_end_note": "Sending the raft down the strait before placing the Wraith or folding requires Undo.",
+  "star": { "col": 16, "row": 15, "land": 3, "sheet": 1 }
+}

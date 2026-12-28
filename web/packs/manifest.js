@@ -6,6 +6,7 @@ export const PACK_MANIFEST = [
   { id: "constellation_02", title: "Constellation Wave 2" },
   { id: "constellation_03", title: "Constellation Wave 3" },
   { id: "constellation_04", title: "Constellation Wave 4" },
+  { id: "constellation_05", title: "Constellation Wave 5" },
 ];
 
 export const PACKS = PACK_MANIFEST.map((p) => p.id);

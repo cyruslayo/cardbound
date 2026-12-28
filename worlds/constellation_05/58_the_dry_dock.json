@@ -1,0 +1,41 @@
+{
+  "numeral": "LVIII",
+  "slot": 57,
+  "title": "The Dry Dock",
+  "sanctuary": "The Loosed River",
+  "sheet": 1,
+  "epiphany": "Paper folded over open water becomes the raft's dry dock.",
+  "front": [
+    "_________",
+    "C.R>>>~..",
+    "...~~~..X",
+    "_________",
+    "_________"
+  ],
+  "lands": [
+    "333333333",
+    "333333300",
+    "333333000",
+    "333333333",
+    "333333333"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "__",
+      "..",
+      "..",
+      "__",
+      "__"
+    ],
+    "lands": [
+      "00",
+      "00",
+      "00",
+      "00",
+      "00"
+    ]
+  },
+  "ablations": ["rafts"],
+  "star": { "col": 16, "row": 15, "land": 3, "sheet": 1 }
+}

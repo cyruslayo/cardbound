@@ -7,44 +7,60 @@ namespace cardbound.folded
 
 pub const TORUS_STATE_LEN: u64 = 24
 pub const TORUS_FINALE_LEN: u64 = 8
+pub const TORUS_SHEET_INFO_LEN: u64 = 8
+pub const TORUS_ACCESS_LEN: u64 = 13
 pub const THING_LEN: u64 = 6
 pub const SHAFT_LEN: u64 = 5
 priv const SAVE_HEAD: u64 = 8
 
-pub struct Globe { journey: Journey }
+pub struct Globe { atlas: Atlas }
 
-/// Pass 0 for a new play of the built-in world, or a handle to begin it again with nothing found. Returns the handle, or 0.
+/// Pass 0 for a new play of the built-in multi-sheet Atlas, or a handle to begin it again with nothing found. Returns the handle, or 0.
 @export("torus_init")
 pub fn torus_init(handle: u64) -> u64 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else {
-        let .Some(world) = decode_world(atlas_file()) else { return 0 }
-        return std.hot.box_new<Globe>(Globe { journey: Journey.begin(move world) })
+        return std.hot.box_new<Globe>(Globe { atlas: Atlas.begin() })
     }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    if decode_world(globe.journey.world.encode()) is .Some(world) {
-        world.bound = globe.journey.world.bound
-        world.raised = globe.journey.world.raised.clone()
-        globe.journey = Journey.begin(move world)
+    let next_sheets: Vec<Journey> = []
+    for i in 0..globe.atlas.sheets.len() {
+        let old = globe.atlas.sheets[i].clone()
+        if decode_world(old.world.encode()) is .Some(world) {
+            world.bound = old.world.bound
+            world.raised = old.world.raised.clone()
+            world.gate_stars = old.world.gate_stars
+            world.causeway_stars = old.world.causeway_stars
+            world.causeways = old.world.causeways.clone()
+            world.vaults = old.world.vaults.clone()
+            next_sheets.push(Journey.begin(move world))
+        } else {
+            next_sheets.push(old)
+        }
     }
+    globe.atlas = Atlas { sheets: next_sheets, active_sheet: 0 }
+    globe.atlas.sync_through()
     handle
 }
 
-/// Deals a world from any `TORS` file. Returns 1, or 0 for a bad handle or a file with anything wrong in it, which changes nothing.
+/// Deals a world from any `TORS` file onto the active sheet. Returns 1, or 0 for a bad handle or a file with anything wrong in it, which changes nothing.
 @export("torus_load_binary")
 pub fn torus_load_binary(handle: u64, data: [u8]) -> u32 {
     let .Some(world) = decode_world(data) else { return 0 }
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    globe.journey = Journey.begin(move world)
+    let idx = globe.atlas.active_sheet.to_u64()
+    globe.atlas.sheets[idx] = Journey.begin(move world)
+    globe.atlas.sync_through()
     1
 }
 
-/// The world in play as its `TORS` file, which says all that never changes about it. The format is in `torus_world.blood`.
+/// The active sheet as its `TORS` file, which says all that never changes about it. The format is in `torus_world.blood`.
 @export("torus_read_world")
 pub fn torus_read_world(handle: u64, mut out: [u8]) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    let file = globe.journey.world.encode()
+    let idx = globe.atlas.active_sheet.to_u64()
+    let file = globe.atlas.sheets[idx].world.encode()
     if out.len() < file.len() { return 0 }
     for i in 0..file.len() { out[i] = file[i] }
     file.len().to_u32()
@@ -56,14 +72,16 @@ pub fn torus_read_world(handle: u64, mut out: [u8]) -> u32 {
 pub fn torus_input(handle: u64, action: i32) -> bool {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return false }
     defer { std.hot.box_put<Globe>(handle, move globe) }
+    let idx = globe.atlas.active_sheet.to_u64()
     match action {
-        1 | 2 | 3 | 4 => globe.journey.walk((action - 1).to_u8())
-        5 => globe.journey.undo()
-        6 => globe.journey.reset()
-        7 => globe.journey.turn_bridge()
-        8 => globe.journey.consult()
+        1 | 2 | 3 | 4 => globe.atlas.sheets[idx].walk((action - 1).to_u8())
+        5 => globe.atlas.sheets[idx].undo()
+        6 => globe.atlas.sheets[idx].reset()
+        7 => globe.atlas.sheets[idx].turn_bridge()
+        8 => globe.atlas.sheets[idx].consult()
         _ => {}
     }
+    globe.atlas.sync_through()
     true
 }
 
@@ -71,7 +89,8 @@ pub fn torus_input(handle: u64, action: i32) -> bool {
 pub fn torus_tick(handle: u64, dt_ms: f32) -> bool {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return false }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    globe.journey.tick(dt_ms)
+    let idx = globe.atlas.active_sheet.to_u64()
+    globe.atlas.sheets[idx].tick(dt_ms)
     true
 }
 
@@ -80,8 +99,9 @@ pub fn torus_tick(handle: u64, dt_ms: f32) -> bool {
 pub fn torus_take_events(handle: u64) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    let taken = globe.journey.events
-    globe.journey.events = 0
+    let idx = globe.atlas.active_sheet.to_u64()
+    let taken = globe.atlas.sheets[idx].events
+    globe.atlas.sheets[idx].events = 0
     taken
 }
 
@@ -91,28 +111,87 @@ pub fn torus_take_events(handle: u64) -> u32 {
 pub fn torus_find_way(handle: u64, col: u32, row: u32, mut out: [u8]) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    let light = globe.journey.world.glow(globe.journey.place)
-    let way = globe.journey.world.way(globe.journey.place, light, globe.journey.world.cell(col.to_u64(), row.to_u64()))
+    let idx = globe.atlas.active_sheet.to_u64()
+    let light = globe.atlas.sheets[idx].world.glow(globe.atlas.sheets[idx].place)
+    let way = globe.atlas.sheets[idx].world.way(globe.atlas.sheets[idx].place, light, globe.atlas.sheets[idx].world.cell(col.to_u64(), row.to_u64()))
     if way.len() > out.len() { return 0 }
     for i in 0..way.len() { out[i] = way[i] + 1 }
     way.len().to_u32()
 }
 
-/// Wakes the star of a room that has been solved. Returns 1 if it slept.
+/// Wakes the star of a room that has been solved across all sheets. Returns 1 if it slept.
 @export("torus_awaken")
 pub fn torus_awaken(handle: u64, room: u32) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    if globe.journey.awaken(room) { 1 } else { 0 }
+    let woke = false
+    for sheet in mut globe.atlas.sheets {
+        if sheet.awaken(room) { woke = true }
+    }
+    globe.atlas.sync_through()
+    if woke { 1 } else { 0 }
 }
 
-/// Goes straight to a star that was visited, by its place in the world, or to the Spire for anything larger. Returns 1, or 0 if it is not to be done.
+/// Goes straight to a star that was visited, by its place in the active sheet, or to the Spire for anything larger. Returns 1, or 0 if it is not to be done.
 @export("torus_travel")
 pub fn torus_travel(handle: u64, star: u32) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    let to = if star.to_u64() < globe.journey.world.stars.len() { star.to_u64() } else { NONE }
-    if globe.journey.travel(to) { 1 } else { 0 }
+    let idx = globe.atlas.active_sheet.to_u64()
+    let to = if star.to_u64() < globe.atlas.sheets[idx].world.stars.len() { star.to_u64() } else { NONE }
+    if globe.atlas.sheets[idx].travel(to) { 1 } else { 0 }
+}
+
+/// Goes straight to a cell of the active sheet that can be come to on foot, or whose star is open. Returns 1, or 0 if it is not to be done, which changes nothing.
+@export("torus_go")
+pub fn torus_go(handle: u64, col: u32, row: u32) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let idx = globe.atlas.active_sheet.to_u64()
+    if idx == 1 && !globe.atlas.reverse_unlocked() { return 0 }
+    let cell = globe.atlas.sheets[idx].world.cell(col.to_u64(), row.to_u64())
+    if globe.atlas.sheets[idx].go_to(cell) { 1 } else { 0 }
+}
+
+/// What the stars of the Obverse have opened (13 numbers):
+///   0 how many are awake, 1 the Crimson Gate is open to all who walk, 2 how many that takes, 3 the causeways have risen, 4 how many that takes
+///   5 how many of the outer Sanctuaries are sealed, 6 to 9 whether that of each land is sealed, 10 the light holds a Crimson Gate open now, 11 how many stars open the Reverse
+///   12 the lands with a star awake, a bit for each, + 16 if one is awake behind a Crimson Gate
+@export("torus_read_access")
+pub fn torus_read_access(handle: u64, mut out: [f32]) -> u32 {
+    if out.len() < TORUS_ACCESS_LEN { return 0 }
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let j = globe.atlas.sheets[0]
+    for i in 0..TORUS_ACCESS_LEN { out[i] = 0.0 }
+    out[0] = j.stars_awake().to_f32()
+    out[1] = flag(has(j.place.granted, GRANT_GATE))
+    out[2] = j.world.gate_stars.to_f32()
+    out[3] = flag(has(j.place.granted, GRANT_CAUSEWAYS))
+    out[4] = j.world.causeway_stars.to_f32()
+    for vault in j.world.vaults {
+        if !j.world.is_vault_sealed(j.place, vault) { continue }
+        out[5] += 1.0
+        out[6 + j.world.biome[vault].to_u64()] = 1.0
+    }
+    let light = j.world.glow(j.place)
+    for i in 0..j.world.area() { if j.world.ground[i] == CRIMSON_GATE && light.lit[i] { out[10] = 1.0 } }
+    out[11] = REVERSE_UNLOCK_STARS.to_f32()
+    out[12] = j.lands_awake().to_f32() + 16.0 * flag(j.has_passed_gate())
+    TORUS_ACCESS_LEN.to_u32()
+}
+
+/// A byte for each star of a sheet, active or not, in the order of its world: 0 it can be played, or what is in the way, as `LOCK_...` in `torus_game.blood` counts them.
+@export("torus_read_locks")
+pub fn torus_read_locks(handle: u64, sheet_id: u32, mut out: [u8]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    if sheet_id.to_u64() >= globe.atlas.sheets.len() { return 0 }
+    let locks = globe.atlas.sheets[sheet_id.to_u64()].locks()
+    if out.len() < locks.len() { return 0 }
+    let shut = sheet_id == 1 && !globe.atlas.reverse_unlocked()
+    for i in 0..locks.len() { out[i] = if shut && !globe.atlas.sheets[1].awake[i] { LOCK_SHEET } else { locks[i] } }
+    locks.len().to_u32()
 }
 
 /// Notes that a conch was heard in an earlier play. Returns 1 if there is such a conch.
@@ -120,8 +199,9 @@ pub fn torus_travel(handle: u64, star: u32) -> u32 {
 pub fn torus_hear(handle: u64, conch: u32) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    if conch.to_u64() >= globe.journey.heard.len() { return 0 }
-    globe.journey.heard[conch.to_u64()] = true
+    let idx = globe.atlas.active_sheet.to_u64()
+    if conch.to_u64() >= globe.atlas.sheets[idx].heard.len() { return 0 }
+    globe.atlas.sheets[idx].heard[conch.to_u64()] = true
     1
 }
 
@@ -130,9 +210,10 @@ pub fn torus_hear(handle: u64, conch: u32) -> u32 {
 pub fn torus_can_reset(handle: u64) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    let land = globe.journey.unsettled()
+    let idx = globe.atlas.active_sheet.to_u64()
+    let land = globe.atlas.sheets[idx].unsettled()
     if land != NO_LAND { return land.to_u32() + 1 }
-    if globe.journey.world.is_safe(globe.journey.place) { 0 } else { 5 }
+    if globe.atlas.sheets[idx].world.is_safe(globe.atlas.sheets[idx].place) { 0 } else { 5 }
 }
 
 /// The Cartographer, and what can be done from there.
@@ -149,56 +230,57 @@ pub fn torus_read_state(handle: u64, mut out: [f32]) -> u32 {
     if out.len() < TORUS_STATE_LEN { return 0 }
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
+    let j = globe.atlas.sheets[globe.atlas.active_sheet.to_u64()]
     for i in 0..TORUS_STATE_LEN { out[i] = 0.0 }
-    let walker = globe.journey.walker()
-    let at = globe.journey.place.at
+    let walker = j.walker()
+    let at = j.place.at
     out[0] = walker.0.col
     out[1] = walker.0.row
     out[2] = walker.0.lift
     out[3] = walker.1
     out[4] = walker.2
-    out[5] = flag(globe.journey.scenes.len() > 0)
-    for scene in globe.journey.scenes { out[6] += scene.ms }
-    out[6] -= globe.journey.elapsed
-    out[7] = flag(globe.journey.past.len() > 0)
+    out[5] = flag(j.scenes.len() > 0)
+    for scene in j.scenes { out[6] += scene.ms }
+    out[6] -= j.elapsed
+    out[7] = flag(j.past.len() > 0)
     out[8] = at.to_f32()
-    for i in 0..globe.journey.world.stars.len() { if globe.journey.world.stars[i].at == at && out[9] != 1.0 {
+    for i in 0..j.world.stars.len() { if j.world.stars[i].at == at && out[9] != 1.0 {
         out[9] = 1.0
         out[10] = i.to_f32()
     } }
-    if globe.journey.world.ground[at] == SANCTUARY {
+    if j.world.ground[at] == SANCTUARY {
         out[9] = 3.0
         out[10] = -1.0
-        for i in 0..globe.journey.world.stars.len() { if globe.journey.world.stars[i].at == at && out[10] < 0.0 { out[10] = i.to_f32() } }
+        for i in 0..j.world.stars.len() { if j.world.stars[i].at == at && out[10] < 0.0 { out[10] = i.to_f32() } }
     }
-    for i in 0..globe.journey.world.obelisks.len() { if globe.journey.world.obelisks[i] == at {
+    for i in 0..j.world.obelisks.len() { if j.world.obelisks[i] == at {
         out[9] = 4.0
         out[10] = i.to_f32()
     } }
-    let hinge = globe.journey.world.hinge_at(at)
+    let hinge = j.world.hinge_at(at)
     if hinge != NONE {
         out[9] = 2.0
         out[10] = hinge.to_f32()
     }
-    out[11] = if globe.journey.speaking == NONE { -1.0f32 } else { globe.journey.speaking.to_f32() }
-    let light = globe.journey.world.glow(globe.journey.place)
-    if globe.journey.world.vista(globe.journey.place, light) is .Some(seen) {
+    out[11] = if j.speaking == NONE { -1.0f32 } else { j.speaking.to_f32() }
+    let light = j.world.glow(j.place)
+    if j.world.vista(j.place, light) is .Some(seen) {
         let hop = away(seen.dir, seen.far.to_i32())
         out[12] = 1.0
         out[13] = hop.x.to_f32()
         out[14] = hop.y.to_f32()
         out[15] = seen.mirror.to_f32()
     }
-    if globe.journey.scenes.len() > 0 && globe.journey.scenes[0].kind == .Cross {
-        out[16] = std.f32.sin(globe.journey.along() * std.f32.PI)
-        out[21] = flag(globe.journey.scenes[0].ms == RESET_MS)
+    if j.scenes.len() > 0 && j.scenes[0].kind == .Cross {
+        out[16] = std.f32.sin(j.along() * std.f32.PI)
+        out[21] = flag(j.scenes[0].ms == RESET_MS)
     }
-    out[17] = flag(globe.journey.unveiled)
-    out[18] = globe.journey.lands_awake().to_f32() + 16.0 * flag(globe.journey.world.guarded && globe.journey.has_passed_gate())
-    out[19] = flag(globe.journey.place.unsealed)
-    for is in globe.journey.awake { if is { out[20] += 1.0 } }
-    out[22] = globe.journey.world.things.len().to_f32()
-    out[23] = globe.journey.world.bridges.len().to_f32()
+    out[17] = flag(j.unveiled)
+    out[18] = j.lands_awake().to_f32() + 16.0 * flag(j.world.guarded && j.has_passed_gate())
+    out[19] = flag(j.place.unsealed)
+    for is in j.awake { if is { out[20] += 1.0 } }
+    out[22] = j.world.things.len().to_f32()
+    out[23] = j.world.bridges.len().to_f32()
     TORUS_STATE_LEN.to_u32()
 }
 
@@ -207,12 +289,13 @@ pub fn torus_read_state(handle: u64, mut out: [f32]) -> u32 {
 pub fn torus_read_things(handle: u64, mut out: [f32]) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    let count = globe.journey.world.things.len()
-    let bridges = globe.journey.world.bridges.len()
+    let j = globe.atlas.sheets[globe.atlas.active_sheet.to_u64()]
+    let count = j.world.things.len()
+    let bridges = j.world.bridges.len()
     if out.len() < count * THING_LEN + bridges { return 0 }
     for i in 0..count {
-        let thing = globe.journey.world.things[i]
-        let seen = globe.journey.thing(i)
+        let thing = j.world.things[i]
+        let seen = j.thing(i)
         let at = i * THING_LEN
         out[at] = thing.kind.to_f32()
         out[at + 1] = seen.col
@@ -221,7 +304,7 @@ pub fn torus_read_things(handle: u64, mut out: [f32]) -> u32 {
         out[at + 4] = flag(thing.fixed)
         out[at + 5] = thing.colour.to_f32() + 4.0 * thing.dir.to_f32()
     }
-    for i in 0..bridges { out[count * THING_LEN + i] = globe.journey.bridge(i) }
+    for i in 0..bridges { out[count * THING_LEN + i] = j.bridge(i) }
     (count * THING_LEN + bridges).to_u32()
 }
 
@@ -231,13 +314,14 @@ pub fn torus_read_things(handle: u64, mut out: [f32]) -> u32 {
 pub fn torus_read_shafts(handle: u64, mut out: [f32]) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    let light = globe.journey.world.glow(globe.journey.apparent())
+    let j = globe.atlas.sheets[globe.atlas.active_sheet.to_u64()]
+    let light = j.world.glow(j.apparent())
     let count = std.num.min(light.shafts.len(), out.len() / SHAFT_LEN)
     for i in 0..count {
         let shaft = light.shafts[i]
         let at = i * SHAFT_LEN
-        out[at] = globe.journey.world.col(shaft.from).to_f32()
-        out[at + 1] = globe.journey.world.row(shaft.from).to_f32()
+        out[at] = j.world.col(shaft.from).to_f32()
+        out[at + 1] = j.world.row(shaft.from).to_f32()
         out[at + 2] = shaft.dir.to_f32()
         out[at + 3] = shaft.long.to_f32()
         out[at + 4] = shaft.ending.to_f32()
@@ -245,23 +329,36 @@ pub fn torus_read_shafts(handle: u64, mut out: [f32]) -> u32 {
     (count * SHAFT_LEN).to_u32()
 }
 
-/// A byte for each cell, row by row, as it looks on screen: 1 crimson light falls on it, 2 it is a gate that is open, 4 no cloud lies over it.
+/// A byte for each cell, row by row, as it looks on screen: 1 crimson light falls on it, 2 it is a gate that is open, 4 no cloud lies over it, 8 a causeway has risen there.
 @export("torus_read_cells")
 pub fn torus_read_cells(handle: u64, mut out: [u8]) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    let area = globe.journey.world.area()
+    cells_of(globe.atlas.sheets[globe.atlas.active_sheet.to_u64()], mut out)
+}
+
+/// The same for either sheet, whichever is walked on: for the map.
+@export("torus_read_sheet_cells")
+pub fn torus_read_sheet_cells(handle: u64, sheet_id: u32, mut out: [u8]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    if sheet_id.to_u64() >= globe.atlas.sheets.len() { return 0 }
+    cells_of(globe.atlas.sheets[sheet_id.to_u64()], mut out)
+}
+
+priv fn cells_of(j: Journey, mut out: [u8]) -> u32 {
+    let area = j.world.area()
     if out.len() < area { return 0 }
-    let seen = globe.journey.apparent()
-    let light = globe.journey.world.glow(seen)
+    let seen = j.apparent()
+    let light = j.world.glow(seen)
     for i in 0..area {
         let held = light.who[i] != NONE || seen.at == i
-        let open = match globe.journey.world.ground[i] {
-            GILDED_GATE => light.gilded[globe.journey.world.biome[i].to_u64()] || held
-            CRIMSON_GATE => light.lit[i] || held
+        let open = match j.world.ground[i] {
+            GILDED_GATE => light.gilded[j.world.biome[i].to_u64()] || held
+            CRIMSON_GATE => light.lit[i] || held || has(seen.granted, GRANT_GATE)
             _ => false
         }
-        out[i] = (if light.lit[i] { 1u8 } else { 0u8 }) + (if open { 2u8 } else { 0u8 }) + (if globe.journey.seen[i] { 4u8 } else { 0u8 })
+        out[i] = (if j.world.is_raised(seen, i) { 8u8 } else { 0u8 }) + (if light.lit[i] { 1u8 } else { 0u8 }) + (if open { 2u8 } else { 0u8 }) + (if j.seen[i] { 4u8 } else { 0u8 })
     }
     area.to_u32()
 }
@@ -272,68 +369,91 @@ pub fn torus_read_cells(handle: u64, mut out: [u8]) -> u32 {
 pub fn torus_read_marks(handle: u64, mut out: [u8]) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    let stars = globe.journey.world.stars.len()
-    let conches = globe.journey.heard.len()
-    let stones = globe.journey.claimed.len()
+    let j = globe.atlas.sheets[globe.atlas.active_sheet.to_u64()]
+    let stars = j.world.stars.len()
+    let conches = j.heard.len()
+    let stones = j.claimed.len()
     if out.len() < stars + conches + stones { return 0 }
     for i in 0..stars {
-        out[i] = (if globe.journey.awake[i] { 1u8 } else { 0u8 }) + (if globe.journey.visited[i] { 2u8 } else { 0u8 }) + (if globe.journey.world.stars[i].sealed && !globe.journey.place.unsealed { 4u8 } else { 0u8 })
+        out[i] = (if j.awake[i] { 1u8 } else { 0u8 }) + (if j.visited[i] { 2u8 } else { 0u8 }) + (if j.world.stars[i].sealed && !j.place.unsealed { 4u8 } else { 0u8 })
     }
-    for i in 0..conches { out[stars + i] = if globe.journey.heard[i] { 1 } else { 0 } }
-    for i in 0..stones { out[stars + conches + i] = if globe.journey.claimed[i] { 1 } else { 0 } }
+    for i in 0..conches { out[stars + i] = if j.heard[i] { 1 } else { 0 } }
+    for i in 0..stones { out[stars + conches + i] = if j.claimed[i] { 1 } else { 0 } }
     (stars + conches + stones).to_u32()
 }
 
-/// Puts up a star for a room from outside, on bare floor. `region_tag` is its land, 0 to 3, or 4 where lands meet. Returns 1, or 0 for a bad handle or a place
-/// where it can not stand, which changes nothing. To be called before `torus_restore`, though it may be called after.
+/// Puts up a star for a room from outside, on bare floor of the active sheet. `region_tag` is its land, 0 to 3, or 4 where lands meet.
 @export("torus_bind_star")
 pub fn torus_bind_star(handle: u64, col: u32, row: u32, room_slot_id: u32, region_tag: u32) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    if globe.bind(col, row, room_slot_id, region_tag) { 1 } else { 0 }
+    if globe.bind_on(globe.atlas.active_sheet, col, row, room_slot_id, region_tag) { 1 } else { 0 }
 }
 
-priv fn Globe.bind(mut globe: Globe, col: u32, row: u32, room: u32, land: u32) -> bool {
-    if col.to_u64() >= globe.journey.world.width || row.to_u64() >= globe.journey.world.height || room < FIRST_SLOT || room >= SLOTS || land > NO_LAND.to_u32() { return false }
-    let at = globe.journey.world.cell(col.to_u64(), row.to_u64())
-    globe.journey.bind(Star { at, room, land: land.to_u8() })
+/// Puts up a star for a room from outside on any sheet (`0 = Obverse`, `1 = Reverse`).
+@export("torus_bind_sheet_star")
+pub fn torus_bind_sheet_star(handle: u64, sheet_id: u32, col: u32, row: u32, room_slot_id: u32, region_tag: u32) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let ok = globe.bind_on(sheet_id, col, row, room_slot_id, region_tag)
+    globe.atlas.sync_through()
+    if ok { 1 } else { 0 }
 }
 
-/// Puts up all the stars of a pack that can stand where it says. Returns how many. The rooms themselves are registered with `folded_register_pack`.
+priv fn Globe.bind_on(mut globe: Globe, sheet_id: u32, col: u32, row: u32, room: u32, land: u32) -> bool {
+    if sheet_id.to_u64() >= globe.atlas.sheets.len() { return false }
+    let idx = sheet_id.to_u64()
+    if col.to_u64() >= globe.atlas.sheets[idx].world.width || row.to_u64() >= globe.atlas.sheets[idx].world.height || room < FIRST_SLOT || room >= SLOTS || land > NO_LAND.to_u32() { return false }
+    let at = globe.atlas.sheets[idx].world.cell(col.to_u64(), row.to_u64())
+    globe.atlas.sheets[idx].bind(Star { at, room, land: land.to_u8() })
+}
+
+/// Puts up all the stars of a pack (routing each star to its declared `sheet` in PACK v3). Returns how many.
 @export("torus_bind_pack")
 pub fn torus_bind_pack(handle: u64, data: [u8]) -> u32 {
     let pack = read_pack(data)
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
     let count: u32 = 0
-    // Where a pack has more than one room, there has to be a Sanctuary to hold them.
-    for i in 0..pack.stars.len() { for k in 0..i { if pack.stars[i].col == pack.stars[k].col && pack.stars[i].row == pack.stars[k].row { globe.raise(pack.stars[i].col.to_u32(), pack.stars[i].row.to_u32()) } } }
-    for star in pack.stars { if globe.bind(star.col.to_u32(), star.row.to_u32(), star.slot, star.land.to_u32()) { count += 1 } }
+    for i in 0..pack.stars.len() {
+        for k in 0..i {
+            if pack.stars[i].sheet == pack.stars[k].sheet && pack.stars[i].col == pack.stars[k].col && pack.stars[i].row == pack.stars[k].row {
+                globe.raise_on(pack.stars[i].sheet.to_u32(), pack.stars[i].col.to_u32(), pack.stars[i].row.to_u32())
+            }
+        }
+    }
+    for star in pack.stars {
+        if globe.bind_on(star.sheet.to_u32(), star.col.to_u32(), star.row.to_u32(), star.slot, star.land.to_u32()) { count += 1 }
+    }
+    globe.atlas.sync_through()
     count
 }
 
-priv fn Globe.raise(mut globe: Globe, col: u32, row: u32) -> bool {
-    if col.to_u64() >= globe.journey.world.width || row.to_u64() >= globe.journey.world.height { return false }
-    let at = globe.journey.world.cell(col.to_u64(), row.to_u64())
-    !globe.journey.place.things.contains(at) && globe.journey.world.raise(at)
+priv fn Globe.raise_on(mut globe: Globe, sheet_id: u32, col: u32, row: u32) -> bool {
+    if sheet_id.to_u64() >= globe.atlas.sheets.len() { return false }
+    let idx = sheet_id.to_u64()
+    if col.to_u64() >= globe.atlas.sheets[idx].world.width || row.to_u64() >= globe.atlas.sheets[idx].world.height { return false }
+    let at = globe.atlas.sheets[idx].world.cell(col.to_u64(), row.to_u64())
+    !globe.atlas.sheets[idx].place.things.contains(at) && globe.atlas.sheets[idx].world.raise(at)
 }
 
-/// Binds a cluster of rooms to one place: to the Sanctuary there, or to a new one on bare floor. `room_slot_ids` has 2 bytes for each, low byte first, so that
-/// a thousand rooms need no more places than one. Returns how many there are, or 0 for a bad handle or if any of them can not be bound, which changes nothing.
+/// Binds a cluster of rooms to one place on the active sheet.
 @export("torus_bind_sanctuary")
 pub fn torus_bind_sanctuary(handle: u64, col: u32, row: u32, region_tag: u32, room_slot_ids: [u8]) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
+    let sheet_id = globe.atlas.active_sheet
+    let idx = sheet_id.to_u64()
     let count = room_slot_ids.len() / 2
     if count == 0 || room_slot_ids.len() % 2 == 1 || region_tag > NO_LAND.to_u32() { return 0 }
     for i in 0..count {
         let room = take(room_slot_ids, i * 2)
         if room < FIRST_SLOT.to_u64() || room >= SLOTS.to_u64() { return 0 }
         for k in 0..i { if take(room_slot_ids, k * 2) == room { return 0 } }
-        for star in globe.journey.world.stars { if star.room.to_u64() == room { return 0 } }
+        for star in globe.atlas.sheets[idx].world.stars { if star.room.to_u64() == room { return 0 } }
     }
-    if !globe.raise(col, row) { return 0 }
-    for i in 0..count { globe.bind(col, row, take(room_slot_ids, i * 2).to_u32(), region_tag) }
+    if !globe.raise_on(sheet_id, col, row) { return 0 }
+    for i in 0..count { globe.bind_on(sheet_id, col, row, take(room_slot_ids, i * 2).to_u32(), region_tag) }
     count.to_u32()
 }
 
@@ -342,8 +462,9 @@ pub fn torus_bind_sanctuary(handle: u64, col: u32, row: u32, region_tag: u32, ro
 pub fn torus_claim(handle: u64, obelisk: u32) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    if obelisk.to_u64() >= globe.journey.claimed.len() { return 0 }
-    globe.journey.claimed[obelisk.to_u64()] = true
+    let idx = globe.atlas.active_sheet.to_u64()
+    if obelisk.to_u64() >= globe.atlas.sheets[idx].claimed.len() { return 0 }
+    globe.atlas.sheets[idx].claimed[obelisk.to_u64()] = true
     1
 }
 
@@ -353,8 +474,8 @@ pub fn torus_claim(handle: u64, obelisk: u32) -> u32 {
 pub fn torus_set_room_obelisks(handle: u64, count: u32) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    globe.journey.room_obelisks = std.num.min(count, ROOM_OBELISKS_MAX)
-    globe.journey.total_obelisks()
+    globe.atlas.sheets[0].room_obelisks = std.num.min(count, ROOM_OBELISKS_MAX)
+    globe.atlas.sheets[0].total_obelisks()
 }
 
 /// Reads the 6-Obelisk finale gate and cardinal realm macro-sightline states (8 floats):
@@ -368,16 +489,85 @@ pub fn torus_read_finale(handle: u64, mut out: [f32]) -> u32 {
     if out.len() < TORUS_FINALE_LEN { return 0 }
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    let lands = globe.journey.lands_awake()
-    out[0] = globe.journey.total_obelisks().to_f32()
-    out[1] = flag(globe.journey.room_twelve_awake())
-    out[2] = flag(globe.journey.zero_seam_unlocked())
-    out[3] = flag(globe.journey.zero_seam_awake())
+    let j = globe.atlas.sheets[0]
+    let lands = j.lands_awake()
+    out[0] = j.total_obelisks().to_f32()
+    out[1] = flag(j.room_twelve_awake())
+    out[2] = flag(j.zero_seam_unlocked())
+    out[3] = flag(j.zero_seam_awake())
     out[4] = flag(lands % 2 == 1)
     out[5] = flag(lands / 2 % 2 == 1)
-    out[6] = flag(globe.journey.has_passed_gate())
+    out[6] = flag(j.has_passed_gate())
     out[7] = flag(lands / 8 % 2 == 1)
     TORUS_FINALE_LEN.to_u32()
+}
+
+/// Multi-sheet Atlas info (8 floats):
+///   0 active_sheet (0 Obverse, 1 Reverse)
+///   1 sheet_count (2)
+///   2 reverse_unlocked (1 if Room XII awake AND >= 24 awake Obverse stars)
+///   3 can_flip_here (1 if mirrored coordinate on opposite sheet is walkable and unoccupied)
+///   4 target_col (`(32 - col) % 32`)
+///   5 target_row (`row`)
+///   6 pin_flags (Bit 0: Light Eyelet pierced from Obverse -> Reverse)
+///   7 freed_halls (Bit 0: Reverse Hall 1 The Loosed River cleared)
+@export("torus_sheet_info")
+pub fn torus_sheet_info(handle: u64, mut out: [f32]) -> u32 {
+    if out.len() < TORUS_SHEET_INFO_LEN { return 0 }
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    globe.atlas.sync_through()
+    let check = globe.atlas.can_flip()
+    out[0] = globe.atlas.active_sheet.to_f32()
+    out[1] = globe.atlas.sheets.len().to_f32()
+    out[2] = flag(globe.atlas.reverse_unlocked())
+    out[3] = flag(check.0)
+    out[4] = check.1.to_f32()
+    out[5] = check.2.to_f32()
+    out[6] = globe.atlas.through.pin_flags.to_f32()
+    out[7] = globe.atlas.through.freed_halls.to_f32()
+    TORUS_SHEET_INFO_LEN.to_u32()
+}
+
+/// Executes a Book-Turn onto the opposite sheet if unlocked and mirrored ground is walkable. Returns 1 if flipped, 0 if refused.
+@export("torus_flip_sheet")
+pub fn torus_flip_sheet(handle: u64) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    if globe.atlas.flip() { 1 } else { 0 }
+}
+
+/// Switches the active sheet directly without Book-Turn validation (used for Save v2 restore and cross-sheet Tapestry Map fast travel).
+@export("torus_select_sheet")
+pub fn torus_select_sheet(handle: u64, sheet_id: u32) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    if sheet_id.to_u64() >= globe.atlas.sheets.len() { return 0 }
+    globe.atlas.active_sheet = sheet_id
+    globe.atlas.sync_through()
+    1
+}
+
+/// Compact 32x24 occupancy map of any sheet for the Tapestry Map Vellum Peek:
+/// 0 = void, 1 = land, 2 = water, 3 = hall/star/spire, 4 = eyelet.
+@export("torus_read_sheet_overlay")
+pub fn torus_read_sheet_overlay(handle: u64, sheet_id: u32, mut out: [u8]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    if sheet_id.to_u64() >= globe.atlas.sheets.len() { return 0 }
+    let w = globe.atlas.sheets[sheet_id.to_u64()].world
+    let area = w.area()
+    if out.len() < area { return 0 }
+    for i in 0..area {
+        out[i] = match w.ground[i] {
+            VOID => 0u8
+            WATER => 2u8
+            EXIT | SANCTUARY | SPIRE | OBELISK => 3u8
+            EYELET => 4u8
+            _ => 1u8
+        }
+    }
+    area.to_u32()
 }
 
 // ---- What is saved: where everything stands, and which clouds have parted ----
@@ -431,17 +621,25 @@ pub fn Journey.read(mut j: Journey, data: [u8]) -> bool {
     if data[2] < 1 || data[2] > 3 { return false }
     let body = data.len() - 2
     if checksum(data, body).to_u64() != take(data, body) { return false }
-    // Either it is from this very world, or this is the Atlas and it is from the Atlas as an earlier phase drew it.
+    // Either it is from this very world, or this is the Atlas/Obverse and it is from an earlier phase.
+    let saved_mark = take(data, 4)
     let own = j.world.mark()
-    let foreign = take(data, 4) != own
-    let first = folded_world()
-    let earlier = first.mark()
-    if old && take(data, 4) != MARK_OF_PHASE_3 || !old && foreign && take(data, 4) != earlier { return false }
-    if (old || foreign) && own != earlier && own != atlas_world().mark() { return false }
-    if (data[2] == 3) != (!old && !foreign && j.claimed.len() > 0) { return false }
-    let since = old || foreign
-    let things = if since { first.things.len() } else { j.world.things.len() }
-    let conches = if since { first.conches.len() } else { j.heard.len() }
+    let foreign = saved_mark != own
+    let p4 = folded_world()
+    let p10 = atlas_world()
+    let from_p4 = !old && foreign && saved_mark == p4.mark()
+    let from_p10 = !old && foreign && saved_mark == p10.mark()
+    // That of Phase 11A has all that this one has, in the same order: only the walkways are new.
+    let p11a = phase_11a_world().mark()
+    let from_p11a = !old && foreign && saved_mark == p11a
+    if old && saved_mark != MARK_OF_PHASE_3 || !old && foreign && !from_p4 && !from_p10 && !from_p11a { return false }
+    if from_p11a && own != obverse_world().mark() { return false }
+    if (old || foreign) && own != p4.mark() && own != p10.mark() && own != p11a && own != obverse_world().mark() { return false }
+    if from_p10 && data[2] != 3 { return false }
+    if (data[2] == 3) != (from_p10 || from_p11a || (!old && !foreign && j.claimed.len() > 0)) { return false }
+    let since = old || foreign && !from_p11a
+    let things = if from_p10 { p10.things.len() } else if since { p4.things.len() } else { j.world.things.len() }
+    let conches = if from_p10 { p10.conches.len() } else if since { p4.conches.len() } else { j.heard.len() }
     let marks = SAVE_HEAD + things * 2
     let shells = marks + bridges + (if old { STARS_OF_PHASE_3 } else { 0 })
     let stones = shells + conches
@@ -452,12 +650,14 @@ pub fn Journey.read(mut j: Journey, data: [u8]) -> bool {
     if !old && (body < rooms + 2 || body != rooms + 2 + take(data, rooms) * 2) { return false }
     let place = j.world.start()
     place.unsealed = j.place.unsealed
+    place.granted = j.place.granted
     place.at = take(data, 6)
     for i in 0..things { place.things[i] = take(data, SAVE_HEAD + i * 2) }
     for i in 0..bridges { place.turned[i] = data[marks + i] == 1 }
     if !j.world.can_be(place) { place.at = j.world.home }
     if !j.world.can_be(place) { place = j.world.start() }
     place.unsealed = j.place.unsealed
+    place.granted = j.place.granted
     j.place = place.clone()
     j.shown = place
     j.scenes = []
@@ -509,16 +709,42 @@ pub fn World.can_be(w: World, s: Place) -> bool {
 pub fn torus_save(handle: u64, mut out: [u8]) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    let file = globe.journey.write()
+    let file = globe.atlas.sheets[globe.atlas.active_sheet.to_u64()].write()
     if out.len() < file.len() { return 0 }
     for i in 0..file.len() { out[i] = file[i] }
     file.len().to_u32()
 }
 
-/// Returns 1, or 0 for a bad handle or bytes that do not fit this world, which changes nothing.
+/// Returns 1, or 0 for a bad handle or bytes that do not fit the active sheet, which changes nothing.
 @export("torus_restore")
 pub fn torus_restore(handle: u64, data: [u8]) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
     defer { std.hot.box_put<Globe>(handle, move globe) }
-    if globe.journey.read(data) { 1 } else { 0 }
+    let idx = globe.atlas.active_sheet.to_u64()
+    let ok = globe.atlas.sheets[idx].read(data)
+    globe.atlas.sync_through()
+    if ok { 1 } else { 0 }
+}
+
+/// Saves any specific sheet (`0 = Obverse`, `1 = Reverse`) as its `TP` bytes.
+@export("torus_save_sheet")
+pub fn torus_save_sheet(handle: u64, sheet_id: u32, mut out: [u8]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    if sheet_id.to_u64() >= globe.atlas.sheets.len() { return 0 }
+    let file = globe.atlas.sheets[sheet_id.to_u64()].write()
+    if out.len() < file.len() { return 0 }
+    for i in 0..file.len() { out[i] = file[i] }
+    file.len().to_u32()
+}
+
+/// Restores any specific sheet (`0 = Obverse`, `1 = Reverse`) from its `TP` bytes and re-syncs `ThroughState`.
+@export("torus_restore_sheet")
+pub fn torus_restore_sheet(handle: u64, sheet_id: u32, data: [u8]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    if sheet_id.to_u64() >= globe.atlas.sheets.len() { return 0 }
+    let ok = globe.atlas.sheets[sheet_id.to_u64()].read(data)
+    globe.atlas.sync_through()
+    if ok { 1 } else { 0 }
 }

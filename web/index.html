@@ -49,18 +49,66 @@
     #biome[data-land="02"] { background: linear-gradient(90deg, #e9dcbd 45%, #c5e6e0 55%); color: #37503c; }
     #biome[data-land="0123"] { background: linear-gradient(90deg, #e9dcbd 20%, #f0c9a0 40%, #c5e6e0 65%, #f3dfb0 90%); color: #3c3f33; }
     #settings { display: flex; gap: 8px; }
-    #ribbon { display: flex; flex-direction: column; gap: 6px; }
-    #ribbon div { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
-    #ribbon div + div, #ribbon h3 { padding-top: 6px; border-top: 1px solid var(--line); }
-    #ribbon .wide { grid-template-columns: repeat(4, 1fr); }
-    #ribbon .wide button { font-size: 15.500px; }
-    #ribbon h3, #shelf h3 { margin: 4px 0 0; font: 600 14px/1.3 Georgia, serif; color: var(--gold); }
-    #ribbon button { position: relative; min-width: 40px; padding: 4px; box-shadow: none; font: 600 17px Georgia, serif; }
-    #ribbon button:disabled { border-style: dashed; background: none; }
+    #shelf h3 { margin: 4px 0 0; font: 600 14px/1.3 Georgia, serif; color: var(--gold); }
+    #ribbon .sheet { display: grid; gap: 5px; }
+    #ribbon h3 { display: flex; align-items: center; gap: 7px; margin: 8px 0 0; font: 600 15px/1.3 Georgia, serif; color: #5a3d0c; }
+    #ribbon h3 small { margin-left: auto; color: var(--soft); font: 600 13px/1 "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+    #ribbon h3 i { width: 10px; height: 10px; border-radius: 3px; background: #cdb98c; }
+    #ribbon [data-land="1"] i { background: #d9743a; } #ribbon [data-land="2"] i { background: #4ba398; } #ribbon [data-land="3"] i { background: #6d5a35; }
+    #ribbon .side { margin: 4px 0 0; padding-top: 8px; border-top: 1px solid var(--line); color: var(--gold); font-size: 13px; letter-spacing: 0.04em; }
+    #ribbon .sheet p { color: #8b2f25; font-size: 13px; line-height: 1.3; }
+    #ribbon .sheet div { display: grid; gap: 4px; }
+    #ribbon button { position: relative; display: grid; grid-template-columns: 58px minmax(0, 1fr); justify-content: stretch; gap: 0 8px; min-height: 44px; padding: 4px 10px; border-radius: 9px; box-shadow: none; text-align: left; white-space: normal; }
+    #ribbon button b { grid-row: span 2; font: 600 15px/1.2 Georgia, serif; color: var(--gold); }
+    #ribbon button span { font: 600 14.5px/1.25 Georgia, serif; }
+    #ribbon button small { color: #1f6a45; font-size: 12px; line-height: 1.3; }
+    #ribbon .done { background: #ffefc6; border-color: #d9ab4e; }
+    #ribbon .done small { color: #7a5205; }
+    #ribbon [aria-disabled="true"] { border-style: dashed; background: none; color: #5d6675; }
+    #ribbon [aria-disabled="true"] small { color: #8b2f25; }
+    #ribbon [aria-disabled="true"] b { color: #5d6675; }
     #ribbon [aria-current] { background: #23344f; color: #ffe7ae; }
-    #ribbon [aria-current]:hover { background: #2d4467; }
-    #ribbon .done::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 16px; height: 3px; margin-left: -8px; border-radius: 2px; background: #c8922e; }
-    #drawer { position: absolute; top: 72px; right: var(--side); display: grid; gap: 10px; width: 320px; max-width: calc(100% - 20px); max-height: calc(100% - 150px); overflow: auto; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 14px; background: rgb(255 250 238 / 0.97); box-shadow: 0 10px 40px rgb(35 52 79 / 0.3); animation: settle 0.18s ease-out; }
+    #ribbon [aria-current] :is(b, small) { color: #ffe7ae; }
+    .nudge { animation: nudge 0.3s ease-in-out; }
+    @keyframes nudge { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+    /* The map: one sheet, whole, that never moves. */
+    #atlas-map { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: radial-gradient(120% 100% at 50% 40%, #fbf1d6 0%, #f1dfb6 65%, #d9bd86 100%); color: #3b2c14; outline: none; animation: dawn 0.18s ease-out; }
+    #atlas-map header { display: flex; align-items: center; gap: 8px; }
+    #atlas-map header div { flex: 1; min-width: 0; }
+    #atlas-map h2 { margin: 0; font: 600 23px/1.15 Georgia, serif; color: #5a3d0c; }
+    #atlas-map header p { margin: 1px 0 0; color: #6b5429; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+    #atlas-map header button { box-shadow: none; }
+    #chart { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; touch-action: manipulation; }
+    #plate { position: relative; border-radius: 6px; background: #f8ecca; box-shadow: 0 0 0 1px #b79a5f, 0 6px 26px rgb(70 50 20 / 0.28); }
+    #plate canvas { pointer-events: none; touch-action: auto; }
+    #nodes { position: absolute; inset: 0; }
+    #plate .node { position: absolute; min-width: 0; min-height: 0; margin: 0; padding: 0; gap: 2px; transform: translate(-50%, -50%); border: 1.5px solid #46709c; border-radius: 13px; background: #fff; color: #1d3f66; box-shadow: 0 1px 4px rgb(50 35 10 / 0.4); font: 700 13px/1 Georgia, serif; font-variant-numeric: tabular-nums; }
+    #plate .small .node, #plate.small .node { font-size: 10.5px; border-width: 1px; }
+    #plate .node.open { background: linear-gradient(180deg, #ffffff, #e3f1ff); border-color: #2f6fb0; }
+    #plate .node.awake { background: linear-gradient(180deg, #ffe493, #f6b83a); border-color: #94600a; color: #4a2f00; box-shadow: 0 0 0 2px rgb(255 214 110 / 0.7), 0 1px 5px rgb(120 80 0 / 0.5); }
+    #plate .node.locked { background: #c9c2b2; border-style: dashed; border-color: #6e6758; color: #4c473b; box-shadow: none; }
+    #plate .node.locked::after { content: ""; position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border: 1.5px solid #f8ecca; border-radius: 50%; background: #a33a2c; }
+    #plate.small .node.locked::after { top: -3px; right: -3px; width: 6px; height: 6px; border-width: 1px; }
+    #plate .node.vault { border-radius: 7px; border-width: 2px; }
+    #plate .node svg { width: 19px; height: 19px; stroke-width: 3.6; }
+    #plate.small .node svg { width: 12px; height: 12px; stroke-width: 4.5; }
+    #plate .node.spire { border-color: #23344f; border-radius: 50%; background: #23344f; color: #ffe7ae; }
+    #plate .node.mystery { box-shadow: 0 0 0 3px rgb(138 85 220 / 0.75); }
+    #plate .node:hover { z-index: 1; filter: brightness(1.07); }
+    #plate .node:focus { z-index: 2; outline: 3px solid #1f5fae; outline-offset: 2px; }
+    #you { position: absolute; width: 14px; height: 14px; margin: -7px; border: 3px solid #fff; border-radius: 50%; background: #c02a86; box-shadow: 0 0 0 2px #7d1253, 0 2px 6px rgb(35 20 40 / 0.6); pointer-events: none; z-index: 3; }
+    #plate.small + #you, #plate.small #you { width: 10px; height: 10px; margin: -5px; border-width: 2px; }
+    #atlas-map footer { display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; }
+    #card { flex: 1; min-width: 0; min-height: 54px; padding: 6px 14px 7px; border: 1px solid #b79a5f; border-left: 5px solid #8d7347; border-radius: 6px 12px 12px 6px; background: #fffaf0; }
+    #card b { display: block; font: 600 17px/1.25 Georgia, serif; }
+    #card span { font-size: 14px; line-height: 1.3; }
+    #card[data-state="awake"] { border-left-color: #d9981a; } #card[data-state="open"] { border-left-color: #2f6fb0; } #card[data-state="locked"] { border-left-color: #a33a2c; }
+    #card[data-state="locked"] span { color: #8b2f25; }
+    #legend { display: flex; flex-wrap: wrap; gap: 4px 14px; max-width: 330px; margin: 0; padding: 0; color: #5d4720; font-size: 12.5px; list-style: none; }
+    #legend li { display: flex; align-items: center; gap: 5px; }
+    #legend i { width: 12px; height: 12px; border: 1.5px solid #2f6fb0; border-radius: 50%; background: #e3f1ff; }
+    #legend .awake { border-color: #94600a; background: #f6b83a; } #legend .locked { border: 1.5px dashed #6e6758; background: #c9c2b2; } #legend .self { border-color: #7d1253; background: #c02a86; }
+    #drawer { position: absolute; top: 72px; right: var(--side); display: grid; gap: 10px; width: 360px; max-width: calc(100% - 20px); max-height: calc(100% - 150px); overflow: auto; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 14px; background: rgb(255 250 238 / 0.97); box-shadow: 0 10px 40px rgb(35 52 79 / 0.3); animation: settle 0.18s ease-out; }
     #drawer h2 { margin: 0; font: 600 19px/1.2 Georgia, serif; }
     #drawer p { margin: 0; color: var(--soft); font-size: 14px; }
     #toggle-lines { justify-content: space-between; width: 100%; box-shadow: none; font-size: 14px; }
@@ -88,7 +136,7 @@
     #journal.news::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #e0941f; }
     @keyframes news { 50% { box-shadow: 0 0 0 6px rgb(240 165 50 / 0.42), 0 2px 8px rgb(35 52 79 / 0.14); } }
     @keyframes settle { from { opacity: 0; transform: translateY(8px); } }
-    [aria-pressed="true"]:is(#map, #view) { background: #23344f; color: #ffe7ae; }
+    [aria-pressed="true"]:is(#vellum-peek, #view) { background: #23344f; color: #ffe7ae; }
     #mist { position: absolute; inset: 0; opacity: 0; pointer-events: none;
       background:
         radial-gradient(ellipse 68% 62% at 50% 50%, rgb(255 251 240 / 0.08) 0%, rgb(246 234 210 / 0.58) 54%, rgb(216 230 246 / 0.94) 84%, rgb(250 245 234 / 0.98) 100%),
@@ -131,22 +179,20 @@
     #act-finale:hover:not(:disabled) { background: #fff; }
     #act-finale svg { fill: #9b66ee; stroke: #5a2da8; stroke-width: 1; }
     #act-finale:not([hidden]) ~ #hint { bottom: calc(var(--bar, 60px) + 144px); }
-    #pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-    #pins button { position: absolute; left: 0; top: 0; min-width: 34px; min-height: 30px; margin: -38px 0 0 -17px; padding: 1px 6px; border-radius: 15px; font: 600 14px Georgia, serif; }
-    #pins button.awake { border-color: #c8922e; background: #ffe6a8; color: #5d3e06; }
-    #pins button.asleep { border-color: #d77f73; background: #ffe5df; color: #7c2d24; }
-    #pins button.spire { border-color: #23344f; background: #23344f; color: #ffe7ae; }
-    #pins i { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px; border: 3px solid #fff; border-radius: 50%; background: #1f5fae; box-shadow: 0 0 0 2px rgb(31 95 174 / 0.6), 0 2px 8px rgb(35 52 79 / 0.6); }
-    #anti-status { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 4px; margin: -12px 0 0 20px; padding: 3px 7px; border: 1px solid rgb(150 116 58 / 0.45); border-radius: 999px; background: rgb(255 250 238 / 0.92); box-shadow: 0 2px 8px rgb(35 52 79 / 0.22); pointer-events: none; font: 600 11px/1 "Segoe UI", system-ui, sans-serif; color: #4b3813; }
-    #anti-status .dot { position: static; width: 7px; height: 7px; margin: 0; border: 1px solid rgb(80 60 30 / 0.45); border-radius: 50%; background: rgb(180 165 140 / 0.35); box-shadow: none; }
-    #anti-status .dot.lit[data-land="0"] { background: #e0a125; border-color: #9e6b0c; }
-    #anti-status .dot.lit[data-land="1"] { background: #e06a24; border-color: #8f3c0e; }
-    #anti-status .dot.lit[data-land="2"] { background: #26a89c; border-color: #135e58; }
-    #anti-status .dot.lit[data-land="3"] { background: #4a78c2; border-color: #24457a; }
-    #anti-status .gate { position: static; width: 7px; height: 7px; margin: 0 0 0 1px; border: 1px solid rgb(140 24 28 / 0.55); border-radius: 1px; background: rgb(180 50 50 / 0.16); transform: rotate(45deg); box-shadow: none; }
-    #anti-status .gate.lit { background: #c92a2a; border-color: #7d1515; }
-    #anti-status .gate.need { background: #ff4d4d; animation: twinkle 1.2s ease-in-out infinite; }
-    #anti-status .obs { margin-left: 3px; color: #5b2f9e; font-variant-numeric: tabular-nums; }
+    #page-turn { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; transform-origin: center center; backface-visibility: hidden; box-shadow: 0 0 40px rgb(20 26 48 / 0.55); }
+    #page-turn.folding { animation: pageTurn 0.45s cubic-bezier(0.32, 0.04, 0.24, 1) forwards; }
+    @keyframes pageTurn {
+      0% { transform: perspective(1400px) rotateY(0deg) scale(1); opacity: 1; filter: brightness(1); }
+      48% { transform: perspective(1400px) rotateY(86deg) scale(0.92); opacity: 0.94; filter: brightness(0.76); }
+      100% { transform: perspective(1400px) rotateY(90deg) scale(0.88); opacity: 0; filter: brightness(0.6); }
+    }
+    body.page-snap #island { animation: pageSnap 0.22s ease-out; }
+    @keyframes pageSnap {
+      0%, 100% { transform: scale(1); }
+      35% { transform: scale(0.988) translateX(-4px); }
+      70% { transform: scale(0.994) translateX(3px); }
+    }
+    #turn-page[data-sheet="1"] { background: #1f2442; color: #f6dc9b; border-color: #9e7e46; }
     #whisper { position: absolute; left: var(--side); bottom: calc(var(--bar, 60px) + 34px); width: 350px; max-width: calc(100% - 2 * var(--side)); padding: 14px 16px 8px 18px; border: 1px solid var(--line); border-left: 4px solid #5aa89c; border-radius: 4px 14px 14px 4px; background: rgb(255 250 238 / 0.95); box-shadow: 0 6px 24px rgb(35 52 79 / 0.24); animation: settle 0.7s ease-out; }
     #whisper[data-speaker="vesper"] { border-left-color: #c8922e; }
     #whisper[data-speaker="mason"] { border-left-color: #d9601a; }
@@ -226,10 +272,8 @@
     #won.secret { border-color: #7a46c8; box-shadow: 0 0 0 4px rgb(160 110 235 / 0.28), 0 10px 40px rgb(35 52 79 / 0.32); }
     #won.secret h2 { color: #5b2f9e; }
     #won #more { margin: -8px 0 13px; color: #6a3cb4; font-weight: 600; }
-    #ribbon .mystery::before, #ribbon .claimed::before { content: ""; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; transform: rotate(45deg); background: #7a46c8; }
+    #ribbon .mystery::before, #ribbon .claimed::before { content: ""; position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; transform: rotate(45deg); background: #7a46c8; }
     #ribbon .mystery::before { background: none; border: 2px solid #7a46c8; animation: twinkle 1.900s ease-in-out infinite; }
-    #pins button.vault { min-height: 32px; border-width: 2px; border-radius: 9px; font-variant-numeric: tabular-nums; }
-    #pins button.mystery { border-color: #7a46c8; box-shadow: 0 0 0 3px rgb(150 100 230 / 0.45); }
     #page .part { margin-top: 4px; padding-top: 14px; border-top: 2px solid #c9962f !important; font: 600 20px/1.2 Georgia, serif; color: #8a5a0c; }
     #page .part + li { border-top: 0; padding-top: 0; }
     #page .sight { padding-left: 16px; border-left: 3px solid #e0a125; margin-bottom: 14px; padding-bottom: 2px; padding-top: 0; border-top: 0; }
@@ -297,17 +341,23 @@
       #sky .star { width: 158px; margin-left: -79px; }
       #sky.dense .star { width: 146px; margin-left: -73px; padding-inline: 0; }
       #sky span { font-size: 16.500px; }
+      #atlas-map { gap: 6px; padding-inline: 6px; }
+      #atlas-map h2 { font-size: 18px; }
+      #atlas-map header { gap: 5px; padding-left: 4px; }
+      #atlas-map header button { padding-inline: 9px; gap: 4px; font-size: 13px; }
+      #legend { display: none; }
+      #card { min-height: 66px; }
       #book h2 { font-size: 20px; }
       #book header { padding-left: 16px; }
     }
     @media (max-width: 400px) { :is(#tools, #charts) svg { display: none; } #plaque p { gap: 2px 8px; } #biome { padding-inline: 7px; font-size: 12px; } }
     @media (max-height: 480px) { #won { top: 6px; } #hint { display: none; } }
-    @media (prefers-reduced-motion: reduce) { #won, #reflect, #act, #whisper, #book, #drawer, #journal.news, #shared, #notice, #sanctum, #sky :is(.speck, em), #ribbon .mystery::before, .web .insight.fresh, #crest, body.solving #settings, body.solving #tools, body.solving #view { animation: none; transition: none; } }
+    @media (prefers-reduced-motion: reduce) { .nudge, #atlas-map, #won, #reflect, #act, #whisper, #book, #drawer, #journal.news, #shared, #notice, #sanctum, #sky :is(.speck, em), #ribbon .mystery::before, .web .insight.fresh, #crest, body.solving #settings, body.solving #tools, body.solving #view { animation: none; transition: none; } }
   </style>
 </head>
 <body>
   <canvas id="island" tabindex="0" aria-label="The world. Walk with the arrow keys, or press a cell to go there."></canvas>
-  <div id="pins" hidden></div>
+  <canvas id="page-turn" aria-hidden="true" hidden></canvas>
   <div id="badges" aria-hidden="true"></div>
   <div id="crest" aria-hidden="true"><svg viewBox="0 0 48 48"></svg><span></span></div>
   <div id="mist" aria-hidden="true"></div>
@@ -346,15 +396,16 @@
     </div>
     <div id="cast" role="group" aria-label="Companions"></div>
     <div id="charts">
+      <button type="button" id="turn-page" title="T: turn the page between Obverse and Reverse" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H4zM20 5h-6a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h7z"/></svg><span>Turn Page</span></button>
       <button type="button" id="journal" title="J" aria-expanded="false" aria-controls="book"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.500h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8h6"/></svg><span>Journal</span></button>
-      <button type="button" id="map" title="M" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.500l6-2 6 2 6-2v13l-6 2-6-2-6 2zM9 4.500v13M15 6.500v13"/></svg><span>Map</span></button>
+      <button type="button" id="map" title="M" aria-expanded="false" aria-controls="atlas-map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.500l6-2 6 2 6-2v13l-6 2-6-2-6 2zM9 4.500v13M15 6.500v13"/></svg><span>Map</span></button>
     </div>
   </footer>
   <div id="notice" role="status" hidden><p id="news"></p><button type="button" id="dismiss" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <aside id="whisper" role="status" hidden><p id="words"></p><footer><span id="speaker">Master Orin, to Vesper</span><button type="button" id="hush" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></footer></aside>
   <aside id="drawer" aria-label="Rooms and the Classic Atlas" hidden>
     <h2>Rooms</h2>
-    <p>Any that you have stood before is open to you from here.</p>
+    <p>One press goes to a star and right into its room. What is shut says what opens it.</p>
     <nav id="ribbon" aria-label="Rooms"></nav>
     <button type="button" id="toggle-lines" aria-pressed="true"><span>Companion Lines</span><strong id="lines-state">On</strong></button>
     <section id="shelf" aria-labelledby="shelf-title">
@@ -369,6 +420,19 @@
     </nav>
     <input type="file" id="bringing" accept=".fold,.foldpack" multiple hidden>
   </aside>
+  <section id="atlas-map" role="dialog" aria-modal="true" aria-labelledby="atlas-title" tabindex="-1" hidden>
+    <header>
+      <div><h2 id="atlas-title">The World, Entire</h2><p id="atlas-count"></p></div>
+      <button type="button" id="vellum-peek" aria-pressed="false" title="V: the other side of the page shows through" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 3v18"/></svg><span>Vellum Peek</span></button>
+      <button type="button" id="atlas-turn" title="T: look at the other side of the page" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H4zM20 5h-6a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h7z"/></svg><span>Reverse</span></button>
+      <button type="button" id="atlas-shut" aria-label="Close the map" title="M or Esc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </header>
+    <div id="chart"><div id="plate"><canvas id="chart-land" aria-hidden="true"></canvas><canvas id="chart-peek" aria-hidden="true" hidden></canvas><div id="nodes" role="group" aria-label="Stars and Sanctuaries"></div><i id="you" aria-hidden="true"></i></div></div>
+    <footer>
+      <div id="card" role="status"><b id="card-name"></b><span id="card-status"></span></div>
+      <ul id="legend"><li><i class="awake"></i>Awake</li><li><i></i>Available</li><li><i class="locked"></i>Locked</li><li><i class="self"></i>Vesper</li><li>A, B … edges that meet</li></ul>
+    </footer>
+  </section>
   <div id="sanctum" role="dialog" aria-labelledby="sanctum-name" hidden>
     <section id="parchment">
       <header><div><h2 id="sanctum-name"></h2><p id="sanctum-count"></p></div><button type="button" id="sanctum-shut" aria-label="Back to the world" title="Esc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
@@ -385,26 +449,28 @@
   <p id="aloud" class="aloud" role="status"></p>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=38",
-    "./fold_file.js": "./fold_file.js?v=38",
-    "./gl_animator.js": "./gl_animator.js?v=38",
-    "./gl_camera.js": "./gl_camera.js?v=38",
-    "./gl_folded.js": "./gl_folded.js?v=38",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=38",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=38",
-    "./gl_gltf.js": "./gl_gltf.js?v=38",
-    "./gl_math.js": "./gl_math.js?v=38",
-    "./gl_meshes.js": "./gl_meshes.js?v=38",
-    "./gl_shaders.js": "./gl_shaders.js?v=38",
-    "./gl_torus.js": "./gl_torus.js?v=38",
-    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=38",
-    "./journal_folded.js": "./journal_folded.js?v=38",
-    "./overworld.js": "./overworld.js?v=38",
-    "./packs/manifest.js": "./packs/manifest.js?v=38",
-    "./room_play.js": "./room_play.js?v=38",
-    "./sanctuary.js": "./sanctuary.js?v=38",
-    "./story.js": "./story.js?v=38"
+    "./atlas_map.js": "./atlas_map.js?v=40",
+    "./audio.js": "./audio.js?v=40",
+    "./fold_file.js": "./fold_file.js?v=40",
+    "./gl_animator.js": "./gl_animator.js?v=40",
+    "./gl_camera.js": "./gl_camera.js?v=40",
+    "./gl_folded.js": "./gl_folded.js?v=40",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=40",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=40",
+    "./gl_gltf.js": "./gl_gltf.js?v=40",
+    "./gl_math.js": "./gl_math.js?v=40",
+    "./gl_meshes.js": "./gl_meshes.js?v=40",
+    "./gl_shaders.js": "./gl_shaders.js?v=40",
+    "./gl_torus.js": "./gl_torus.js?v=40",
+    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=40",
+    "./journal_folded.js": "./journal_folded.js?v=40",
+    "./overworld.js": "./overworld.js?v=40",
+    "./packs/manifest.js": "./packs/manifest.js?v=40",
+    "./room_play.js": "./room_play.js?v=40",
+    "./sanctuary.js": "./sanctuary.js?v=40",
+    "./save.js": "./save.js?v=40",
+    "./story.js": "./story.js?v=40"
   } }</script>
-  <script type="module" src="./folded.js?v=38" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./folded.js?v=40" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

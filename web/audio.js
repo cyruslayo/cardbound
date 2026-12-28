@@ -378,6 +378,7 @@ export class Foley {
   #scape = null;
   #spirit = 0;
   #land = 0;
+  #sheet = 0;
   #lastBeamStrike = 0;
   muted = false;
   mode = "full";
@@ -413,6 +414,7 @@ export class Foley {
       this.#scape = new this.#Scape(ctx, this.#coast);
       this.#scape.spirit = this.#spirit;
       if ("land" in this.#scape) this.#scape.land = this.#land;
+      if ("sheet" in this.#scape) this.#scape.sheet = this.#sheet;
       // It comes in slowly, as if a window had been opened.
       if (this.mode === "full") this.#coast.gain.setTargetAtTime(this.balance.coast, ctx.currentTime + 0.3, 2.2);
       const plan = () => ctx.state === "running" && this.mode === "full" && this.#scape.plan(ctx.currentTime + 1.6);
@@ -460,6 +462,25 @@ export class Foley {
     if (this.#scape && "land" in this.#scape) this.#scape.land = next;
   }
 
+  /** Sets the active Atlas sheet (0 Obverse, 1 Reverse) for subtle twilight voicing. */
+  setSheet(sheet) {
+    const next = sheet ? 1 : 0;
+    this.#sheet = next;
+    if (this.#scape && "sheet" in this.#scape) this.#scape.sheet = next;
+  }
+
+  /** Crisp tactile parchment-fold sweep for Book-Turn (~450 ms, <= 2200 Hz). */
+  playPageTurn() {
+    if (!this.#ctx || this.muted) return;
+    playPageTurn(this.#ctx, this.#effects, this.#ctx.currentTime);
+  }
+
+  /** Taut paper-snap when Book-Turn is blocked by Void/Water on the opposite sheet. */
+  playPageSnap() {
+    if (!this.#ctx || this.muted) return;
+    playPageSnap(this.#ctx, this.#effects, this.#ctx.currentTime);
+  }
+
   play(events, opts = undefined) {
     if (events && this.#ctx && !this.muted) this.#voice(this.#ctx, this.#effects, events, this.#ctx.currentTime, opts);
   }
@@ -495,7 +516,23 @@ export const DEEDS = { STEP: 1, BUMP: 2, PUSH: 4, HEAVE: 8, PHASE: 16, LAUNCH: 3
   // These two are the shell's own: down into a star, and up over the map.
   DIVE: 134217728, RISE: 268435456,
   // Together with WIN: the Cartographer claimed an Ancient Obelisk (disjoint from ECHO on bit 19).
-  SECRET_WIN: 536870912 };
+  SECRET_WIN: 536870912,
+  // Book-Turn across Obverse and Reverse sheets (bit 30).
+  FLIP_SHEET: 1073741824 };
+
+/** Tactile parchment page-turn sweep (~450 ms), strictly under the 2200 Hz warm ceiling. */
+export function playPageTurn(ctx, out, now = ctx.currentTime) {
+  rustle(ctx, out, now, { sweep: [380, 1480, 620], filter: "bandpass", q: 0.72, gain: 0.24, attack: 0.04, length: 0.34 });
+  rustle(ctx, out, now + 0.14, { sweep: [1850, 740], filter: "lowpass", q: 0.65, gain: 0.18, attack: 0.03, length: 0.24 });
+  tone(ctx, out, now + 0.32, { from: 146.8, to: 108, type: "triangle", gain: 0.09, attack: 0.014, length: 0.16 });
+  tone(ctx, out, now + 0.32, { from: 440, type: "sine", gain: 0.022, attack: 0.018, length: 0.28 });
+}
+
+/** Taut paper-snap when Book-Turn is refused over open sky/water on the opposite sheet. */
+export function playPageSnap(ctx, out, now = ctx.currentTime) {
+  rustle(ctx, out, now, { sweep: [1650, 620], filter: "lowpass", q: 0.85, gain: 0.22, attack: 0.012, length: 0.09 });
+  tone(ctx, out, now, { from: 210, to: 132, type: "triangle", gain: 0.11, attack: 0.012, length: 0.11 });
+}
 
 /** Soft crystal tone when a player move causes a beam to newly strike a wall, gate, mirror, or seal (<= 2200 Hz). */
 export function playBeamStrike(ctx, out, now = ctx.currentTime) {
@@ -676,11 +713,15 @@ export function playFolded(ctx, out, events, now = ctx.currentTime, opts = {}) {
 const BARS = [[43, 50, 55, 59, 62, 67], [40, 47, 55, 59, 64, 67], [48, 52, 55, 62, 64, 67], [50, 57, 62, 64, 66, 69]];
 /** Unfolded Dawn: warm D major-ninth voicings staying strictly within the 2200 Hz ceiling. */
 const MEADOW_DAWN_BARS = [[50, 57, 61, 64, 66, 69], [43, 50, 57, 59, 64, 66], [47, 54, 57, 61, 64, 66], [45, 52, 57, 61, 64, 69]];
+/** Reverse twilight-vellum voicing: D minor-9th / inverted underside picking, <= 2200 Hz. */
+const MEADOW_REV_BARS = [[50, 53, 57, 60, 64, 69], [46, 53, 57, 62, 65, 69], [43, 50, 53, 58, 62, 67], [45, 52, 55, 60, 64, 69]];
 const PICKING = [0, 3, 2, 4, 5, 3, 4, 2], MELODY = [71, 74, 76, 79, 78, 74, 71, 69];
+const REV_PICKING = [5, 2, 4, 1, 3, 0, 2, 4];
 const DAWN_MELODY = [69, 73, 74, 76, 78, 74, 73, 69];
 
 /** Morning on an island: a soft breeze, and a guitar that picks slowly, with a harp now and then high above it.
- *  When `spirit >= 5` (Unfolded Dawn), shifts gently into serene warm major-ninth voicings and a soft dawn drone. */
+ *  When `spirit >= 5` (Unfolded Dawn), shifts gently into serene warm major-ninth voicings and a soft dawn drone.
+ *  When `sheet === 1` (Reverse), shifts into a twilight inverted minor-9th voicing under the 2200 Hz ceiling. */
 export class Meadow {
   #ctx;
   #out;
@@ -690,6 +731,7 @@ export class Meadow {
   #dawnAt = 0;
   spirit = 0;
   land = 0;
+  sheet = 0;
 
   constructor(ctx, out, begin = ctx.currentTime) {
     this.#ctx = ctx;
@@ -726,29 +768,30 @@ export class Meadow {
 
   /** Plans everything that begins before `until`. */
   plan(until) {
-    const dawn = this.spirit >= 5, sp = Math.max(0, Math.min(5, Math.floor(this.spirit))), land = this.land;
+    const rev = this.sheet === 1, dawn = !rev && this.spirit >= 5, sp = Math.max(0, Math.min(5, Math.floor(this.spirit))), land = this.land;
     if (this.#at < until - 4) this.#at = until - 0.5;
     if (this.#dawnAt < until - 14) this.#dawnAt = until - 0.5;
     while (this.#at < until) {
-      const bar = Math.floor(this.#beat / 8), step = this.#beat % 8, set = dawn ? MEADOW_DAWN_BARS : BARS, chord = set[bar % set.length], push = Math.random() * 0.018;
+      const bar = Math.floor(this.#beat / 8), step = this.#beat % 8, set = rev ? MEADOW_REV_BARS : dawn ? MEADOW_DAWN_BARS : BARS, chord = set[bar % set.length], push = Math.random() * 0.018;
       // Sparse rests at low spirit; breathes fuller as stars awaken.
       if (bar % 10 < (sp === 0 ? 6 : 8)) {
-        const note = chord[PICKING[step]];
-        const baseGain = step === 0 ? 0.064 : 0.040 + Math.random() * 0.010;
+        const pick = rev ? REV_PICKING : PICKING;
+        const note = chord[pick[step]];
+        const baseGain = step === 0 ? 0.058 : 0.036 + Math.random() * 0.010;
         // Scale density gently by spirit level while keeping the warm ambient RMS ceiling intact.
         if (sp >= 1 || step % 2 === 0) this.#string(this.#at + push, note, baseGain * (0.90 + sp * 0.025), land);
         if (sp >= 1 && step === 0) this.#root(this.#at + push, chord[0] - 12, land);
         if (sp >= 3 && step === 4) this.#harp(this.#at + push, note + 12, land === 2 ? 0.024 : 0.016);
         const tune = dawn ? DAWN_MELODY : MELODY;
-        if (sp >= 2 && bar % 2 === 1 && step % 4 === 2 && Math.random() < (0.45 + sp * 0.08)) this.#harp(this.#at + push, tune[(bar * 3 + step) % tune.length], land === 2 ? 0.030 : 0.024);
+        if (!rev && sp >= 2 && bar % 2 === 1 && step % 4 === 2 && Math.random() < (0.45 + sp * 0.08)) this.#harp(this.#at + push, tune[(bar * 3 + step) % tune.length], land === 2 ? 0.030 : 0.024);
       }
       this.#beat++;
-      this.#at += dawn ? 0.50 : 0.44;
+      this.#at += rev ? 0.54 : dawn ? 0.50 : 0.44;
     }
-    if (dawn || sp >= 4) {
+    if (rev || dawn || sp >= 4) {
       while (this.#dawnAt < until) {
-        const chord = (dawn ? MEADOW_DAWN_BARS : BARS)[Math.floor(this.#beat / 16) % 4];
-        this.#dawnPad(this.#dawnAt, chord.slice(0, dawn ? 5 : 4), dawn ? 0.0040 : 0.0030);
+        const chord = (rev ? MEADOW_REV_BARS : dawn ? MEADOW_DAWN_BARS : BARS)[Math.floor(this.#beat / 16) % 4];
+        this.#dawnPad(this.#dawnAt, chord.slice(0, dawn ? 5 : 4), rev ? 0.0034 : dawn ? 0.0040 : 0.0030);
         this.#dawnAt += 10.5;
       }
     }
