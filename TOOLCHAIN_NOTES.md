@@ -1026,6 +1026,35 @@ Side-by-side GPU frame times (Intel UHD 620, `EXT_disjoint_timer_query_webgl2`, 
 
 *\*Stage 2 clean spot-check also recorded Fresh Spire at `8.53 ms` (`1280×800`) / `8.92 ms` (`1920×1080`) and Unfolded Dawn at `11.31 ms` (`1280×800`) / `10.34 ms` (`1920×1080`); `15.08 ms` reflects Intel UHD 620 boost/thermal variance. Wrapped torus copies account for `told.tris` exceeding the `2,793`-tri single-copy landmark budget.*
 
+## Turning the Page: Multi-Sheet `Atlas`, Reverse & Wave 5 (Grand Phase 11A)
+
+- **Multi-sheet pure-Blood `Atlas` engine (`core/torus_world.blood`, `core/torus_rules.blood`, `core/torus_atlas.blood`, `core/torus_api.blood`, `core/package.blood`):**
+  - Wrapped `Journey` in `Atlas { sheets: [Obverse, Reverse], active_sheet, through: ThroughState { pin_flags, freed_halls } }`. Existing `torus_*` WASM exports operate transparently on `sheets[active_sheet]`, keeping `folded_world()` and `atlas_world()` untouched.
+  - Added `EYELET = 21` ground, `FLIP_SHEET` (bit 30, disjoint from `SECRET_WIN = 29`), Book-Turn mirror `x' = (32 - col) % 32`, Reverse unlock rule (`Room XII` awake AND `>= 24` Obverse stars, independent of secret Obelisks), and 7 new WASM exports (`torus_sheet_info`, `torus_flip_sheet`, `torus_bind_sheet_star`, `torus_read_sheet_overlay`, `torus_save_sheet`, `torus_restore_sheet`, `torus_select_sheet`).
+  - Added `obverse_world()` (reversible 2-cell `MIRROR_BACK` prism + Light Eyelet slot on `col 30` with fixed-boulder stepping-stone stops, `dead_ends == 0`) and `reverse_world()` (`32×24` Reverse Spire Island, Hall 1 `(16, 15)`, Antipode `(0, 0)`, disconnected East Island Hall 2 plinth `(27, 13)`, disconnected West Island with Light Eyelet `(2, 8)`, Crimson Gate `(3, 8)`, Conch #10 `(5, 7)`, Hall 3 plinth `(5, 10)`).
+  - Extended `PACK` format to **`v3`** (`6` bytes/star with `sheet` byte when any star targets `sheet > 0`; `constellation_01`–`04` remain byte-identical).
+- **Keyed Save `v2`, Reverse shaders, Page-Turn, Vellum Peek, State 2 & Reverse audio (`web/save.js`, `web/gl_*.js`, `web/overworld.js`, `web/folded.js`, `web/audio.js`, `web/story.js`, `web/journal_folded.js`):**
+  - `folded_atlas_v2` replaces brittle index-based `folded_atlas_v1` with stable prop IDs and lossless `v1 -> v2` migration (leaves `v1` untouched, flushes `v2` immediately on migration).
+  - `uSheet` uniform drives twilight-vellum Reverse lighting, deep indigo-ink sky/water/clouds, warm backlit amber pinholes, and underside stitch threads inside existing passes (zero new render passes, strictly one sheet drawn at a time via lazy `TorusRenderer.swapSheet()`).
+  - Added ~450 ms single-canvas perspective `#page-turn` transition (`T` / `Turn Page`), blocked paper-snap animation + tooltip, Tapestry Map `Vellum Peek` mirrored occupancy overlay, sheet-aware fast-travel pins, Conch #10 (`LETTERS[9]`), Reverse unlock whisper + 4 micro-moments (`rev1`–`rev4`), Landmark State 2 (`freed_halls & 1` departs Shoals Lighthouse `shore_skiff`), and Reverse twilight `Meadow` voicing + `playPageTurn` / `playPageSnap` foley (`<= 2200 Hz`, `0` clips).
+- **Constellation Wave 5 (`web/packs/constellation_05.foldpack`, `1,252` bytes, 12 rooms `LII`–`LXIII`):**
+  - Completes all 6 Obverse Sanctuaries to **6/6** (`57` Obverse stars) and opens Reverse Hall 1 *The Loosed River* (`6` Reverse stars) for **63 total Shrines**.
+  - Verified across all 5 constellations via `node tools/build_pack.mjs --all --check --no-tests` at `200,000` states.
+  - Full uncached **`BLOOD_NO_VERDICT_CACHE=1 blood test`** passed **`553/553`** (`executed=553`, `cached=0`, `failed=0`, `0` lint findings). Cache query versions bumped to `?v=39` (`index.html`, `studio.html`).
+
+Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webgl2`, median ms; `p10` in parentheses):
+
+| Scene | Resolution | Phase 10 (`e5fcd9d`) | Phase 11A (`?v=39`) |
+| --- | --- | --- | --- |
+| Obverse Fresh Spire | `1280×800` | 10.64 ms | **5.92 ms** (`p10 5.49`) |
+| Obverse Fresh Spire | `1920×1080` (`1536×864`) | 15.08 ms | **7.93 ms** (`p10 6.71`) |
+| Obverse Dawn (+State 2) | `1280×800` | 13.78 ms | **6.05 ms** (`p10 5.65`) |
+| Obverse Dawn (+State 2) | `1920×1080` (`1536×864`) | 13.44 ms | **8.03 ms** (`p10 6.77`) |
+| Reverse Spire | `1280×800` | — | **3.55 ms** (`p10 2.76`) |
+| Reverse Spire | `1920×1080` (`1536×864`) | — | **4.98 ms** (`p10 4.41`) |
+| Room `LXIII` (*The Loosed River*) | `1280×800` | — | **4.71 ms** (`p10 4.39`) |
+| Room `LXIII` (*The Loosed River*) | `1920×1080` (`1632×918`) | — | **7.48 ms** (`p10 6.91`) |
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.

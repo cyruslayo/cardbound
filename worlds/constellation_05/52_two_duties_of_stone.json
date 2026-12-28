@@ -1,0 +1,46 @@
+{
+  "numeral": "LII",
+  "slot": 51,
+  "title": "Two Duties of Stone",
+  "sanctuary": "The Paper Sanctuary",
+  "sheet": 0,
+  "epiphany": "A pushable stone holds a plate or shades a Shadow Seal—folding the flap shifts which job it performs.",
+  "front": [
+    "_____.____",
+    ".C.B.p.=uX",
+    "....#.....",
+    "_____s____",
+    "__________"
+  ],
+  "lands": [
+    "0000010000",
+    "0000000000",
+    "0000100000",
+    "0000010000",
+    "0000000000"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "__",
+      "..",
+      "__",
+      "__",
+      "__"
+    ],
+    "lands": [
+      "00",
+      "00",
+      "00",
+      "00",
+      "00"
+    ]
+  },
+  "lamps": [
+    { "at": [5, 0], "colour": "gold", "way": "south" }
+  ],
+  "ablations": [],
+  "allowed_dead_ends": 25,
+  "dead_end_note": "Pushing the stone past the plate into the corner requires Undo (immediately obvious).",
+  "star": { "col": 21, "row": 4, "land": 0, "sheet": 0 }
+}

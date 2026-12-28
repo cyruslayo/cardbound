@@ -1,0 +1,28 @@
+{
+  "numeral": "LIII",
+  "slot": 52,
+  "title": "Doubled Noon",
+  "sanctuary": "The Prism Sanctuary",
+  "sheet": 0,
+  "epiphany": "A Silver Standing Mirror sends a Gold beam straight back along itself, illuminating mist from both ends.",
+  "front": [
+    "_________",
+    ".C.m.|~X.",
+    "_________",
+    "_________",
+    "_________"
+  ],
+  "lands": [
+    "111111111",
+    "111122321",
+    "111111111",
+    "111111111",
+    "111111111"
+  ],
+  "lamps": [
+    { "at": [0, 1], "colour": "gold", "way": "east" }
+  ],
+  "bolted": [[5, 1]],
+  "ablations": ["silver"],
+  "star": { "col": 11, "row": 13, "land": 1, "sheet": 0 }
+}

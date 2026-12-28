@@ -1,0 +1,27 @@
+{
+  "numeral": "LVI",
+  "slot": 55,
+  "title": "Drifting Eclipse",
+  "sanctuary": "The Crimson Court",
+  "sheet": 0,
+  "epiphany": "Sailing aboard a Cedar Drift-Raft turns your own body into a moving shadow that eclipses a Shadow Seal mid-voyage.",
+  "front": [
+    "_______.____",
+    ".CR>>>>~uX__",
+    "_______.____",
+    "_______s____",
+    "____________"
+  ],
+  "lands": [
+    "333333313333",
+    "333333331133",
+    "333333313333",
+    "333333313333",
+    "333333333333"
+  ],
+  "lamps": [
+    { "at": [7, 0], "colour": "gold", "way": "south" }
+  ],
+  "ablations": ["rafts"],
+  "star": { "col": 24, "row": 8, "land": 2, "sheet": 0 }
+}

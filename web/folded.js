@@ -96,9 +96,11 @@ async function start() {
   let shared = null;
   const countRoomObelisks = () => OBELISK_ROOM_IDS.filter((id) => Boolean(save.secrets[id])).length;
   const world = new Overworld({ blood, alloc, give, packs: good, foley, parts: readTorusParts(files), solved: Object.keys(save.best).map(Number), heard: save.lore, claimed: save.claimed, roomObelisks: countRoomObelisks(), sheetSaves: save.sheets, activeSheet: save.activeSheet });
-  if (saveMigrated && save.sheets.obverse?.tp) {
-    const obBytes = toBytes(save.sheets.obverse.tp);
-    save.sheets.obverse = decodeTPToSheet(obBytes, world.worlds[0], "obverse");
+  if (saveMigrated) {
+    if (save.sheets.obverse?.tp) {
+      const obBytes = toBytes(save.sheets.obverse.tp);
+      save.sheets.obverse = decodeTPToSheet(obBytes, world.worlds[0], "obverse");
+    }
     keep();
   }
   world.furnish(play.renderer.lend());
