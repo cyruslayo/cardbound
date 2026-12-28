@@ -21,6 +21,8 @@ export const LETTERS = [
     text: "So you came by the southern sea. I sewed north to south with the same thread, and left this stone where only a stranger to edges would ever land. The Sanctuaries keep others like it." },
   { name: "The Zero Seam", place: "Where the four bound laws hold on their own", at: [64, 92],
     text: "I felt the last knot go, and held my breath, and nothing drifted. I tied them, Vesper, and I never asked. It holds without them. It always would have." },
+  { name: "The Reverse West Island", place: "Behind the light eyelet, on the underside of the Atlas", at: [18, 56],
+    text: "If you pushed the beam through the page, Vesper, then you know both sides are the same paper. Keep going. Even the knots want loosening." },
 ];
 
 /** What a room or a shell has taught, and the room where it was already wanted: `from` and `to` are the numbers of rooms, and `voice` that of a shell. The words name the
@@ -36,7 +38,7 @@ export const SIGHTS = [
 /** Where a cell of the world lies on the compass. */
 export const onCompass = ({ col, row }, { width, height }) => [12 + 76 * col / (width - 1), 16 + 68 * row / (height - 1)];
 
-const NEAR = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 5], [2, 5], [5, 6], [4, 6], [3, 6], [1, 7], [4, 7], [6, 8]];
+const NEAR = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 5], [2, 5], [5, 6], [4, 6], [3, 6], [1, 7], [4, 7], [6, 8], [2, 9]];
 
 /** The compass and its web: a node for every shell that was heard, a thread between two that are neighbours, and a rumour of the rest. */
 function web(heard, fresh, sights, fullSights = false) {

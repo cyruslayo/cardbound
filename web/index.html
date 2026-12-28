@@ -137,6 +137,22 @@
     #pins button.asleep { border-color: #d77f73; background: #ffe5df; color: #7c2d24; }
     #pins button.spire { border-color: #23344f; background: #23344f; color: #ffe7ae; }
     #pins i { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px; border: 3px solid #fff; border-radius: 50%; background: #1f5fae; box-shadow: 0 0 0 2px rgb(31 95 174 / 0.6), 0 2px 8px rgb(35 52 79 / 0.6); }
+    #page-turn { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; transform-origin: center center; backface-visibility: hidden; box-shadow: 0 0 40px rgb(20 26 48 / 0.55); }
+    #page-turn.folding { animation: pageTurn 0.45s cubic-bezier(0.32, 0.04, 0.24, 1) forwards; }
+    @keyframes pageTurn {
+      0% { transform: perspective(1400px) rotateY(0deg) scale(1); opacity: 1; filter: brightness(1); }
+      48% { transform: perspective(1400px) rotateY(86deg) scale(0.92); opacity: 0.94; filter: brightness(0.76); }
+      100% { transform: perspective(1400px) rotateY(90deg) scale(0.88); opacity: 0; filter: brightness(0.6); }
+    }
+    body.page-snap #island { animation: pageSnap 0.22s ease-out; }
+    @keyframes pageSnap {
+      0%, 100% { transform: scale(1); }
+      35% { transform: scale(0.988) translateX(-4px); }
+      70% { transform: scale(0.994) translateX(3px); }
+    }
+    #peek-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+    #turn-page[data-sheet="1"] { background: #1f2442; color: #f6dc9b; border-color: #9e7e46; }
+    #vellum-peek[aria-pressed="true"] { background: #3b2d18; color: #ffe7ae; border-color: #c8922e; }
     #anti-status { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 4px; margin: -12px 0 0 20px; padding: 3px 7px; border: 1px solid rgb(150 116 58 / 0.45); border-radius: 999px; background: rgb(255 250 238 / 0.92); box-shadow: 0 2px 8px rgb(35 52 79 / 0.22); pointer-events: none; font: 600 11px/1 "Segoe UI", system-ui, sans-serif; color: #4b3813; }
     #anti-status .dot { position: static; width: 7px; height: 7px; margin: 0; border: 1px solid rgb(80 60 30 / 0.45); border-radius: 50%; background: rgb(180 165 140 / 0.35); box-shadow: none; }
     #anti-status .dot.lit[data-land="0"] { background: #e0a125; border-color: #9e6b0c; }
@@ -307,6 +323,8 @@
 </head>
 <body>
   <canvas id="island" tabindex="0" aria-label="The world. Walk with the arrow keys, or press a cell to go there."></canvas>
+  <canvas id="peek-overlay" aria-hidden="true" hidden></canvas>
+  <canvas id="page-turn" aria-hidden="true" hidden></canvas>
   <div id="pins" hidden></div>
   <div id="badges" aria-hidden="true"></div>
   <div id="crest" aria-hidden="true"><svg viewBox="0 0 48 48"></svg><span></span></div>
@@ -346,6 +364,8 @@
     </div>
     <div id="cast" role="group" aria-label="Companions"></div>
     <div id="charts">
+      <button type="button" id="vellum-peek" aria-pressed="false" title="Toggle translucent mirrored imprint of the opposite sheet" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 3v18"/></svg><span>Vellum Peek</span></button>
+      <button type="button" id="turn-page" title="T: turn the page between Obverse and Reverse" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H4zM20 5h-6a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h7z"/></svg><span>Turn Page</span></button>
       <button type="button" id="journal" title="J" aria-expanded="false" aria-controls="book"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.500h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8h6"/></svg><span>Journal</span></button>
       <button type="button" id="map" title="M" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.500l6-2 6 2 6-2v13l-6 2-6-2-6 2zM9 4.500v13M15 6.500v13"/></svg><span>Map</span></button>
     </div>
@@ -385,26 +405,27 @@
   <p id="aloud" class="aloud" role="status"></p>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=38",
-    "./fold_file.js": "./fold_file.js?v=38",
-    "./gl_animator.js": "./gl_animator.js?v=38",
-    "./gl_camera.js": "./gl_camera.js?v=38",
-    "./gl_folded.js": "./gl_folded.js?v=38",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=38",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=38",
-    "./gl_gltf.js": "./gl_gltf.js?v=38",
-    "./gl_math.js": "./gl_math.js?v=38",
-    "./gl_meshes.js": "./gl_meshes.js?v=38",
-    "./gl_shaders.js": "./gl_shaders.js?v=38",
-    "./gl_torus.js": "./gl_torus.js?v=38",
-    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=38",
-    "./journal_folded.js": "./journal_folded.js?v=38",
-    "./overworld.js": "./overworld.js?v=38",
-    "./packs/manifest.js": "./packs/manifest.js?v=38",
-    "./room_play.js": "./room_play.js?v=38",
-    "./sanctuary.js": "./sanctuary.js?v=38",
-    "./story.js": "./story.js?v=38"
+    "./audio.js": "./audio.js?v=39",
+    "./fold_file.js": "./fold_file.js?v=39",
+    "./gl_animator.js": "./gl_animator.js?v=39",
+    "./gl_camera.js": "./gl_camera.js?v=39",
+    "./gl_folded.js": "./gl_folded.js?v=39",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=39",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=39",
+    "./gl_gltf.js": "./gl_gltf.js?v=39",
+    "./gl_math.js": "./gl_math.js?v=39",
+    "./gl_meshes.js": "./gl_meshes.js?v=39",
+    "./gl_shaders.js": "./gl_shaders.js?v=39",
+    "./gl_torus.js": "./gl_torus.js?v=39",
+    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=39",
+    "./journal_folded.js": "./journal_folded.js?v=39",
+    "./overworld.js": "./overworld.js?v=39",
+    "./packs/manifest.js": "./packs/manifest.js?v=39",
+    "./room_play.js": "./room_play.js?v=39",
+    "./sanctuary.js": "./sanctuary.js?v=39",
+    "./save.js": "./save.js?v=39",
+    "./story.js": "./story.js?v=39"
   } }</script>
-  <script type="module" src="./folded.js?v=38" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./folded.js?v=39" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

@@ -279,4 +279,21 @@ export class StoryMachine {
       }
     }
   }
+
+  /** Fires Reverse unlock whisper and the 4 Reverse micro-moments (<= 14 words each, once per save). */
+  onReverseUnlock() {
+    this.#commit("rev_unlock", "orin", "Turn the page over, Vesper. I should have shown you. You ought to see what the back looks like.", { duration: 6400 });
+  }
+  onFirstFlipReverse() {
+    this.#commit("rev1", "vesper", "All the neat golden hems on top—and underneath, nothing but knots.");
+  }
+  onFirstBlockedFlip() {
+    this.#commit("rev2", "vesper", "Nothing solid on the far side of this page. I'll have to step elsewhere.");
+  }
+  onFirstEyeletPierced() {
+    this.#commit("rev3", "vesper", "Through the vellum itself. Sunlight doesn't care which side is front.");
+  }
+  onHall1Freed() {
+    this.#commit("rev4", "vesper", "One knot loose—and the whole river breathed.");
+  }
 }

@@ -46,7 +46,7 @@ uniform sampler2D uCells;
 uniform vec3 uEye, uToLight, uWaterMood;
 uniform vec2 uHalf;
 uniform int uSide;               // 0 for the chart of the open island, 1 for that of the folded one.
-uniform float uTime;
+uniform float uTime, uSheet;
 uniform vec4 uRocks[${ROCKS}];   // Place, half its width, and how much of it is in the water.
 uniform vec4 uRafts[${RAFTS}];   // Place, and how it is moving.
 out vec4 outColour;
@@ -71,7 +71,7 @@ void main() {
     vec3 fall = mix(vec3(0.05, 0.50, 0.60), white, smoothstep(0.38, 0.72, run + vFall.x * 0.22));
     fall = mix(fall, vec3(0.62, 0.76, 0.96), smoothstep(0.25, 1.0, vFall.x));
     #ifdef TORUS
-    fall = hazed(fall, toEye, length(uEye - vWorld));
+    fall = hazed(fall, toEye, length(uEye - vWorld), uSheet);
     #endif
     outColour = vec4(toDisplay(fall), 0.0);
     return;
@@ -221,7 +221,7 @@ void main() {
   vec4 light = texture(uCells, (spot + 0.5) / vec2(textureSize(uCells, 0)));
   colour += (vec3(1.0, 0.56, 0.06) * light.r * 0.4 + vec3(0.06, 0.92, 0.36) * light.g * 0.42 + vec3(0.50, 0.18, 1.0) * light.b * 0.5 + vec3(1.0, 0.07, 0.10) * light.a * 0.42) * 0.5;
   #ifdef TORUS
-  colour = hazed(colour, toEye, length(uEye - vWorld));
+  colour = hazed(colour, toEye, length(uEye - vWorld), uSheet);
   #endif
   outColour = vec4(toDisplay(colour), spark * sun * 0.35);
 }`,

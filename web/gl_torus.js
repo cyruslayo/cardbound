@@ -17,7 +17,7 @@ import { SHADOW } from "./gl_shaders.js";
 import { COMPOSITE, GLINT, VEIL } from "./gl_torus_shaders.js";
 
 // Codes from core/torus_world.blood.
-const CONCH = 16, GLYPH = 17, SPIRE = 18, OBELISK = 20;
+const CONCH = 16, GLYPH = 17, SPIRE = 18, OBELISK = 20, EYELET = 21;
 export const SANCTUARY = 19;
 const PUSH_BLOCK = 3, EMITTER = 6, MIRROR_VERT = 7, MIRROR_HORIZ = 8, BOULDER = 11;
 const CITADEL = 0, CANYON = 1, ARCHIPELAGO = 2, SHOALS = 3;
@@ -319,6 +319,7 @@ function buildGlobe(world, parts, upload, summits = []) {
     else if (kind === CONCH) { for (const b of [solid, cast]) b.stamp(parts.conch, at); }
     else if (kind === SPIRE) { for (const b of [solid, cast, plain]) b.stamp(parts.spire, at); }
     else if (kind === GLYPH) glyph(solid, at);
+    else if (kind === EYELET) eyelet(solid, at);
     else if (kind === GILDED_GATE || kind === CRIMSON_GATE) {
       const free = (c, r) => { const k = floorAt(c, r); return k === VOID || k === WALL || k === PILLAR ? 0 : 1; };
       const across = free(col - 1, row) + free(col + 1, row) > free(col, row - 1) + free(col, row + 1), model = multiply(at, turn(across ? Math.PI / 2 : 0));
@@ -355,6 +356,21 @@ function buildGlobe(world, parts, upload, summits = []) {
       for (const z of [-0.36, 0.36]) block(b, [-0.39, 0.39], [0, 0.04], [z - 0.03, z + 0.03], [0.3, 1]);
       for (const z of [-0.2, 0, 0.2]) block(b, [-0.05, 0.05], [0, 0.075], [z - 0.085, z + 0.085], [0.25, 1]);
       for (const [x, z] of [[-0.17, -0.1], [-0.17, 0.1], [0.17, -0.1], [0.17, 0.1]]) block(b, [x - 0.1, x + 0.1], [0, 0.045], [z - 0.035, z + 0.035], [0.3, 1]);
+      b.glow = 0;
+    });
+  };
+
+  /** A recessed Brass Light Eyelet piercing straight through the vellum page between Obverse and Reverse. */
+  const eyelet = (b, at) => {
+    b.at(at, () => {
+      b.paint("#2e1824");
+      b.surface = 8;
+      block(b, [-0.28, 0.28], [0, 0.018], [-0.28, 0.28], [0.35, 0]);
+      b.paint("#e0ac48");
+      b.surface = 8;
+      b.glow = 0.28;
+      for (const x of [-0.32, 0.32]) block(b, [x - 0.055, x + 0.055], [0, 0.052], [-0.375, 0.375], [0.28, 1]);
+      for (const z of [-0.32, 0.32]) block(b, [-0.375, 0.375], [0, 0.052], [z - 0.055, z + 0.055], [0.28, 1]);
       b.glow = 0;
     });
   };
@@ -538,6 +554,9 @@ class TorusStage {
   #bloom = [];
   #belfryStand = 0;
   landmarkStates = [0, 0, 0, 0, 0, 0];
+  activeSheet = 0;
+  pinFlags = 0;
+  freedHalls = 0;
   #figure = createFigure();
   #prevProps = [];
   #pushHold = 0;
@@ -582,8 +601,11 @@ class TorusStage {
     return high;
   }
 
-  /** `view` is what Blood tells: { state, finale, things, shafts, cells, marks }. `slowly`: whether clouds take their time to part. */
-  pose({ state, finale = [], things, shafts, cells, marks }, ms, time, slowly = true) {
+  /** `view` is what Blood tells: { state, finale, sheetInfo, things, shafts, cells, marks }. `slowly`: whether clouds take their time to part. */
+  pose({ state, finale = [], sheetInfo = [], things, shafts, cells, marks }, ms, time, slowly = true) {
+    this.activeSheet = Math.round(sheetInfo[0] ?? 0);
+    this.pinFlags = Math.round(sheetInfo[6] ?? 0);
+    this.freedHalls = Math.round(sheetInfo[7] ?? 0);
     const { globe, parts } = this, { world } = globe, { width, height } = world, ease = (speed) => (this.still ? 1 : 1 - Math.exp(-ms / speed)), clearing = this.#cleared(cells);
     const items = (this.items = []);
     this.beams = [];
@@ -765,32 +787,50 @@ class TorusStage {
         if (zeroAwake) this.glints.push({ at: [star.col, y + 2.48, star.row], size: 2.3 + 0.25 * beat, look: [1.35, 1.02, 0.48, 0.92 * clear], seed: 99 });
       }
     });
-    // Feather-light overworld macro-sightlines inside existing beams_fx pass (zero new shaders or passes).
-    const dawnActive = (finale[3] ?? 0) > 0.5;
-    const anti = world.stars.find((s) => s.sealed) ?? { col: 0, row: 0 };
-    const shortestDelta = (from, to, size) => { const d = wrap(to - from, size); return d * 2 <= size ? d : d - size; };
-    REALM_ANCHORS.forEach(({ col, row }, idx) => {
-      if (!dawnActive && (finale[4 + idx] ?? 0) < 0.5) return;
-      const dx = shortestDelta(col, anti.col, width), dz = shortestDelta(row, anti.row, height);
-      const yFrom = globe.highAt(col, row) + 2.45, yTo = globe.highAt(anti.col, anti.row) + 2.45;
-      this.beams.push({ from: [col, yFrom, row], to: [col + dx, yTo, row + dz], wide: dawnActive ? 0.18 : 0.13, kind: 0, bright: dawnActive ? 0.78 : 0.50, start: idx * 0.4 });
-    });
+    // Feather-light overworld macro-sightlines inside existing beams_fx pass (Obverse only, zero new shaders or passes).
+    const dawnActive = this.activeSheet === 0 && (finale[3] ?? 0) > 0.5;
+    if (this.activeSheet === 0) {
+      const anti = world.stars.find((s) => s.sealed) ?? { col: 0, row: 0 };
+      const shortestDelta = (from, to, size) => { const d = wrap(to - from, size); return d * 2 <= size ? d : d - size; };
+      REALM_ANCHORS.forEach(({ col, row }, idx) => {
+        if (!dawnActive && (finale[4 + idx] ?? 0) < 0.5) return;
+        const dx = shortestDelta(col, anti.col, width), dz = shortestDelta(row, anti.row, height);
+        const yFrom = globe.highAt(col, row) + 2.45, yTo = globe.highAt(anti.col, anti.row) + 2.45;
+        this.beams.push({ from: [col, yFrom, row], to: [col + dx, yTo, row + dz], wide: dawnActive ? 0.18 : 0.13, kind: 0, bright: dawnActive ? 0.78 : 0.50, start: idx * 0.4 });
+      });
+    }
     world.conches.forEach((conch, i) => {
       const heard = marks[world.stars.length + i] & 1, clear = this.parted[world.at(conch.col, conch.row)], y = globe.highAt(conch.col, conch.row);
       if (clear > 0.5) this.glints.push({ at: [conch.col, y + 0.52, conch.row - 0.24], size: heard ? 0.42 : 0.7, look: [0.78, 0.95, 1.1, (heard ? 0.28 : 0.62) * clear], seed: i + 20 });
     });
 
-    // ---- Six Mending Overworld Landmarks (State 0 -> State 1; State 2 stubbed for Phase 11 Reverse) ----
+    // Brass Light Eyelets piercing through the paper (active on both Obverse and Reverse).
+    const eyeletLit = (this.pinFlags & 1) !== 0;
+    const eyeletBeat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 3.1);
+    for (let cell = 0; cell < world.ground.length; cell++) {
+      if (world.ground[cell] !== EYELET) continue;
+      const ex = cell % width, ez = Math.floor(cell / width), ey = globe.high[cell];
+      if (eyeletLit) {
+        this.beams.push({ from: [ex, ey + 0.02, ez], to: [ex, ey + 2.2, ez], wide: 0.24, kind: 3, bright: 0.85, start: 0 });
+        this.glints.push({ at: [ex, ey + 0.25, ez], size: 0.85 + 0.14 * eyeletBeat, look: [1.35, 0.18, 0.22, 0.95], seed: 140 });
+      } else {
+        this.glints.push({ at: [ex, ey + 0.16, ez], size: 0.36, look: [0.95, 0.72, 0.28, 0.45], seed: 141 });
+      }
+    }
+
+    // ---- Six Mending Overworld Landmarks (Obverse only; State 0 -> State 1 -> State 2 from freed_halls) ----
+    if (this.activeSheet === 0) {
     const landAwake = [0, 1, 2, 3].map((land) =>
       world.stars.some((s, idx) => s.land === land && (marks[idx] & 1)) ? 1 : 0);
     const realmsLit = landAwake[0] + landAwake[1] + landAwake[2] + landAwake[3];
+    const freed = this.freedHalls;
     this.landmarkStates = [
-      landAwake[0], // 0: Mason's Post
-      landAwake[0], // 1: Citadel Belfry
-      landAwake[2], // 2: Archipelago Sea Frames
-      landAwake[3], // 3: Shoals Lighthouse + shore_skiff
-      landAwake[1], // 4: Canyon Sewn Bridge
-      realmsLit > 0 ? 1 : 0, // 5: Antipode Confluence Cairn (0..4 lit stones)
+      (freed & 2) ? 2 : landAwake[0], // 0: Mason's Post (future Hall 2/4 hook)
+      (freed & 4) ? 2 : landAwake[0], // 1: Citadel Belfry
+      (freed & 8) ? 2 : landAwake[2], // 2: Archipelago Sea Frames
+      (freed & 1) ? 2 : landAwake[3], // 3: Shoals Lighthouse + shore_skiff (Hall 1 The Loosed River!)
+      (freed & 16) ? 2 : landAwake[1], // 4: Canyon Sewn Bridge
+      (freed & 32) ? 2 : (realmsLit > 0 ? 1 : 0), // 5: Antipode Confluence Cairn
     ];
     const [lmMason, lmBelfry, lmFrames, lmLight, lmBridge, lmCairn] = MENDING_LANDMARKS;
     // Ease the Belfry gently upright when Citadel's first star wakes.
@@ -842,15 +882,18 @@ class TorusStage {
       }
     }
 
-    // 4. Tiderunner Shoals — Lighthouse + shore_skiff pulled up beside the pier.
+    // 4. Tiderunner Shoals — Lighthouse + shore_skiff (State 0/1: pulled up beside pier; State 2: Hall 1 freed, skiff departs & lamp shines free).
     if (parts.lighthouse && parts.shore_skiff) {
       const lY = globe.highAt(Math.round(lmLight.col), Math.round(lmLight.row));
+      const lightFreed = this.landmarkStates[3] === 2;
       add(parts.lighthouse, multiply(translate(lmLight.col, lY, lmLight.row), scale(1.16)), { big: 1.3 });
-      add(parts.shore_skiff, multiply(translate(lmLight.skiffCol, LEVEL + 0.01, lmLight.skiffRow), turn(0.55), scale(1.05)), { big: 0.8 });
-      if (landAwake[3] && this.parted[world.at(Math.round(lmLight.col), Math.round(lmLight.row))] > 0.2) {
-        const sway = this.still ? 0 : time * 0.95;
-        this.glints.push({ at: [lmLight.col, lY + 0.86, lmLight.row], size: 0.78 + 0.14 * lmBeat, look: [1.42, 1.02, 0.42, 0.92], seed: 114 });
-        this.beams.push({ from: [lmLight.col, lY + 0.86, lmLight.row], to: [lmLight.col + Math.cos(sway) * 2.1, lY + 0.62, lmLight.row + Math.sin(sway) * 2.1], wide: 0.14, kind: 0, bright: 0.44, start: 0 });
+      if (!lightFreed) {
+        add(parts.shore_skiff, multiply(translate(lmLight.skiffCol, LEVEL + 0.01, lmLight.skiffRow), turn(0.55), scale(1.05)), { big: 0.8 });
+      }
+      if ((landAwake[3] || lightFreed) && this.parted[world.at(Math.round(lmLight.col), Math.round(lmLight.row))] > 0.2) {
+        const sway = this.still ? 0 : time * (lightFreed ? 0.68 : 0.95);
+        this.glints.push({ at: [lmLight.col, lY + 0.86, lmLight.row], size: (lightFreed ? 1.05 : 0.78) + 0.14 * lmBeat, look: [1.42, lightFreed ? 1.12 : 1.02, lightFreed ? 0.54 : 0.42, lightFreed ? 1.0 : 0.92], seed: 114 });
+        this.beams.push({ from: [lmLight.col, lY + 0.86, lmLight.row], to: [lmLight.col + Math.cos(sway) * (lightFreed ? 3.2 : 2.1), lY + 0.62, lmLight.row + Math.sin(sway) * (lightFreed ? 3.2 : 2.1)], wide: lightFreed ? 0.20 : 0.14, kind: 0, bright: lightFreed ? 0.68 : 0.44, start: 0 });
       }
     }
 
@@ -879,6 +922,7 @@ class TorusStage {
         }
       }
     }
+    } // end activeSheet === 0
 
     const hereBiome = world.biome[state[8]] ?? 0;
     const targetWater = dawnActive ? BIOME_WATER[hereBiome].map((n, k) => mix(n, DAWN_WATER[k], 0.62)) : BIOME_WATER[hereBiome];
@@ -1021,36 +1065,16 @@ export class TorusRenderer {
   #cloud = null;
   #lit = "";
   #light = identity();
+  #parts;
+  #sheets = new Map();
+  #activeSheet = 0;
   crisp = false;
 
   /** `kit` is what the renderer of the rooms lends, and `parts` the corners of the overworld's own pieces. */
   constructor(kit, parts, world, summits) {
-    const { gl } = kit, { width, height } = world, own = Object.fromEntries(Object.entries(parts).map(([name, corners]) => [name, kit.upload(corners)]));
+    const { gl } = kit, own = Object.fromEntries(Object.entries(parts).map(([name, corners]) => [name, kit.upload(corners)]));
     this.#kit = kit;
-    this.globe = buildGlobe(world, { ...kit.corners, ...parts }, (builder) => pack(gl, builder), summits);
-    this.stage = new TorusStage(this.globe, { ...kit.parts, ...own });
-    const chart = (format, filter) => {
-      const texture = kit.texture(format, width, height, filter);
-      for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, gl.REPEAT);
-      return texture;
-    };
-    this.#cells = chart(gl.RGBA8, gl.LINEAR);
-    this.#seen = chart(gl.R8, gl.LINEAR);
-    this.#chart = chart(gl.R8, gl.NEAREST);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RED, gl.UNSIGNED_BYTE, this.globe.chart);
-    this.#waterField = kit.texture(gl.RGBA8, this.globe.fw, this.globe.fh, gl.LINEAR);
-    for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, gl.REPEAT);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.globe.fw, this.globe.fh, gl.RGBA, gl.UNSIGNED_BYTE, this.globe.waterField);
-    const stex = kit.texture(gl.DEPTH_COMPONENT24, TORUS_SHADOW_SIZE, TORUS_SHADOW_SIZE), sframe = gl.createFramebuffer();
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, sframe);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, stex, 0);
-    gl.drawBuffers([gl.NONE]);
-    gl.readBuffer(gl.NONE);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.#shadow = { texture: stex, frame: sframe };
+    this.#parts = { corners: { ...kit.corners, ...parts }, meshes: { ...kit.parts, ...own } };
     this.solid = onTorus(DAY_SOLID);
     this.sea = onTorus(SEA);
     this.veil = onTorus(VEIL);
@@ -1060,6 +1084,52 @@ export class TorusRenderer {
     this.glass = onTorus(GLASS);
     this.glint = onTorus(GLINT);
     this.composite = COMPOSITE;
+    const stex = kit.texture(gl.DEPTH_COMPONENT24, TORUS_SHADOW_SIZE, TORUS_SHADOW_SIZE), sframe = gl.createFramebuffer();
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sframe);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, stex, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.#shadow = { texture: stex, frame: sframe };
+    this.swapSheet(0, world, summits);
+  }
+
+  /** Lazily builds and activates ONE sheet at a time — Obverse and Reverse are never drawn together. */
+  swapSheet(sheetId, world, summits = []) {
+    const kit = this.#kit, { gl } = kit;
+    let slot = this.#sheets.get(sheetId);
+    if (!slot) {
+      const { width, height } = world;
+      const globe = buildGlobe(world, this.#parts.corners, (builder) => pack(gl, builder), summits);
+      const stage = new TorusStage(globe, this.#parts.meshes);
+      const chart = (format, filter) => {
+        const texture = kit.texture(format, width, height, filter);
+        for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, gl.REPEAT);
+        return texture;
+      };
+      const cells = chart(gl.RGBA8, gl.LINEAR);
+      const seen = chart(gl.R8, gl.LINEAR);
+      const chartTex = chart(gl.R8, gl.NEAREST);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RED, gl.UNSIGNED_BYTE, globe.chart);
+      const waterField = kit.texture(gl.RGBA8, globe.fw, globe.fh, gl.LINEAR);
+      for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, gl.REPEAT);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, globe.fw, globe.fh, gl.RGBA, gl.UNSIGNED_BYTE, globe.waterField);
+      slot = { globe, stage, cells, seen, chart: chartTex, waterField };
+      this.#sheets.set(sheetId, slot);
+    }
+    this.#activeSheet = sheetId;
+    this.globe = slot.globe;
+    this.stage = slot.stage;
+    this.#cells = slot.cells;
+    this.#seen = slot.seen;
+    this.#chart = slot.chart;
+    this.#waterField = slot.waterField;
+    this.#lit = "";
+    this.stage.fresh = true;
+    this.stage.cellsFresh = true;
   }
 
   #fitCloud(width, height) {
@@ -1198,6 +1268,7 @@ export class TorusRenderer {
       if (own.at.uToLight) gl.uniform3fv(own.at.uToLight, TO_SUN);
       if (own.at.uHalf) gl.uniform2f(own.at.uHalf, 0, 0);
       if (own.at.uTime) gl.uniform1f(own.at.uTime, time);
+      if (own.at.uSheet) gl.uniform1f(own.at.uSheet, this.#activeSheet);
       if (own.at.uHaze) gl.uniform2fv(own.at.uHaze, camera.haze);
       return own.at;
     };
@@ -1380,9 +1451,13 @@ export class TorusRenderer {
   /** Lets go of everything that is its own. */
   free() {
     const { drop, gl } = this.#kit, gone = (mesh) => { if (mesh) gl.deleteBuffer(mesh.indices); drop(mesh); };
-    for (const { solid, cliff, decor, sea, cast } of this.globe.squares) [solid, cliff, decor, sea, cast].forEach(gone);
-    [this.globe.plain, ...this.globe.decks].forEach(gone);
-    for (const texture of [this.#cells, this.#seen, this.#chart, this.#waterField, this.#shadow.texture]) gl.deleteTexture(texture);
+    for (const slot of this.#sheets.values()) {
+      for (const { solid, cliff, decor, sea, cast } of slot.globe.squares) [solid, cliff, decor, sea, cast].forEach(gone);
+      [slot.globe.plain, ...slot.globe.decks].forEach(gone);
+      for (const texture of [slot.cells, slot.seen, slot.chart, slot.waterField]) gl.deleteTexture(texture);
+    }
+    this.#sheets.clear();
+    gl.deleteTexture(this.#shadow.texture);
     gl.deleteFramebuffer(this.#shadow.frame);
     if (this.#cloud) { gl.deleteFramebuffer(this.#cloud.frame); gl.deleteTexture(this.#cloud.texture); gl.deleteRenderbuffer(this.#cloud.depth); }
   }

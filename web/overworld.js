@@ -26,52 +26,133 @@ export class Overworld {
   #balked = false;
   #slow = false;
 
-  /** `solved` are the rooms whose stars are awake, `heard` the voices already in the journal, `claimed` the Obelisks, `roomObelisks` the Wave 2 room Obelisks claimed (0..5), `left` where the last play stopped, and `packs` the constellations
-   *  whose stars belong on the map. They go up first, as everything else is told by what is there. */
-  constructor({ blood, alloc, give, packs = [], foley, parts, solved, heard, claimed = [], roomObelisks = 0, left }) {
+  /** `solved` are the rooms whose stars are awake, `heard` the voices already in the journal, `claimed` the Obelisks, `roomObelisks` the Wave 2 room Obelisks claimed (0..5),
+   *  `left` legacy v1 TP base64 (or ignored when `sheetSaves` is provided), `sheetSaves` keyed Save v2 sheets `{ obverse, reverse }`, `activeSheet` `"obverse" | "reverse"`,
+   *  and `packs` the constellations whose stars belong on the map. */
+  constructor({ blood, alloc, give, packs = [], foley, parts, solved, heard, claimed = [], roomObelisks = 0, left = "", sheetSaves = null, activeSheet = "obverse" }) {
     Object.assign(this, { blood, foley, parts });
     this.handle = blood.torus_init(0n);
     for (const pack of packs) give(pack, (at, long) => blood.torus_bind_pack(this.handle, at, long));
     this.bytes = alloc(BYTES);
     this.floats = alloc(FLOATS * 4);
-    this.world = readWorld(this.#read("torus_read_world"));
+    this.worlds = [];
+    for (const sid of [0, 1]) {
+      blood.torus_select_sheet(this.handle, sid);
+      this.worlds[sid] = readWorld(this.#read("torus_read_world"));
+    }
+    blood.torus_select_sheet(this.handle, 0);
+    this.world = this.worlds[0];
     for (const room of solved) blood.torus_awaken(this.handle, room);
-    if (left) {
+    const restoreBytes = (sid, b64) => {
+      if (!b64) return;
       try {
-        const file = unpack(left);
+        const file = unpack(b64);
         new Uint8Array(blood.memory.buffer, this.bytes, file.length).set(file);
-        blood.torus_restore(this.handle, this.bytes, file.length);
+        blood.torus_restore_sheet(this.handle, sid, this.bytes, file.length);
       } catch {
-        // Not a place that this world knows: start at the Spire.
+        // Not a place that this sheet knows: start at its Spire.
+      }
+    };
+    if (sheetSaves) {
+      restoreBytes(0, sheetSaves.obverse?.tp);
+      restoreBytes(1, sheetSaves.reverse?.tp);
+    } else if (left) {
+      restoreBytes(0, left);
+    }
+    for (const voice of heard) {
+      for (const sid of [0, 1]) {
+        const conch = this.worlds[sid].conches.findIndex((one) => one.voice === voice);
+        if (conch >= 0) {
+          blood.torus_select_sheet(this.handle, sid);
+          blood.torus_hear(this.handle, conch);
+        }
       }
     }
-    for (const voice of heard) { const conch = this.world.conches.findIndex((one) => one.voice === voice); if (conch >= 0) blood.torus_hear(this.handle, conch); }
+    blood.torus_select_sheet(this.handle, 0);
     for (const stone of claimed) blood.torus_claim(this.handle, stone);
     blood.torus_set_room_obelisks(this.handle, roomObelisks);
+    const startSheet = activeSheet === "reverse" ? 1 : 0;
+    blood.torus_select_sheet(this.handle, startSheet);
+    this.world = this.worlds[startSheet];
     blood.torus_take_events(this.handle);
     this.camera.size = [this.world.width, this.world.height];
     this.look();
+    this.foley?.setSheet?.(startSheet);
   }
 
   /** Updates how many of the five Wave 2 room Obelisks are claimed. */
   syncRoomObelisks(count) { return this.blood.torus_set_room_obelisks(this.handle, count); }
 
   /** Makes everything that lives on the graphics card. Also called when it was lost. */
-  furnish(kit) { this.renderer = new TorusRenderer(kit, this.parts, this.world, SUMMITS); this.#slow = false; }
+  furnish(kit) {
+    this.renderer = new TorusRenderer(kit, this.parts, this.world, this.activeSheet === 0 ? SUMMITS : []);
+    if (this.activeSheet !== 0) this.renderer.swapSheet(this.activeSheet, this.world, []);
+    this.#slow = false;
+  }
 
   #read(name) { return new Uint8Array(this.blood.memory.buffer, this.bytes, this.blood[name](this.handle, this.bytes, BYTES)).slice(); }
   #numbers(name) { const long = this.blood[name](this.handle, this.floats, FLOATS); return new Float32Array(this.blood.memory.buffer, this.floats, long).slice(); }
   look() {
-    return (this.view = { state: this.#numbers("torus_read_state"), finale: this.#numbers("torus_read_finale"), things: this.#numbers("torus_read_things"), shafts: this.#numbers("torus_read_shafts"), cells: this.#read("torus_read_cells"), marks: this.#read("torus_read_marks") });
+    return (this.view = {
+      state: this.#numbers("torus_read_state"),
+      finale: this.#numbers("torus_read_finale"),
+      sheetInfo: this.#numbers("torus_sheet_info"),
+      things: this.#numbers("torus_read_things"),
+      shafts: this.#numbers("torus_read_shafts"),
+      cells: this.#read("torus_read_cells"),
+      marks: this.#read("torus_read_marks"),
+    });
   }
   file() { return pack(this.#read("torus_save")); }
+  sheetFile(sheetId) { return this.blood.torus_save_sheet(this.handle, sheetId, this.bytes, BYTES) ? new Uint8Array(this.blood.memory.buffer, this.bytes, this.blood.torus_save_sheet(this.handle, sheetId, this.bytes, BYTES)).slice() : null; }
+  readOverlay(sheetId) { const len = this.blood.torus_read_sheet_overlay(this.handle, sheetId, this.bytes, BYTES); return new Uint8Array(this.blood.memory.buffer, this.bytes, len).slice(); }
 
   get state() { return this.view.state; }
   get finale() { return this.view.finale; }
+  get sheetInfo() { return this.view.sheetInfo; }
+  get activeSheet() { return Math.round(this.view.sheetInfo?.[0] ?? 0); }
+  get reverseUnlocked() { return (this.view.sheetInfo?.[2] ?? 0) > 0.5; }
+  get canFlipHere() { return (this.view.sheetInfo?.[3] ?? 0) > 0.5; }
+  get flipTarget() { return [Math.round(this.view.sheetInfo?.[4] ?? 16), Math.round(this.view.sheetInfo?.[5] ?? 12)]; }
+  get pinFlags() { return Math.round(this.view.sheetInfo?.[6] ?? 0); }
+  get freedHalls() { return Math.round(this.view.sheetInfo?.[7] ?? 0); }
   /** The 0..6 total claimed Obelisks (5 Wave 2 room Obelisks + 1 overworld Obelisk). */
   get obelisksClaimed() { return this.finale[0]; }
   get zeroSeamUnlocked() { return this.finale[2] > 0.5; }
   get unfoldedDawn() { return this.finale[3] > 0.5; }
+
+  #syncActiveSheet() {
+    const sid = this.activeSheet;
+    this.world = this.worlds[sid];
+    if (this.renderer) this.renderer.swapSheet(sid, this.world, sid === 0 ? SUMMITS : []);
+    this.camera.size = [this.world.width, this.world.height];
+    this.camera.focus = [this.state[0], this.state[1]];
+    this.foley?.setSheet?.(sid);
+    this.#slow = false;
+  }
+
+  /** Executes a Book-Turn across Obverse and Reverse if unlocked and mirrored cell is walkable. */
+  flipSheet() {
+    this.halt();
+    this.held = [];
+    const ok = this.blood.torus_flip_sheet(this.handle) === 1;
+    if (!ok) return false;
+    this.blood.torus_take_events(this.handle);
+    this.look();
+    this.#syncActiveSheet();
+    return true;
+  }
+
+  /** Switches directly to another sheet (used by Tapestry Map fast travel to visited Reverse Halls). */
+  selectSheet(sheetId) {
+    if (sheetId === this.activeSheet) return true;
+    this.halt();
+    this.held = [];
+    if (this.blood.torus_select_sheet(this.handle, sheetId) !== 1) return false;
+    this.look();
+    this.#syncActiveSheet();
+    return true;
+  }
   /** The star that the Cartographer stands on, or -1. */
   get star() { return this.state[9] === 1 ? this.state[10] : -1; }
   /** The Sanctuary that the Cartographer stands in, or null. */

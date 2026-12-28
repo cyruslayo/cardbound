@@ -14,6 +14,7 @@ import { Overworld, WAYS } from "./overworld.js";
 import { OBELISK_ROOM_IDS, PACKS, roman } from "./packs/manifest.js";
 import { ASKING, CAST, CHOOSE, CYCLE, FOLD, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
 import { PAGE, drawConstellation } from "./sanctuary.js";
+import { decodeTPToSheet, readSaveV2, writeSaveV2 } from "./save.js";
 import { SPEAKERS, StoryMachine } from "./story.js";
 
 const LANDS = ["Paper Citadel", "Prism Canyons", "Mirror Archipelago", "Tiderunner Shoals"];
@@ -31,7 +32,7 @@ const spiritOf = (awake, dawn) => (dawn || awake >= 39 ? 5 : awake >= 24 ? 4 : a
 /** The secret finale bound onto the Antipode Arch once Room XII and all 6 Obelisks are complete. */
 const ZERO_SEAM_SLOT = 38;
 /** What the Sanctuaries are called, by where they stand. One from another pack goes by its land. */
-const VAULTS = { "21,4": "The Paper Sanctuary", "11,13": "The Prism Sanctuary", "21,13": "The Mirror Sanctuary", "19,18": "The Tidal Sanctuary", "24,8": "The Crimson Court", "8,21": "The Bridgehead" };
+const VAULTS = { "21,4": "The Paper Sanctuary", "11,13": "The Prism Sanctuary", "21,13": "The Mirror Sanctuary", "19,18": "The Tidal Sanctuary", "24,8": "The Crimson Court", "8,21": "The Bridgehead", "16,15": "The Loosed River", "27,13": "The Green Lock", "5,10": "The Thrown Glass" };
 /** From this slot on lie the rooms that a player has brought along. */
 const GUESTS = 512;
 /** Said once on an island that has not been solved yet: with keys, and with a finger. */
@@ -49,35 +50,13 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const numeral = (id) => (id < 0 || id >= GUESTS ? "✦" : roman(id + 1));
 const setText = (element, text) => { if (element.textContent !== text) element.textContent = text; };
 
-// ---- What is saved: under one key, that nothing else uses ----
+// ---- What is saved: keyed Save v2 (`folded_atlas_v2`), with lossless v1 -> v2 migration ----
 
-const SAVE_KEY = "folded_atlas_v1";
 const SOUND_MODES = ["full", "foley", "muted"], SOUND_LABELS = { full: "Full", foley: "Foley", muted: "Muted" };
-function readSave() {
-  const save = { best: {}, muted: false, sound: "full", crisp: false, world: "", lore: [], read: [], secrets: {}, claimed: [], sighted: [], said: [], lines: true, fullSights: false };
-  try {
-    const stored = JSON.parse(localStorage.getItem(SAVE_KEY)) ?? {};
-    save.sound = SOUND_MODES.includes(stored.sound) ? stored.sound : (stored.muted === true ? "muted" : "full");
-    save.muted = save.sound === "muted";
-    save.crisp = stored.crisp === true;
-    save.lines = stored.lines !== false;
-    save.fullSights = stored.fullSights === true;
-    // Where things stand in the overworld, which only Blood can read, and the voices of the conches: those heard, and those looked up since.
-    if (typeof stored.world === "string") save.world = stored.world;
-    for (const list of ["lore", "read"]) if (Array.isArray(stored[list])) save[list] = [...new Set(stored[list].filter((voice) => Number.isInteger(voice) && LETTERS[voice]))];
-    // How fast each room was solved, and its Obelisk claimed; which Obelisks of the world itself are; and which sightlines were looked at.
-    for (const list of ["best", "secrets"]) for (const [id, moves] of Object.entries(stored[list] ?? {})) if (Number.isInteger(moves) && moves > 0) save[list][id] = moves;
-    for (const list of ["claimed", "sighted"]) if (Array.isArray(stored[list])) save[list] = [...new Set(stored[list].filter((n) => Number.isInteger(n) && n >= 0))];
-    if (Array.isArray(stored.said)) save.said = [...new Set(stored.said.filter((id) => typeof id === "string" && id.length > 0 && id.length <= 24))];
-  } catch {
-    // Unreadable or blocked storage: start afresh.
-  }
-  return save;
-}
-const save = readSave();
+const { save, migrated: saveMigrated } = readSaveV2(localStorage, null, (voice) => Boolean(LETTERS[voice]));
 function keep() {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+    writeSaveV2(save, localStorage);
   } catch (error) {
     console.warn("Progress could not be saved:", error);
   }
@@ -116,7 +95,12 @@ async function start() {
   /** The code of the room that a link led to, while that is in play. */
   let shared = null;
   const countRoomObelisks = () => OBELISK_ROOM_IDS.filter((id) => Boolean(save.secrets[id])).length;
-  const world = new Overworld({ blood, alloc, give, packs: good, foley, parts: readTorusParts(files), solved: Object.keys(save.best).map(Number), heard: save.lore, claimed: save.claimed, roomObelisks: countRoomObelisks(), left: save.world });
+  const world = new Overworld({ blood, alloc, give, packs: good, foley, parts: readTorusParts(files), solved: Object.keys(save.best).map(Number), heard: save.lore, claimed: save.claimed, roomObelisks: countRoomObelisks(), sheetSaves: save.sheets, activeSheet: save.activeSheet });
+  if (saveMigrated && save.sheets.obverse?.tp) {
+    const obBytes = toBytes(save.sheets.obverse.tp);
+    save.sheets.obverse = decodeTPToSheet(obBytes, world.worlds[0], "obverse");
+    keep();
+  }
   world.furnish(play.renderer.lend());
   const story = new StoryMachine({
     save,
@@ -137,7 +121,13 @@ async function start() {
     const awakeCount = world.world.stars.filter((_, i) => world.isAwake(i)).length;
     foley.setSpirit(spiritOf(awakeCount, world.unfoldedDawn));
     foley.setLand(outside ? world.here : (play.lands[0] ?? 0));
+    foley.setSheet?.(outside ? world.activeSheet : 0);
   };
+  let wasEyeletLit = (world.pinFlags & 1) !== 0;
+  let wasHall1Freed = (world.freedHalls & 1) !== 0;
+  let wasReverseUnlocked = world.reverseUnlocked;
+  let peekOn = false;
+  let flipping = false;
   let spireSteps = 0;
   let wasCitadelLit = false;
   const isCitadelLit = () => world.world.stars.some((s, idx) => s.land === 0 && world.isAwake(idx));
@@ -196,7 +186,7 @@ async function start() {
 
   // ---- What stands round the island ----
 
-  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "toggle-lines", "lines-state", "act", "act-finale", "pins", "badges", "crest", "mist", "whisper", "words", "speaker", "hush", "book", "page", "book-footer", "full-sights", "shut", "shared", "remix", "onward", "notice", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder"].map((id) => [id, $(`#${id}`)]));
+  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "toggle-lines", "lines-state", "act", "act-finale", "pins", "badges", "crest", "mist", "whisper", "words", "speaker", "hush", "book", "page", "book-footer", "full-sights", "shut", "shared", "remix", "onward", "notice", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder", "turn-page", "vellum-peek", "page-turn", "peek-overlay"].map((id) => [id, $(`#${id}`)]));
 
   /** Unboxed Land Crest + Serif Title flourish when crossing into a new Land or entering a Sanctuary. */
   let crestTimer = 0, lastLand = -1;
@@ -319,7 +309,10 @@ async function start() {
     world.renderer.stage.uncharted = new Set(world.world.vaults.filter(({ stars }) => stars.some((star) => isMystery(world.world.stars[star].room))).map(({ cell }) => cell));
     world.renderer.stage.sealedVaults = new Set(world.world.vaults.filter((v) => v.stars.length && !isVaultUnlocked(v)).map(({ cell }) => cell));
     for (const [id, button] of buttons) {
-      const done = Boolean(save.best[id]), star = world.world.stars.findIndex(({ room }) => room === id), open = done || star < 0 || world.isKnown(star);
+      const done = Boolean(save.best[id]);
+      const starOb = world.worlds[0].stars.findIndex(({ room }) => room === id);
+      const starRev = world.worlds[1].stars.findIndex(({ room }) => room === id);
+      const open = done || (starOb < 0 && starRev < 0) || (starOb >= 0 && world.activeSheet === 0 && world.isKnown(starOb)) || (starRev >= 0 && world.activeSheet === 1 && world.isKnown(starRev)) || Boolean(save.sheets.obverse?.visited?.includes(id)) || Boolean(save.sheets.reverse?.visited?.includes(id));
       button.classList.toggle("done", done);
       button.classList.toggle("mystery", isMystery(id));
       button.classList.toggle("claimed", Boolean(save.secrets[id]));
@@ -377,6 +370,13 @@ async function start() {
   ui.next.addEventListener("click", () => { leave(); canvas.focus({ preventScroll: true }); });
   ui.leave.addEventListener("click", leave);
   ui.map.addEventListener("click", () => openMap(!chart));
+  ui["turn-page"].addEventListener("click", () => turnPage());
+  ui["vellum-peek"].addEventListener("click", () => {
+    peekOn = !peekOn;
+    ui["vellum-peek"].setAttribute("aria-pressed", peekOn);
+    ui["peek-overlay"].hidden = !peekOn || !chart;
+    drawPeekOverlay();
+  });
   ui.journal.addEventListener("click", () => openBook(ui.book.hidden));
   ui.shut.addEventListener("click", () => openBook(false));
   ui.menu.addEventListener("click", () => openDrawer(ui.drawer.hidden));
@@ -624,9 +624,103 @@ async function start() {
     world.held = [];
     ui.map.setAttribute("aria-pressed", open);
     setText(ui.map.lastElementChild, open ? "Back" : "Map");
+    ui["vellum-peek"].hidden = !open || !world.reverseUnlocked;
+    ui["peek-overlay"].hidden = !open || !peekOn;
+    if (!open) { peekOn = false; ui["vellum-peek"].setAttribute("aria-pressed", "false"); }
     ui.act.hidden = ui["act-finale"].hidden = ui.reflect.hidden = true;
     place = "";
     setText(ui.aloud, open ? "The map of the world. Choose a star that you have stood on to go there." : "Back in the world");
+  }
+
+  /** Executes a Book-Turn between Obverse and Reverse with a crisp ~450 ms single-canvas fold sweep. */
+  function turnPage() {
+    if (!outside || passage || chart || flipping || !world.reverseUnlocked) return;
+    foley.unlock();
+    if (!world.canFlipHere) {
+      foley.playPageSnap();
+      document.body.classList.remove("page-snap");
+      void document.body.offsetWidth;
+      document.body.classList.add("page-snap");
+      setTimeout(() => document.body.classList.remove("page-snap"), 240);
+      notify("Open sky beneath this stone — check Vellum Peek on the Map");
+      story.onFirstBlockedFlip();
+      return;
+    }
+    flipping = true;
+    const snap = ui["page-turn"];
+    const useAnim = !calm.matches && canvas.width > 0 && canvas.height > 0;
+    if (useAnim) {
+      snap.width = canvas.width;
+      snap.height = canvas.height;
+      const ctx = snap.getContext("2d");
+      if (ctx) {
+        try { ctx.drawImage(canvas, 0, 0); } catch { /* Skip snapshot on tainted/empty canvas. */ }
+      }
+      snap.hidden = false;
+      snap.classList.remove("folding");
+      void snap.offsetWidth;
+      snap.classList.add("folding");
+    }
+    world.flipSheet();
+    foley.playPageTurn();
+    syncMusic();
+    stash();
+    place = "";
+    if (world.activeSheet === 1) story.onFirstFlipReverse();
+    showCrest(world.here, world.activeSheet === 1 ? "The Reverse" : "The Obverse");
+    const finish = () => {
+      snap.hidden = true;
+      snap.classList.remove("folding");
+      flipping = false;
+    };
+    if (useAnim) setTimeout(finish, 460);
+    else finish();
+  }
+
+  /** Draws a translucent mirrored ink imprint of the opposite sheet aligned across the vertical crease on the Tapestry Map. */
+  function drawPeekOverlay() {
+    const ov = ui["peek-overlay"];
+    if (!chart || !peekOn || !world.reverseUnlocked) { ov.hidden = true; return; }
+    ov.hidden = false;
+    const wide = canvas.clientWidth, high = canvas.clientHeight;
+    if (ov.width !== wide || ov.height !== high) { ov.width = wide; ov.height = high; }
+    const ctx = ov.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, wide, high);
+    const other = 1 - world.activeSheet;
+    const map = world.readOverlay(other);
+    const { width: mw, height: mh } = world.world;
+    if (map.length < mw * mh) return;
+    const cellW = Math.max(8, wide / (mw + 4));
+    const cellH = Math.max(8, high / (mh + 4));
+    for (let r = 0; r < mh; r++) {
+      for (let c = 0; c < mw; c++) {
+        const code = map[r * mw + c];
+        if (!code) continue;
+        // Mirror across the vertical Book-Turn crease x' = (32 - col) % 32.
+        const mc = (mw - c) % mw;
+        const { x, y } = world.whereIs({ col: mc, row: r }, wide, high, 0.25);
+        ctx.save();
+        if (code === 1) { ctx.fillStyle = "rgba(74, 52, 26, 0.34)"; ctx.strokeStyle = "rgba(255, 232, 178, 0.35)"; }
+        else if (code === 2) { ctx.fillStyle = "rgba(26, 62, 118, 0.34)"; ctx.strokeStyle = "rgba(120, 175, 235, 0.32)"; }
+        else if (code === 3) { ctx.fillStyle = "rgba(224, 172, 68, 0.56)"; ctx.strokeStyle = "rgba(255, 240, 180, 0.8)"; }
+        else if (code === 4) { ctx.fillStyle = "rgba(218, 42, 62, 0.72)"; ctx.strokeStyle = "rgba(255, 200, 140, 0.9)"; }
+        ctx.beginPath();
+        ctx.rect(x - cellW * 0.42, y - cellH * 0.42, cellW * 0.84, cellH * 0.84);
+        ctx.fill();
+        if (code >= 3) { ctx.lineWidth = 1.5; ctx.stroke(); }
+        ctx.restore();
+      }
+    }
+    // Mirrored landing reticle for Vesper's current position.
+    const pos = world.whereIs({ col: world.state[0], row: world.state[1] }, wide, high, 0.4);
+    ctx.save();
+    ctx.strokeStyle = world.canFlipHere ? "#45d47a" : "#ff5a52";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(pos.x, pos.y, 13, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   /** The sightlines that were earned, each with its place in the list, and where a room lies on the compass of the journal. */
@@ -701,13 +795,17 @@ async function start() {
   }
 
   // One button on the map for each star that is known of, one for the Spire, and a dot for the Cartographer.
-  // The rooms of a Sanctuary share one.
-  const pins = [...world.world.stars.map((star, i) => ({ ...star, stars: [i] })).filter(({ stars: [i] }) => !world.world.vaults.some(({ stars }) => stars.includes(i))), ...world.world.vaults.filter(({ stars }) => stars.length).map((own) => ({ ...own, vault: true }))].map((pin) => {
+  // Built per sheet (0 = Obverse, 1 = Reverse) so visited Reverse Halls show their fast-travel pin cleanly.
+  const buildSheetPins = (w, sheetId) => [
+    ...w.stars.map((star, i) => ({ ...star, stars: [i], sheetId })).filter(({ stars: [i] }) => !w.vaults.some(({ stars }) => stars.includes(i))),
+    ...w.vaults.filter(({ stars }) => stars.length).map((own) => ({ ...own, vault: true, sheetId })),
+  ].map((pin) => {
     const button = Object.assign(document.createElement("button"), { type: "button", textContent: pin.vault ? "" : numeral(pin.room) });
-    button.addEventListener("click", () => travel(pin.stars[0]));
+    button.addEventListener("click", () => travel(pin.stars[0], sheetId));
     ui.pins.append(button);
     return { ...pin, button };
   });
+  const pins = [...buildSheetPins(world.worlds[0], 0), ...buildSheetPins(world.worlds[1], 1)];
   const spire = Object.assign(document.createElement("button"), { type: "button", textContent: "Spire", className: "spire" });
   spire.style.margin = "-46px 0 0 -28px";
   spire.addEventListener("click", () => travel(-1));
@@ -717,8 +815,13 @@ async function start() {
   antiStatus.hidden = true;
   antiStatus.innerHTML = '<i class="dot" data-land="0"></i><i class="dot" data-land="1"></i><i class="dot" data-land="2"></i><i class="dot" data-land="3"></i><i class="gate"></i><span class="obs" hidden></span>';
   ui.pins.append(spire, you, antiStatus);
-  function travel(star) {
-    if (!chart || !world.travel(star)) return void foley.play(DEEDS.BUMP);
+  function travel(star, targetSheet = world.activeSheet) {
+    if (!chart) return;
+    if (targetSheet !== world.activeSheet) {
+      if (!world.reverseUnlocked || !world.selectSheet(targetSheet)) return void foley.play(DEEDS.BUMP);
+      syncMusic();
+    }
+    if (!world.travel(star)) return void foley.play(DEEDS.BUMP);
     story.resetWrapOrigin(world.state[0], world.state[1]);
     openMap(false);
     canvas.focus({ preventScroll: true });
@@ -727,7 +830,8 @@ async function start() {
     ui.pins.hidden = !chart || world.camera.risen < 0.75;
     if (ui.pins.hidden) return;
     const wide = canvas.clientWidth, high = canvas.clientHeight, put = (element, spot, tall) => { const { x, y } = world.whereIs(spot, wide, high, tall); element.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; };
-    for (const { button, stars, vault: is, ...own } of pins) {
+    for (const { button, stars, vault: is, sheetId, ...own } of pins) {
+      if (sheetId !== world.activeSheet) { button.hidden = true; continue; }
       const known = stars.some((i) => world.isKnown(i)), awake = stars.filter((i) => world.isAwake(i)).length, all = awake === stars.length;
       button.hidden = !known;
       if (!known) continue;
@@ -737,7 +841,7 @@ async function start() {
       if (button.title !== label) { button.title = label; button.setAttribute("aria-label", label); }
       put(button, own, is ? 1.6 : 0.6);
     }
-    const anti = world.world.stars.find((s) => s.sealed);
+    const anti = world.activeSheet === 0 ? world.world.stars.find((s) => s.sealed) : null;
     antiStatus.hidden = !anti;
     if (anti) {
       const landsBits = world.state[18] | 0;
@@ -752,6 +856,7 @@ async function start() {
     }
     put(spire, world.world.home, 0.2);
     put(you, { col: world.state[0], row: world.state[1] }, 0.2);
+    drawPeekOverlay();
   }
 
   let place = "", saved = "", told = false, stirred = false, stood = -1;
@@ -801,11 +906,18 @@ async function start() {
     const settled = !passage && !chart, star = settled ? world.star : -1, hinge = settled && state[9] === 2, inside = settled && !vault ? world.vault : null, land = LANDS[world.here];
     const atAntipode = star >= 0 && world.world.stars[star].room === 11;
     const obelisks = world.obelisksClaimed, finaleOpen = world.zeroSeamUnlocked && Boolean(titles[ZERO_SEAM_SLOT]);
-    const key = [star, hinge, inside?.cell, chart, land, awake, state[7], state[12], world.resettable(), star >= 0 && world.isAwake(star), state[5] && hinge, obelisks, finaleOpen, world.unfoldedDawn].join();
+    const revUnlocked = world.reverseUnlocked, eyeletLit = (world.pinFlags & 1) !== 0, hall1Freed = (world.freedHalls & 1) !== 0;
+    if (revUnlocked && !wasReverseUnlocked) { wasReverseUnlocked = true; story.onReverseUnlock(); }
+    if (eyeletLit && !wasEyeletLit) { wasEyeletLit = true; story.onFirstEyeletPierced(); }
+    if (hall1Freed && !wasHall1Freed) { wasHall1Freed = true; story.onHall1Freed(); }
+    ui["turn-page"].hidden = !settled || !revUnlocked;
+    ui["turn-page"].dataset.sheet = String(world.activeSheet);
+    setText(ui["turn-page"].lastElementChild, world.activeSheet === 1 ? "Obverse" : "Turn Page");
+    const key = [world.activeSheet, revUnlocked, world.canFlipHere, star, hinge, inside?.cell, chart, land, awake, state[7], state[12], world.resettable(), star >= 0 && world.isAwake(star), state[5] && hinge, obelisks, finaleOpen, world.unfoldedDawn].join();
     if (key === place) return;
     const before = ui.act.hidden;
     place = key;
-    ui.name.replaceChildren(chart ? "The World, Entire" : world.unfoldedDawn ? "The Unfolded Atlas" : "The Folded Atlas");
+    ui.name.replaceChildren(chart ? "The World, Entire" : world.activeSheet === 1 ? "The Reverse" : world.unfoldedDawn ? "The Unfolded Atlas" : "The Folded Atlas");
     ui.biome.hidden = chart;
     ui.biome.dataset.land = world.here;
     setText(ui.biome, land);
@@ -843,9 +955,16 @@ async function start() {
     margins();
   }
   function stash() {
-    const file = world.file();
-    if (file === saved && told === save.lore.length) return;
-    saved = save.world = file;
+    const obBytes = world.sheetFile(0);
+    const revBytes = world.sheetFile(1);
+    const obStr = obBytes ? toText(obBytes) : "";
+    const revStr = revBytes ? toText(revBytes) : "";
+    const key = `${world.activeSheet}:${obStr}:${revStr}:${save.lore.length}`;
+    if (key === saved) return;
+    saved = key;
+    save.activeSheet = world.activeSheet === 1 ? "reverse" : "obverse";
+    if (obBytes) save.sheets.obverse = decodeTPToSheet(obBytes, world.worlds[0], "obverse");
+    if (revBytes) save.sheets.reverse = decodeTPToSheet(revBytes, world.worlds[1], "reverse");
     told = save.lore.length;
     keep();
   }
@@ -945,6 +1064,7 @@ async function start() {
         event.preventDefault();
         if (key !== "f" || world.state[9] === 2) act();
       } else if (key === "x") actFinale();
+      else if (key === "t") { if (!event.repeat) turnPage(); }
       else if (key === "e") world.reflect();
       else if (key === "z" || key === "backspace") world.undo();
       else if (key === "r") { world.reset(); story.resetWrapOrigin(world.state[0], world.state[1]); }
@@ -1121,7 +1241,7 @@ async function start() {
     requestAnimationFrame(frame);
   }
 
-  Object.assign(glimpse, { blood, game, camera, readState, play, story, roman, isVaultUnlocked, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, openVault, vault: () => vault, sightlines, save, links, outside: () => outside, busy: () => Boolean(passage),
+  Object.assign(glimpse, { blood, game, camera, readState, play, story, roman, isVaultUnlocked, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, turnPage, openVault, vault: () => vault, sightlines, save, links, outside: () => outside, busy: () => Boolean(passage), setPeek: (on) => { peekOn = Boolean(on); ui["vellum-peek"].setAttribute("aria-pressed", peekOn); drawPeekOverlay(); },
     deal: (id) => { if (outside) { deal(id); passage = null; world.camera.dive = null; cross(false); } else deal(id); }, draw: () => play.renderer.draw(camera, clock), size: () => [canvas.width, canvas.height], stage: () => play.renderer.stage,
     /** Deals a room from the bytes of any FOLD file. */
     deck(file) { const ok = play.deal(file); if (ok) show(); return ok; } });

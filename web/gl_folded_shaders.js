@@ -9,9 +9,11 @@ export const onTorus = ({ vertex, fragment }) => Object.fromEntries(Object.entri
 export const HAZE = `
 #ifdef TORUS
 uniform vec2 uHaze;   // Where it begins, and where nothing else is left.
-vec3 hazed(vec3 colour, vec3 toEye, float far) {
+vec3 hazed(vec3 colour, vec3 toEye, float far, float sheet) {
   float up = smoothstep(-0.70, -0.16, -toEye.y);
-  return mix(colour, mix(vec3(0.62, 0.78, 1.08), vec3(1.40, 1.04, 0.84), up), smoothstep(uHaze.x, uHaze.y, far));
+  vec3 dayHaze = mix(vec3(0.62, 0.78, 1.08), vec3(1.40, 1.04, 0.84), up);
+  vec3 revHaze = mix(vec3(0.06, 0.08, 0.22), vec3(0.46, 0.28, 0.16), up);
+  return mix(colour, mix(dayHaze, revHaze, sheet), smoothstep(uHaze.x, uHaze.y, far));
 }
 #endif
 `;
@@ -81,7 +83,7 @@ uniform sampler2D uCells;   // The light in each cell: gold, emerald, violet and
 uniform vec3 uEye, uToLight, uTint;
 uniform vec2 uHalf;         // From the middle of the island to the middle of its top left cell.
 uniform vec4 uFade;         // Glow, opacity, which walls (-1 articulated hero character shading, 0 all, 1 those of stone, 2 those bathed in emerald) or 3 a ghost of silver or 4 of amethyst, and how much beams tint it.
-uniform float uTime;
+uniform float uTime, uSheet;
 out vec4 outColour;
 ${NOISE}${TONES}${AROUND}${HAZE}${TO_DISPLAY}
 float sunlit() {
@@ -123,16 +125,29 @@ void main() {
   if (surface == ${SEAM}) {
     float along = vPlace.x, shift = sin(along * 4.5 - uTime * 1.4);
     vec3 thread = mix(vec3(0.95, 0.56, 0.10), vec3(1.12, 0.84, 0.34), 0.5 + 0.5 * shift);
+    // Reverse underside: criss-crossed warm backlit stitch threads.
+    if (uSheet > 0.5) {
+      float criss = abs(fract(along * 6.0) - 0.5) * 2.0;
+      thread = mix(vec3(0.32, 0.16, 0.08), vec3(1.22, 0.78, 0.28), smoothstep(0.35, 0.85, criss));
+    }
     outColour = vec4(toDisplay(thread * (1.28 + 0.28 * shift) * (0.75 + 0.25 * n.y)), 0.36 + 0.12 * shift);
     return;
   }
   float facing = dot(n, uToLight), isChar = step(uFade.z, -0.5);
   float diffTerm = isChar > 0.5 ? clamp((facing + 0.34) / 1.34, 0.0, 1.0) : max(facing, 0.0);
   float sun = diffTerm > 0.0 ? diffTerm * (isChar > 0.5 ? mix(0.32, 1.0, sunlit()) : sunlit()) : 0.0;
-  vec3 sunColour = isChar > 0.5 ? vec3(1.08, 0.93, 0.75) * 1.48 : vec3(1.04, 0.90, 0.72) * 1.44;
-  vec3 fill = mix(vec3(0.25, 0.25, 0.34), vec3(0.22, 0.36, 0.70), n.y * 0.5 + 0.5);
-  // Light that a sunlit floor throws back up the walls beside it.
-  fill += vec3(0.16, 0.11, 0.06) * (1.0 - abs(n.y));
+  vec3 daySun = isChar > 0.5 ? vec3(1.08, 0.93, 0.75) * 1.48 : vec3(1.04, 0.90, 0.72) * 1.44;
+  vec3 revSun = isChar > 0.5 ? vec3(0.96, 0.84, 0.68) * 1.10 : vec3(0.84, 0.68, 0.56) * 0.78;
+  vec3 sunColour = mix(daySun, revSun, uSheet);
+  vec3 dayFill = mix(vec3(0.25, 0.25, 0.34), vec3(0.22, 0.36, 0.70), n.y * 0.5 + 0.5);
+  vec3 revFill = mix(vec3(0.14, 0.12, 0.24), vec3(0.10, 0.14, 0.34), n.y * 0.5 + 0.5);
+  vec3 fill = mix(dayFill, revFill, uSheet);
+  // Light that a sunlit floor throws back up the walls beside it (or warm vellum bleed on Reverse).
+  fill += mix(vec3(0.16, 0.11, 0.06), vec3(0.24, 0.14, 0.05), uSheet) * (1.0 - abs(n.y));
+  if (uSheet > 0.5 && vWorld.y > -0.18 && vWorld.y < 0.06) {
+    float pinhole = smoothstep(0.06, -0.12, vWorld.y) * smoothstep(0.55, 0.95, sin(vWorld.x * 1.8) * sin(vWorld.z * 1.8));
+    fill += vec3(0.55, 0.34, 0.10) * pinhole;
+  }
   // Subtle dark grazing-angle silhouette edge computed only for hero limbs.
   float charEdge = 1.0;
   if (isChar > 0.5) charEdge = mix(1.0, 0.44, pow(1.0 - max(dot(n, toEye), 0.0), 2.4) * 0.68);
@@ -176,8 +191,8 @@ void main() {
   #endif
   colour += albedo * glow;
   colour *= charEdge;
-  // Morning haze gathers under the island.
-  colour = mix(colour, vec3(0.50, 0.66, 0.90), smoothstep(-0.5, -4.2, vWorld.y) * 0.8);
+  // Morning haze gathers under the island (twilight indigo on Reverse).
+  colour = mix(colour, mix(vec3(0.50, 0.66, 0.90), vec3(0.08, 0.10, 0.24), uSheet), smoothstep(-0.5, -4.2, vWorld.y) * 0.8);
   if (uFade.z > 1.5) {
     float rim = pow(1.0 - abs(dot(n, toEye)), 2.0), veil = pow(0.5 + 0.5 * sin((vWorld.x + vWorld.z) * 9.0 + sin(vWorld.y * 5.0 - uTime * 2.2) * 1.4), 3.0);
     colour = mix(colour, albedo * 0.35 + EMERALD * (0.5 + 0.9 * veil + 1.1 * rim), bathed);
@@ -185,7 +200,7 @@ void main() {
     return;
   }
   #ifdef TORUS
-  colour = hazed(colour, toEye, length(uEye - vWorld));
+  colour = hazed(colour, toEye, length(uEye - vWorld), uSheet);
   #endif
   #ifdef CRISP
   outColour = vec4(toDisplay(colour), uFade.y < 1.0 ? uFade.y : clamp(glow * 0.45, 0.0, 1.0));
@@ -210,7 +225,7 @@ void main() {
   fragment: `${HEAD}
 in vec3 vWay;
 uniform vec3 uEye, uToLight, uSkyMood;
-uniform float uTime;
+uniform float uTime, uSheet;
 out vec4 outColour;
 ${NOISE}${TO_DISPLAY}
 /** One deck of clouds: how thick it is, and how much of the sun reaches it. */
@@ -235,6 +250,16 @@ void main() {
   #endif
   vec3 colour = mix(vec3(0.045, 0.27, 0.62), vec3(0.24, 0.56, 0.88), smoothstep(0.0, 0.55, far));
   vec3 gold = vec3(1.7, 1.0, 0.46);
+  if (uSheet > 0.5) {
+    // Twilight-vellum Reverse sky: deep indigo-ink depths with warm backlit amber pinholes bleeding upward.
+    vec3 revBase = mix(vec3(0.03, 0.05, 0.16), vec3(0.09, 0.12, 0.28), smoothstep(0.0, 0.65, far));
+    vec2 high = deck(d, -19.0, 0.105, 0.022, 0.54);
+    vec3 revCloud = mix(vec3(0.05, 0.07, 0.18), vec3(0.52, 0.36, 0.22), high.y * 0.65);
+    revBase = mix(revBase, revCloud, high.x * 0.82);
+    vec3 rimGlow = vec3(0.85, 0.52, 0.22) * smoothstep(0.32, 1.0, far) * 0.42;
+    outColour = vec4(toDisplay((revBase + rimGlow) * uSkyMood), 0.0);
+    return;
+  }
   if (d.y < -0.08) {
     #ifndef CRISP
     vec2 sea = uEye.xz + d.xz * (-60.0 - uEye.y) / d.y;

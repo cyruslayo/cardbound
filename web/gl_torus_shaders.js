@@ -24,7 +24,7 @@ in vec3 vWorld;
 uniform sampler2D uSeen;  // For each cell of the map, how far its cloud has parted.
 uniform vec3 uEye;
 uniform vec4 uFrame;      // The part of the endless map that is shown clearly: its middle, and half its size.
-uniform float uTime, uEdge, uPuff, uGrain; // uEdge: how much of a frame of cloud there is. uPuff: cloud everywhere.
+uniform float uTime, uEdge, uPuff, uGrain, uSheet; // uEdge: how much of a frame of cloud there is. uPuff: cloud everywhere.
 out vec4 outColour;
 ${NOISE}${HAZE}${TO_DISPLAY}
 #ifdef CRISP
@@ -62,7 +62,9 @@ void main() {
     float body = puff - mix(0.58, 0.10, sqrt(deep)) - (1.0 - c) * 1.25;
     if (body <= 0.0) continue;
     float lit = clamp(0.66 + (puff - toward) * 2.3 - deep * 0.55, 0.0, 1.0);
-    vec3 cloud = mix(vec3(0.46, 0.60, 0.96), vec3(1.86, 1.62, 1.34), lit * lit * (3.0 - 2.0 * lit));
+    vec3 dayCloud = mix(vec3(0.46, 0.60, 0.96), vec3(1.86, 1.62, 1.34), lit * lit * (3.0 - 2.0 * lit));
+    vec3 revCloud = mix(vec3(0.06, 0.08, 0.22), vec3(0.84, 0.56, 0.32), lit * lit * (3.0 - 2.0 * lit));
+    vec3 cloud = mix(dayCloud, revCloud, uSheet);
     float share = smoothstep(0.0, 0.34, body) * left;
     sum += cloud * share;
     left -= share;
@@ -70,12 +72,12 @@ void main() {
   }
   // Nothing at all shows through the heart of a bank.
   float heart = smoothstep(0.75, 1.0, veiled(ground)) * left;
-  sum += vec3(0.50, 0.65, 0.98) * heart;
+  sum += mix(vec3(0.50, 0.65, 0.98), vec3(0.07, 0.09, 0.22), uSheet) * heart;
   left -= heart;
   float a = 1.0 - left;
   if (a < 0.004) discard;
   #ifdef TORUS
-  sum = hazed(sum / a, -d, length(vWorld - uEye)) * a;
+  sum = hazed(sum / a, -d, length(vWorld - uEye), uSheet) * a;
   #endif
   outColour = vec4(toDisplay(sum / max(a, 1e-4)) * a, a);
 }`,
