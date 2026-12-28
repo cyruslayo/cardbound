@@ -4,7 +4,7 @@
 // flap turns about a line a little under the floor: what is on its back is modelled where it lies once folded.
 
 import { HERO_NODES, createFigure, poseHeroNodes, stepFigure } from "./gl_animator.js";
-import { SECRET_EXIT, biomeIn, floorIn } from "./fold_file.js";
+import { BOTTOM_FLAP, RIGHT_FLAP, SECRET_EXIT, TOP_FLAP, biomeIn, floorIn, onEdgeFlap, onEdgeLanding } from "./fold_file.js";
 import { BLUR, BRIGHT, NOISE_SIZE, SHADOW, link } from "./gl_shaders.js";
 import { DAY_SOLID, DEVELOP_DAY, PATCH, RIBBON, SEAM, SKY } from "./gl_folded_shaders.js";
 import { GLASS, LEVEL, RAFTS, ROCKS, SEA } from "./gl_folded_water.js";
@@ -26,8 +26,8 @@ const CAST = 16, PROPS = 34, RAYS = 130, LIT = 514, PITCH = 16;
 export const SHADOW_SIZE = 2048, CELLS = 4, CHART = 5;
 const PICTURE = 2, GLOW = 3;
 export const TO_SUN = normalize([-0.58, 0.74, 0.34]);
-/** How thick a tile is, how far a folded flap lies above the floor round it, and the height it turns about. */
-export const TILE = 0.12, LIP = 0.06, HINGE = LIP / 2 - TILE;
+/** How thick a tile is, how far a folded flap lies above the floor round it, the extra lift on an overlapping top flap, and the height it turns about. */
+export const TILE = 0.12, LIP = 0.06, STACK_GAP = 0.035, HINGE = LIP / 2 - TILE;
 /** How high beams run. */
 export const BEAM_HIGH = 0.33;
 const TONES = [[1, 0.66, 0.16], [0.06, 0.92, 0.36], [0.5, 0.18, 1], [1, 0.07, 0.1]];
@@ -187,42 +187,69 @@ class Island {
   /** With `live` it is a drawing that will soon change again: made fast, and only its walls are sorted from the top down, as light shows through those. */
   constructor(room, parts, upload, live = false) {
     const Pencil = live ? Pile : Builder;
-    const { width, height, floors, backs, foldMode, flap } = room;
-    Object.assign(this, { width, height, floors, backs, foldMode, flap });
+    const { width, height, floors, backs, foldMode, flap, foldBMode = 0, foldBFlap = 0, backsB = null } = room;
+    const hasB = foldBMode !== 0 && Boolean(backsB);
+    Object.assign(this, { width, height, floors, backs, foldMode, flap, foldBMode: hasB ? foldBMode : 0, foldBFlap: hasB ? foldBFlap : 0, backsB, hasB });
     this.half = [(width - 1) / 2, (height - 1) / 2];
     const left = foldMode === LEFT_FLAP;
-    this.hinge = foldMode ? (left ? flap : width - flap) - 0.5 - this.half[0] : 0;
-    this.onFlap = (col) => foldMode !== 0 && (left ? col < flap : col >= width - flap);
-    this.landing = (col) => foldMode !== 0 && !this.onFlap(col) && (left ? col < flap * 2 : col >= width - flap * 2);
-    /** What moves together, each with its floors and decoration, its walls, and its cliffs. */
-    this.groups = Object.fromEntries(["base", "covered", "holes", "top", "bare", "back"].map((name) => [name, { floor: new Pencil(), walls: new Pencil(), cliff: new Pencil(), sea: new Pencil() }]));
+    const hingeOf = (mode, size) => {
+      if (mode === LEFT_FLAP) return size - 0.5 - this.half[0];
+      if (mode === RIGHT_FLAP) return width - size - 0.5 - this.half[0];
+      if (mode === TOP_FLAP) return size - 0.5 - this.half[1];
+      if (mode === BOTTOM_FLAP) return height - size - 0.5 - this.half[1];
+      return 0;
+    };
+    this.hinge = hingeOf(foldMode, flap);
+    this.hingeB = hasB ? hingeOf(foldBMode, foldBFlap) : 0;
+    this.onFlap = (col, row = 0) => foldMode !== 0 && onEdgeFlap(foldMode, flap, width, height, col, row);
+    this.landing = (col, row = 0) => foldMode !== 0 && onEdgeLanding(foldMode, flap, width, height, col, row);
+    this.onFlapB = (col, row) => hasB && onEdgeFlap(foldBMode, foldBFlap, width, height, col, row);
+    this.landingB = (col, row) => hasB && onEdgeLanding(foldBMode, foldBFlap, width, height, col, row);
+    /** What moves together, each with its floors and decoration, its walls, and its cliffs. Single-hinge rooms allocate zero extra groups. */
+    const groupNames = hasB ? ["base", "covered", "holes", "top", "bare", "back", "backAB", "coveredB", "holesB", "topB", "bareB", "backB", "backBA"] : ["base", "covered", "holes", "top", "bare", "back"];
+    this.groups = Object.fromEntries(groupNames.map((name) => [name, { floor: new Pencil(), walls: new Pencil(), cliff: new Pencil(), sea: new Pencil() }]));
     this.gates = [];
     this.columns = [];
     this.mists = [];
     const floor = (col, row) => (col < 0 || row < 0 || col >= width || row >= height ? VOID : floorIn(floors[row * width + col]));
     const back = (col, row) => (col < 0 || row < 0 || col >= width || row >= height ? VOID : floorIn(backs[row * width + col]));
-    /** What a cell holds once the flap is over. */
-    const after = (col, row) => (this.onFlap(col) ? VOID : this.landing(col) ? back(col, row) : floor(col, row));
-    this.floorAt = (col, row, folded) => (folded ? after(col, row) : floor(col, row));
-    const biome = (col, row, folded) => biomeIn((folded && this.landing(col) ? backs : floors)[row * width + col]);
+    const backB = (col, row) => (!hasB || col < 0 || row < 0 || col >= width || row >= height ? VOID : floorIn(backsB[row * width + col]));
+    /** What a cell holds once Flap A (or B, or either order) is folded. */
+    const afterA = (col, row) => (this.onFlap(col, row) ? VOID : this.landing(col, row) ? back(col, row) : floor(col, row));
+    const afterB = (col, row) => (this.onFlapB(col, row) ? VOID : this.landingB(col, row) ? backB(col, row) : floor(col, row));
+    const afterState = (col, row, fs) => {
+      if (fs === 1) return afterA(col, row);
+      if (fs === 2) return afterB(col, row);
+      if (fs === 3) return this.onFlapB(col, row) ? VOID : this.landingB(col, row) ? backB(col, row) : afterA(col, row);
+      if (fs === 4) return this.onFlap(col, row) ? VOID : this.landing(col, row) ? back(col, row) : afterB(col, row);
+      return floor(col, row);
+    };
+    this.floorAt = (col, row, folded) => afterState(col, row, typeof folded === "number" ? folded : (folded ? 1 : 0));
+    const biome = (col, row, fs) => {
+      if (fs === 1 && this.landing(col, row)) return biomeIn(backs[row * width + col]);
+      if (fs === 2 && this.landingB(col, row)) return biomeIn(backsB[row * width + col]);
+      if (fs === 3) return this.landingB(col, row) ? biomeIn(backsB[row * width + col]) : this.landing(col, row) ? biomeIn(backs[row * width + col]) : biomeIn(floors[row * width + col]);
+      if (fs === 4) return this.landing(col, row) ? biomeIn(backs[row * width + col]) : this.landingB(col, row) ? biomeIn(backsB[row * width + col]) : biomeIn(floors[row * width + col]);
+      return biomeIn(floors[row * width + col]);
+    };
     /** What the water needs to know: a number for each cell of the open island, and under that for each of the folded one. */
     this.chart = new Uint8Array(16 * 24);
     for (let row = 0; row < height; row++) {
       for (let col = 0; col < width; col++) {
-        [floor, after].forEach((look, side) => {
+        [floor, afterA].forEach((look, side) => {
           const kind = look(col, row);
           this.chart[(side * 12 + row) * 16 + col] = (kind === VOID ? 1 : isWet(kind) ? kind - WATER + 3 : 2) * 32 - 1;
         });
       }
     }
-    this.hasWater = this.chart.some((n) => n > 64);
+    this.hasWater = this.chart.some((n) => n > 64) || (hasB && backsB.some((c) => isWet(floorIn(c))));
     // Dominant biome tint for water and sky atmosphere.
     const counts = [0, 0, 0, 0];
     for (let i = 0; i < floors.length; i++) if (floorIn(floors[i])) counts[biomeIn(floors[i])]++;
     let dom = 0;
     for (let b = 1; b < 4; b++) if (counts[b] > counts[dom]) dom = b;
     this.biome = dom;
-    this.hasObelisk = floors.some((c) => floorIn(c) === SECRET_EXIT) || backs.some((c) => floorIn(c) === SECRET_EXIT);
+    this.hasObelisk = floors.some((c) => floorIn(c) === SECRET_EXIT) || backs.some((c) => floorIn(c) === SECRET_EXIT) || (hasB && backsB.some((c) => floorIn(c) === SECRET_EXIT));
     // How far inland a cell is, so that the rock under the middle hangs lowest.
     const inland = (col, row) => {
       let far = 9;
@@ -230,9 +257,10 @@ class Island {
       return far;
     };
 
-    const lay = (group, col, row, look, folded) => {
-      const kind = look(col, row), own = biome(col, row, folded), land = PREFIXES[own], at = translate(col - this.half[0], 0, row - this.half[1]);
-      const { floor: b, walls, cliff, sea } = this.groups[group], wet = isWet(kind);
+    const lay = (group, col, row, look, foldedState) => {
+      const kind = look(col, row), own = biome(col, row, typeof foldedState === "number" ? foldedState : (foldedState ? 1 : 0)), land = PREFIXES[own], at = translate(col - this.half[0], 0, row - this.half[1]);
+      const { floor: b, walls, cliff, sea } = this.groups[group], wet = isWet(kind), isBack = Boolean(foldedState);
+      const isTopGroup = group === "top" || group === "topB";
       const quarter = turn(Math.floor(chance(col, row, 3) * 4) * Math.PI / 2);
       if (wet) {
         const face = (points, places) => { for (const i of [0, 1, 2, 0, 2, 3]) sea.corner(points[i], [0, 1, 0], places[i]); };
@@ -251,18 +279,27 @@ class Island {
         // No two slabs have weathered alike.
         b.stamp(parts[`${land}tile`], multiply(at, translate(0, -TILE, 0), quarter), { hex: ["#ffffff", "#f3f0ea", "#fbf4ea", "#ebe8e4"][Math.floor(chance(col, row, 9) * 4)] });
       }
-      if (!folded) {
-        const deep = group === "top" ? 0.5 + 0.12 * chance(col, row) : 0.95 + Math.min(inland(col, row), 3.2) * 0.62 + 0.45 * chance(col, row, 1);
+      if (!isBack) {
+        const deep = isTopGroup ? 0.5 + 0.12 * chance(col, row) : 0.95 + Math.min(inland(col, row), 3.2) * 0.62 + 0.45 * chance(col, row, 1);
         // Where nothing is built on the underside of the flap, its rock stays, and stands up once it lies face down.
-        const under = group === "top" && back(2 * (left ? flap : width - flap) - 1 - col, row) === VOID ? this.groups.bare.cliff : cliff;
+        let under = cliff;
+        if (group === "top") {
+          const mirrorCol = foldMode === LEFT_FLAP || foldMode === RIGHT_FLAP ? 2 * (left ? flap : width - flap) - 1 - col : col;
+          const mirrorRow = foldMode === TOP_FLAP || foldMode === BOTTOM_FLAP ? 2 * (foldMode === TOP_FLAP ? flap : height - flap) - 1 - row : row;
+          if (back(mirrorCol, mirrorRow) === VOID) under = this.groups.bare.cliff;
+        } else if (group === "topB") {
+          const mirrorCol = foldBMode === LEFT_FLAP || foldBMode === RIGHT_FLAP ? 2 * (foldBMode === LEFT_FLAP ? foldBFlap : width - foldBFlap) - 1 - col : col;
+          const mirrorRow = foldBMode === TOP_FLAP || foldBMode === BOTTOM_FLAP ? 2 * (foldBMode === TOP_FLAP ? foldBFlap : height - foldBFlap) - 1 - row : row;
+          if (backB(mirrorCol, mirrorRow) === VOID) under = this.groups.bareB.cliff;
+        }
         under.stamp(parts[`${land}skirt`], multiply(at, translate(0, (wet ? LEVEL - 0.04 - 0.045 * deep : -0.1) - deep, 0), scale(1, deep, 1), quarter));
-        if (own === CITADEL && group !== "top") {
+        if (own === CITADEL && !isTopGroup) {
           SIDES.forEach(([x, z], i) => {
             if (look(col + x, row + z) === VOID && chance(col, row, i + 5) > 0.45) cliff.stamp(parts.ivy, multiply(at, turn((i - 2) * Math.PI / 2), translate(0, -0.99, 0.51)));
           });
         }
       }
-      if (!folded && (group === "base" || group === "holes") && !wet) {
+      if (!isBack && (group === "base" || group === "holes" || group === "holesB") && !wet) {
         // Trees lean out over the edge, and mooring posts line the quays, wherever nobody could want to look past them.
         SIDES.forEach(([x, z], i) => {
           if (look(col + x, row + z) !== VOID) return;
@@ -289,49 +326,90 @@ class Island {
         const own = multiply(at, turn(across ? Math.PI / 2 : 0));
         if (kind === CRIMSON_GATE) b.stamp(parts.crimson_posts, own);
         else b.stamp(parts[kind === GILDED_GATE ? "door_posts" : "umbra_posts"], multiply(own, scale(1, 1.65, 1.2)), kind === GILDED_GATE ? { hex: "#f0dcb0" } : {});
-        this.gates.push({ kind, col, row, group, model: own, folded });
+        this.gates.push({ kind, col, row, group, model: own, folded: isBack });
       }
+    };
+    // Subtle color-keyed rim strip around a dual-hinge flap's underside so A (amber-gold) vs. B (indigo-silver) read at a glance.
+    const addFlapRim = (group, col, row, hex, look) => {
+      const b = this.groups[group].floor, at = translate(col - this.half[0], 0, row - this.half[1]);
+      b.paint(hex);
+      b.surface = 8;
+      SIDES.forEach(([x, z], i) => {
+        if (look(col + x, row + z) !== VOID) return;
+        b.at(multiply(at, turn(i * Math.PI / 2)), () => block(b, [-0.5, 0.5], [-0.045, 0.02], [-0.5, -0.44], [0.45, 0.85]));
+      });
     };
     for (let row = 0; row < height; row++) {
       for (let col = 0; col < width; col++) {
-        const group = this.onFlap(col) ? "top" : !this.landing(col) ? "base" : back(col, row) === VOID ? "holes" : "covered";
-        if (floor(col, row) !== VOID) lay(group, col, row, floor, false);
-        if (this.landing(col) && back(col, row) !== VOID) lay("back", col, row, after, true);
+        const onA = this.onFlap(col, row), onB = this.onFlapB(col, row), landA = this.landing(col, row), landB = this.landingB(col, row);
+        const group = onA ? "top" : onB ? "topB" : landA ? (back(col, row) === VOID ? "holes" : "covered") : landB ? (backB(col, row) === VOID ? "holesB" : "coveredB") : "base";
+        if (floor(col, row) !== VOID) lay(group, col, row, floor, 0);
+        if (landA && back(col, row) !== VOID) {
+          const grp = hasB && landB ? "backAB" : "back";
+          lay(grp, col, row, afterA, 1);
+          if (hasB) addFlapRim(grp, col, row, "#d9a038", afterA);
+        }
+        if (landB && backB(col, row) !== VOID) {
+          const grp = landA ? "backBA" : "backB";
+          lay(grp, col, row, afterB, 2);
+          addFlapRim(grp, col, row, "#7b8ed4", afterB);
+        }
       }
     }
     // The cliffs under a covered floor stay where they are.
-    if (live) this.groups.base.cliff.join(this.groups.covered.cliff);
-    else {
+    if (live) {
+      this.groups.base.cliff.join(this.groups.covered.cliff);
+      if (hasB) this.groups.base.cliff.join(this.groups.coveredB.cliff);
+    } else {
       this.groups.base.cliff.floats = this.groups.base.cliff.floats.concat(this.groups.covered.cliff.floats);
       this.groups.covered.cliff.floats = [];
+      if (hasB) {
+        this.groups.base.cliff.floats = this.groups.base.cliff.floats.concat(this.groups.coveredB.cliff.floats);
+        this.groups.coveredB.cliff.floats = [];
+      }
     }
 
     // Two biomes are sewn together wherever they meet.
-    const sew = (look, folded) => {
+    const sew = (look, fs) => {
       for (let row = 0; row < height; row++) {
         for (let col = 0; col < width; col++) {
           for (const [x, z] of [[1, 0], [0, 1]]) {
-            if (!look(col, row) || !look(col + x, row + z) || biome(col, row, folded) === biome(col + x, row + z, folded)) continue;
-            const cols = [col, col + x];
-            if (folded && !cols.some((c) => this.landing(c))) continue;
-            const group = folded ? "back" : cols.some((c) => this.onFlap(c)) ? "top" : cols.some((c) => this.landing(c)) ? "covered" : "base";
+            if (!look(col, row) || !look(col + x, row + z) || biome(col, row, fs) === biome(col + x, row + z, fs)) continue;
+            const cells = [[col, row], [col + x, row + z]];
+            if (fs === 1 && !cells.some(([c, r]) => this.landing(c, r))) continue;
+            if (fs === 2 && !cells.some(([c, r]) => this.landingB(c, r))) continue;
+            const group = fs === 2 ? "backB" : fs === 1 ? "back" : cells.some(([c, r]) => this.onFlap(c, r)) ? "top" : cells.some(([c, r]) => this.onFlapB(c, r)) ? "topB" : cells.some(([c, r]) => this.landing(c, r)) ? "covered" : cells.some(([c, r]) => this.landingB(c, r)) ? "coveredB" : "base";
             const open = [-1, 1].map((way) => look(col + z * way, row + x * way) === VOID && look(col + x + z * way, row + z + x * way) === VOID);
             stitch(this.groups[group].floor, multiply(translate(col + x / 2 - this.half[0], isWet(look(col, row)) && isWet(look(col + x, row + z)) ? LEVEL + 0.035 : 0, row + z / 2 - this.half[1]), turn(x ? Math.PI / 2 : 0)), open, col * 3 + row, x === 1);
           }
         }
       }
     };
-    sew(floor, false);
-    if (foldMode) {
-      sew(after, true);
-      // Brass knuckles along the hinge.
-      const b = this.groups.base.floor, inner = left ? flap : width - flap - 1, outer = left ? flap - 1 : width - flap;
-      b.paint("#d6a548");
+    sew(floor, 0);
+    const drawKnuckles = (mode, size, hingePos, hex) => {
+      const b = this.groups.base.floor;
+      b.paint(hex);
       b.surface = 8;
-      for (let row = 0; row < height; row++) {
-        if (floor(inner, row) === VOID || floor(outer, row) === VOID) continue;
-        for (const z of [-0.3, 0.3]) block(b, [this.hinge - 0.05, this.hinge + 0.05], [-0.1, 0.022], [row - this.half[1] + z - 0.09, row - this.half[1] + z + 0.09], [0.3, 1]);
+      if (mode === LEFT_FLAP || mode === RIGHT_FLAP) {
+        const inner = mode === LEFT_FLAP ? size : width - size - 1, outer = mode === LEFT_FLAP ? size - 1 : width - size;
+        for (let row = 0; row < height; row++) {
+          if (hasB && floor(inner, row) === VOID && floor(outer, row) === VOID && back(inner, row) === VOID) continue;
+          if (!hasB && (floor(inner, row) === VOID || floor(outer, row) === VOID)) continue;
+          for (const z of [-0.3, 0.3]) block(b, [hingePos - 0.05, hingePos + 0.05], [-0.1, 0.022], [row - this.half[1] + z - 0.09, row - this.half[1] + z + 0.09], [0.3, 1]);
+        }
+      } else if (mode === TOP_FLAP || mode === BOTTOM_FLAP) {
+        for (let col = 0; col < width; col++) {
+          for (const x of [-0.3, 0.3]) block(b, [col - this.half[0] + x - 0.09, col - this.half[0] + x + 0.09], [-0.1, 0.022], [hingePos - 0.05, hingePos + 0.05], [0.3, 1]);
+        }
       }
+    };
+    if (foldMode) {
+      sew(afterA, 1);
+      drawKnuckles(foldMode, flap, this.hinge, "#d6a548");
+    }
+    if (hasB) {
+      sew(afterB, 2);
+      drawKnuckles(foldBMode, foldBFlap, this.hingeB, "#7b8ed4");
     }
     for (const group of Object.values(this.groups)) for (const name of ["floor", "walls", "cliff", "sea"]) {
       const made = live ? { floats: group[name].take() } : group[name];
@@ -339,18 +417,44 @@ class Island {
     }
   }
 
-  /** Where each group is with the flap turned by `p`, from 0 to 1. */
-  place(p) {
-    const angle = Math.PI * p * (this.foldMode === LEFT_FLAP ? -1 : 1), about = (a) => multiply(translate(this.hinge, HINGE, 0), roll(a), translate(-this.hinge, -HINGE, 0));
-    const over = about(angle), settle = smooth(0.5, 0.95, p), rise = smooth(0.3, 0.8, p);
-    return {
+  /** Computes the pivot rotation matrix for a hinge edge (`left | right | top | bottom`). */
+  #aboutHinge(mode, hingePos, angle) {
+    if (mode === TOP_FLAP || mode === BOTTOM_FLAP) {
+      return multiply(translate(0, HINGE, hingePos), nod(angle), translate(0, -HINGE, -hingePos));
+    }
+    return multiply(translate(hingePos, HINGE, 0), roll(angle), translate(-hingePos, -HINGE, 0));
+  }
+
+  /** Where each group is with Flap A at `p` (0..1), Flap B at `pB` (0..1), and logical `foldState` (0..4). */
+  place(p, pB = 0, foldState = p > 0.5 ? 1 : 0) {
+    const signA = this.foldMode === LEFT_FLAP || this.foldMode === BOTTOM_FLAP ? -1 : 1;
+    const angle = Math.PI * p * signA, over = this.#aboutHinge(this.foldMode, this.hinge, angle);
+    const settle = smooth(0.5, 0.95, p), rise = smooth(0.3, 0.8, p);
+    const aTop = foldState === 4, bTop = foldState === 3;
+    const lipA = LIP + (aTop ? STACK_GAP : 0), lipB = LIP + (bTop ? STACK_GAP : 0);
+    const backModel = multiply(this.#aboutHinge(this.foldMode, this.hinge, angle - Math.PI * signA), translate(0, lipA, 0));
+    const out = {
       base: { model: identity(), walls: 1, cliff: 1 },
       covered: { model: translate(0, -0.21 * settle, 0), walls: 1 - settle * 0.98, cliff: 1 },
       holes: { model: translate(0, -7 * settle * settle, 0), walls: 1, cliff: 1, gone: p === 1 },
       top: { model: over, walls: 1 - rise * 0.98, cliff: 1 - smooth(0.35, 0.92, p) * 0.97 },
       bare: { model: over, walls: 1, cliff: 1 - 0.45 * smooth(0.35, 0.92, p) },
-      back: { model: multiply(about(angle - Math.PI * Math.sign(angle || 1)), translate(0, LIP, 0)), walls: Math.max(rise, 0.02), cliff: 1, rise, gone: p === 0 },
+      back: { model: backModel, walls: Math.max(rise, 0.02), cliff: 1, rise, gone: p === 0 },
     };
+    if (this.hasB) {
+      const signB = this.foldBMode === LEFT_FLAP || this.foldBMode === BOTTOM_FLAP ? -1 : 1;
+      const angleB = Math.PI * pB * signB, overB = this.#aboutHinge(this.foldBMode, this.hingeB, angleB);
+      const settleB = smooth(0.5, 0.95, pB), riseB = smooth(0.3, 0.8, pB);
+      const backBModel = multiply(this.#aboutHinge(this.foldBMode, this.hingeB, angleB - Math.PI * signB), translate(0, lipB, 0));
+      out.backAB = { model: backModel, walls: Math.max(rise, 0.02), cliff: 1, rise, gone: p === 0 || bTop };
+      out.coveredB = { model: translate(0, -0.21 * settleB, 0), walls: 1 - settleB * 0.98, cliff: 1 };
+      out.holesB = { model: translate(0, -7 * settleB * settleB, 0), walls: 1, cliff: 1, gone: pB === 1 };
+      out.topB = { model: overB, walls: 1 - riseB * 0.98, cliff: 1 - smooth(0.35, 0.92, pB) * 0.97 };
+      out.bareB = { model: overB, walls: 1, cliff: 1 - 0.45 * smooth(0.35, 0.92, pB) };
+      out.backB = { model: backBModel, walls: Math.max(riseB, 0.02), cliff: 1, rise: riseB, gone: pB === 0 };
+      out.backBA = { model: backBModel, walls: Math.max(riseB, 0.02), cliff: 1, rise: riseB, gone: pB === 0 || aTop };
+    }
+    return out;
   }
 
   meshes() { return Object.values(this.groups).flatMap(({ floor, walls, cliff, sea }) => [floor, walls, cliff, sea]).filter(Boolean); }
@@ -382,6 +486,7 @@ class Stage {
   #pushHold = [0, 0, 0];
   #launchFlashes = [];
   #creasePulse = 0;
+  #creasePulseWhich = "A";
   /** The light in each cell, as the shader reads it, eased so that nothing blinks. */
   cells = new Uint8Array(16 * 12 * 4);
   #light = new Float32Array(16 * 12 * 4);
@@ -418,22 +523,30 @@ class Stage {
     this.hover = this.target = null;
   }
 
-  /** The height of the floor someone stands on. */
-  ground(col, folded) { return folded && this.island.landing(Math.round(col)) ? LIP : 0; }
+  /** The height of the floor someone stands on, accounting for stacked dual-hinge elevation. */
+  ground(col, folded, row = 0) {
+    const fs = typeof folded === "number" ? folded : (folded ? 1 : 0);
+    const c = Math.round(col), r = Math.round(row);
+    const onA = (fs === 1 || fs === 3 || fs === 4) && this.island.landing(c, r);
+    const onB = (fs === 2 || fs === 3 || fs === 4) && this.island.landingB(c, r);
+    if (fs === 3 && onB) return LIP + STACK_GAP;
+    if (fs === 4 && onA) return LIP + STACK_GAP;
+    return onA || onB ? LIP : 0;
+  }
 
   /** The height of whatever lies at a place, floor or water. */
   level(col, row, folded) {
-    const { island } = this, [x, z] = [Math.floor(col), Math.floor(row)], at = (c, r) => (isWet(island.floorAt(c, r, folded)) ? LEVEL : this.ground(c, folded));
+    const { island } = this, [x, z] = [Math.floor(col), Math.floor(row)], at = (c, r) => (isWet(island.floorAt(c, r, folded)) ? LEVEL : this.ground(c, folded, r));
     return mix(mix(at(x, z), at(Math.ceil(col), z), col - x), mix(at(x, Math.ceil(row)), at(Math.ceil(col), Math.ceil(row)), col - x), row - z);
   }
 
   /** How high somebody stands who may be on a raft or a boulder, or stepping onto one. */
   #footing(col, row, folded) {
-    let high = this.ground(col, folded), least = 0.75;
+    let high = this.ground(col, folded, row), least = 0.75;
     for (const { at, top } of this.#afloat.filter(Boolean)) {
       if (top === null) continue;
       const far = Math.max(Math.abs(at[0] - col), Math.abs(at[1] - row));
-      if (far < least) [least, high] = [far, mix(top, this.ground(col, folded), smooth(0.25, 0.75, far))];
+      if (far < least) [least, high] = [far, mix(top, this.ground(col, folded, row), smooth(0.25, 0.75, far))];
     }
     return high;
   }
@@ -445,15 +558,19 @@ class Stage {
   }
 
   /** Triggers a brief (~180 ms) resisted-crease shudder and seam glow when a fold is blocked. */
-  pulseCrease() { this.#creasePulse = 180; }
+  pulseCrease(which = "A") { this.#creasePulse = 180; this.#creasePulseWhich = which === "B" ? "B" : "A"; }
 
   /** `state` and `shores` are what Blood writes with `folded_read_state` and `folded_read_shores`. */
   pose(state, ms, time, shores) {
-    const { island, parts } = this, { half, width, height } = island, fold = state[0], folded = state[13] === 1;
+    const { island, parts } = this, { half, width, height } = island, fold = state[0], foldB = state[14] || 0, foldState = state[13] | 0, folded = foldState;
     if (this.#creasePulse > 0) this.#creasePulse = Math.max(0, this.#creasePulse - ms);
     const pulse = this.#creasePulse > 0 && island.foldMode ? Math.sin((this.#creasePulse / 180) * Math.PI) : 0;
-    const tug = pulse && !this.still ? pulse * 0.028 * (folded ? -1 : 1) : 0;
-    const groups = island.place(Math.min(Math.max(fold + tug, 0), 1));
+    const isPulseB = this.#creasePulseWhich === "B" && island.hasB;
+    const aFolded = foldState === 1 || foldState === 3 || foldState === 4;
+    const bFolded = foldState === 2 || foldState === 3 || foldState === 4;
+    const tugA = pulse && !isPulseB && !this.still ? pulse * 0.028 * (aFolded ? -1 : 1) : 0;
+    const tugB = pulse && isPulseB && !this.still ? pulse * 0.028 * (bFolded ? -1 : 1) : 0;
+    const groups = island.place(Math.min(Math.max(fold + tugA, 0), 1), Math.min(Math.max(foldB + tugB, 0), 1), foldState);
     const ease = (speed) => (this.still ? 1 : 1 - Math.exp(-ms / speed));
     const items = (this.items = []), ghosts = (this.ghosts = []);
     this.beams = [];
@@ -513,11 +630,13 @@ class Stage {
       const at = PROPS + i * 6, kind = state[at], [col, row, lift, flags, look] = state.subarray(at + 1, at + 6), fixed = (flags & 1) !== 0;
       // By the rules a block is loose as soon as the flap is past upright, but it rides on it until that has landed. Nothing else
       // can be there: whatever stands in the way keeps the flap from turning.
-      const below = (flags & 2) !== 0 || (fold > 0 && fold < 1 && island.landing(Math.round(col)));
-      const own = below ? groups.back : null;
+      const belowA = (flags & 2) !== 0 || (fold > 0 && fold < 1 && island.landing(Math.round(col), Math.round(row)));
+      const belowB = (flags & 8) !== 0 || (island.hasB && foldB > 0 && foldB < 1 && island.landingB(Math.round(col), Math.round(row)));
+      const below = belowA || belowB;
+      const own = belowB ? groups.backB : belowA ? groups.back : null;
       if (own?.gone) continue;
       const floating = this.#afloat[i], standing = kind >= MIRROR_VERT && kind <= ECHO_HORIZ;
-      const y = floating ? floating.high : (below ? 0 : standing ? this.#footing(col, row, folded) : this.ground(col, folded)) + lift;
+      const y = floating ? floating.high : (below ? 0 : standing ? this.#footing(col, row, folded) : this.ground(col, folded, row)) + lift;
       const model = multiply(own ? own.model : identity(), translate(col - half[0], y, row - half[1]), own ? scale(1, Math.max(own.rise, 0.02), 1) : identity());
       if (kind === PUSH_BLOCK) add(parts.push_block, model);
       else if (kind === MIRROR_SLASH || kind === MIRROR_BACK) {
@@ -589,7 +708,7 @@ class Stage {
         easeFn: ease,
       });
 
-      const over = isWet(island.floorAt(Math.round(col), Math.round(row), folded)), foot = who === WRAITH ? this.ground(col, folded) : this.#footing(col, row, folded);
+      const over = isWet(island.floorAt(Math.round(col), Math.round(row), folded)), foot = who === WRAITH ? this.ground(col, folded, row) : this.#footing(col, row, folded);
       const hover = who === WRAITH ? 0.06 + (over ? 0.02 : 0) + (this.still ? 0 : 0.015 * Math.sin(time * 1.9) * (1 - clamp(own.speed, 0, 1))) : 0;
       const y = foot + lift + hover;
       const baseModel = multiply(translate(col + leanX - half[0], y, row + leanZ - half[1]), turn(own.facing), scale(who === MASON ? 1.12 : 1.18));
@@ -644,11 +763,20 @@ class Stage {
     this.#mirrored(state, shores, time, folded);
 
     for (const [cell, strength] of [[this.hover, 0.55], [this.target, 1]]) {
-      if (cell) this.patches.push({ at: [cell.col - half[0], Math.max(this.level(cell.col, cell.row, folded), this.#footing(cell.col, cell.row, folded) - (isWet(island.floorAt(cell.col, cell.row, folded)) && this.#footing(cell.col, cell.row, folded) === this.ground(cell.col, folded) ? 9 : 0)) + (island.floorAt(cell.col, cell.row, folded) === WALL ? 0.62 : 0.035), cell.row - half[1]], size: 0.5, kind: 1, look: [1.3, 1.05, 0.55, strength] });
+      if (cell) this.patches.push({ at: [cell.col - half[0], Math.max(this.level(cell.col, cell.row, folded), this.#footing(cell.col, cell.row, folded) - (isWet(island.floorAt(cell.col, cell.row, folded)) && this.#footing(cell.col, cell.row, folded) === this.ground(cell.col, folded, cell.row) ? 9 : 0)) + (island.floorAt(cell.col, cell.row, folded) === WALL ? 0.62 : 0.035), cell.row - half[1]], size: 0.5, kind: 1, look: [1.3, 1.05, 0.55, strength] });
     }
     if (pulse > 0) {
-      for (let row = 0; row < height; row++) {
-        this.patches.push({ at: [island.hinge, 0.045, row - half[1]], size: 0.42 + pulse * 0.14, kind: 6, seed: row * 1.1, look: [1.25, 0.85, 0.25, 0.72 * pulse] });
+      const pMode = isPulseB ? island.foldBMode : island.foldMode;
+      const pHinge = isPulseB ? island.hingeB : island.hinge;
+      const pColor = isPulseB ? [0.58, 0.72, 1.35] : [1.25, 0.85, 0.25];
+      if (pMode === TOP_FLAP || pMode === BOTTOM_FLAP) {
+        for (let col = 0; col < width; col++) {
+          this.patches.push({ at: [col - half[0], 0.045, pHinge], size: 0.42 + pulse * 0.14, kind: 6, seed: col * 1.1, look: [...pColor, 0.72 * pulse] });
+        }
+      } else {
+        for (let row = 0; row < height; row++) {
+          this.patches.push({ at: [pHinge, 0.045, row - half[1]], size: 0.42 + pulse * 0.14, kind: 6, seed: row * 1.1, look: [...pColor, 0.72 * pulse] });
+        }
       }
     }
     for (const { col, row, group, secret } of island.columns) {
@@ -701,7 +829,7 @@ class Stage {
       const long = island.flap, angle = Math.PI * fold, way = island.foldMode === LEFT_FLAP ? -1 : 1;
       for (const side of [-z, z]) this.corners.push([island.hinge + way * Math.cos(angle) * long, Math.sin(angle) * long, side]);
     }
-    this.mark = `${fold} ${Array.from(state.subarray(CAST, RAYS), (n) => n.toFixed(3)).join()} ${[...this.#open.values()].join()} ${this.#figures.map(({ facing }) => facing.toFixed(2))} ${this.#afloat.map((a) => (a && !a.raft ? a.high.toFixed(3) : ""))}`;
+    this.mark = `${fold} ${foldB} ${foldState} ${Array.from(state.subarray(CAST, RAYS), (n) => n.toFixed(3)).join()} ${[...this.#open.values()].join()} ${this.#figures.map(({ facing }) => facing.toFixed(2))} ${this.#afloat.map((a) => (a && !a.raft ? a.high.toFixed(3) : ""))}`;
   }
 
   /** Works out how each boulder and raft lies in the water, and what that does to the water. */

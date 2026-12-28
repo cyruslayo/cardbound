@@ -58,8 +58,8 @@ pub fn Game.new(move room: Room) -> Game {
 }
 
 /// A room to be looked at while it is drawn. Nothing in it has moved yet, whatever light or water would do.
-pub fn Game.laid_out(move room: Room, folded: bool) -> Game {
-    let begin = room.laid_out(folded)
+pub fn Game.laid_out(move room: Room, fold_state: u8) -> Game {
+    let begin = room.laid_out(fold_state)
     Game { room, state: begin, motion: Motion.at(begin) }
 }
 
@@ -69,7 +69,7 @@ priv fn Game.touched(g: Game, s: State, light: Light, floor: u8, colour: u8) -> 
     for row in 0..g.room.height {
         for col in 0..g.room.width {
             let cell = cell_of(col, row)
-            if g.room.floor_at(cell, s.folded) == floor && light.shows(cell, colour) { count += 1 }
+            if g.room.floor_at_state(cell, s.fold_state) == floor && light.shows(cell, colour) { count += 1 }
         }
     }
     count
@@ -113,7 +113,7 @@ priv fn Game.accept(mut g: Game, done: Stride) {
             continue
         }
         g.events |= LAUNCH
-        if flight.who >= 3 && flight.who != TWIN && is_wet(g.room.floor_at(flight.to, at.folded)) && g.room.props[flight.who.to_u64() - 3].kind == BOULDER { g.events |= SPLASH }
+        if flight.who >= 3 && flight.who != TWIN && is_wet(g.room.floor_at_state(flight.to, at.fold_state)) && g.room.props[flight.who.to_u64() - 3].kind == BOULDER { g.events |= SPLASH }
         g.motion.push(Stage { kind: .Flight, state: at, ms: FLIGHT_MS + FLIGHT_CELL_MS * far.to_f32(), who: flight.who })
     }
     g.state = done.state
@@ -173,11 +173,24 @@ pub fn Game.turn_flap(mut g: Game) {
     let .Some(done) = g.room.turn_flap(g.state) else {
         g.events |= PINNED
         let still = g.state
-        g.motion.push(Stage { kind: .Strain, state: still, ms: BUMP_MS * 1.6 })
+        g.motion.push(Stage { kind: .Strain, state: still, ms: BUMP_MS * 1.6, dir: 0 })
         return
     }
     g.events |= FOLD
-    g.motion.push(Stage { kind: .Turn, state: done.stepped, ms: TURN_MS })
+    g.motion.push(Stage { kind: .Turn, state: done.stepped, ms: TURN_MS, dir: 0 })
+    g.accept(done)
+}
+
+pub fn Game.turn_flap_b(mut g: Game) {
+    if g.state.won || g.room.fold_b_mode == NO_FOLD { return }
+    let .Some(done) = g.room.turn_flap_b(g.state) else {
+        g.events |= PINNED
+        let still = g.state
+        g.motion.push(Stage { kind: .Strain, state: still, ms: BUMP_MS * 1.6, dir: 1 })
+        return
+    }
+    g.events |= FOLD
+    g.motion.push(Stage { kind: .Turn, state: done.stepped, ms: TURN_MS, dir: 1 })
     g.accept(done)
 }
 
@@ -209,7 +222,7 @@ pub fn Game.undo(mut g: Game) {
     if g.count == 0 { return }
     g.count -= 1
     let last = (g.first + g.count) % HISTORY
-    let turns = g.history[last].folded != g.state.folded
+    let turns = g.history[last].fold_state != g.state.fold_state
     g.state = g.history[last]
     g.events |= UNDO
     g.motion.hurry()
@@ -218,7 +231,7 @@ pub fn Game.undo(mut g: Game) {
 }
 
 pub fn Game.reset(mut g: Game) {
-    let turns = g.state.folded
+    let turns = g.state.fold_state != FOLD_FLAT
     g.count = 0
     g.first = 0
     g.state = g.room.start()

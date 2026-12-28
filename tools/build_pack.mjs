@@ -110,6 +110,10 @@ for (const name of targetsNames) {
     if ((file[4] === 3) !== (secret > 0)) fail(`${source.numeral} "${source.title}" has an Obelisk that nobody can come to`);
     if (source.epiphany !== undefined && (typeof source.epiphany !== "string" || !source.epiphany.trim())) fail(`${source.numeral} "${source.title}" has an empty epiphany field`);
     for (const law of source.ablations ?? []) {
+      if (law === "fold_order") {
+        if (laws.fold_order?.star !== "REQUIRED") fail(`${source.numeral} "${source.title}" claimed ablation "fold_order" is NOT strictly required`);
+        continue;
+      }
       if (!LAW_BITS[law]) fail(`${source.numeral} "${source.title}" declares unknown ablation law "${law}"`);
       // The finer laws, such as dredging, are only looked into where they are claimed.
       const star = laws[law] ? laws[law].star === "REQUIRED" : ask(own, file, (ALL_LAWS_MASK ^ LAW_BITS[law]) >>> 0).status === UNSOLVABLE;

@@ -60,9 +60,9 @@ pub fn read_pack(data: [u8]) -> Pack {
     if data.len() < PACK_HEAD + 2 { return bad_pack(FAULT_PACK_SHORT, 0) }
     for i in 0..4u64 { if data[i] != PACK_MAGIC[i] { return bad_pack(FAULT_PACK_MAGIC, 0) } }
     let version = data[4]
-    let clusters = version == 2 || version == 3
-    let multisheet = version == 3
-    if version < 1 || version > 3 { return bad_pack(FAULT_PACK_VERSION, 0) }
+    let clusters = version >= 2
+    let multisheet = version >= 3
+    if version < 1 || version > 4 { return bad_pack(FAULT_PACK_VERSION, 0) }
     let body = data.len() - 2
     if checksum(data, body).to_u64() != take(data, body) { return bad_pack(FAULT_PACK_CHECKSUM, 0) }
     let title_length = data[5].to_u64()
@@ -80,6 +80,7 @@ pub fn read_pack(data: [u8]) -> Pack {
     let title = try { std.text.from_utf8(letters)? } catch { std.Malformed { .. } => return bad_pack(FAULT_PACK_TITLE, 0) }
     let pack = Pack { title }
     let taken: Vec<bool> = some_false(SLOTS.to_u64())
+    let any_v4_room = false
     for i in 0..rooms {
         if at + 4 > body { return bad_pack(FAULT_PACK_LENGTH, i) }
         let slot = take(data, at)
@@ -87,6 +88,7 @@ pub fn read_pack(data: [u8]) -> Pack {
         at += 4
         if slot < FIRST_SLOT.to_u64() || slot >= SLOTS.to_u64() || taken[slot] { return bad_pack(FAULT_PACK_SLOT, i) }
         if at + long > body { return bad_pack(FAULT_PACK_LENGTH, i) }
+        if long > 4 && data[at + 4] == VERSION_DUAL_FOLD { any_v4_room = true }
         let fault = inspect(data[at..at + long], false).fault
         if fault != FAULT_NONE { return bad_pack(fault, i) }
         taken[slot] = true
@@ -112,8 +114,11 @@ pub fn read_pack(data: [u8]) -> Pack {
         at += star_bytes
     }
     // A pack has only one canonical version.
-    if multisheet && !any_reverse { return bad_pack(FAULT_PACK_VERSION, 0) }
-    if !multisheet && (version == 2) != shared { return bad_pack(FAULT_PACK_VERSION, 0) }
+    if version == 4 && !any_v4_room { return bad_pack(FAULT_PACK_VERSION, 0) }
+    if version < 4 && any_v4_room { return bad_pack(FAULT_PACK_VERSION, 0) }
+    if version == 3 && !any_reverse { return bad_pack(FAULT_PACK_VERSION, 0) }
+    if version < 3 && any_reverse { return bad_pack(FAULT_PACK_VERSION, 0) }
+    if version <= 2 && (version == 2) != shared { return bad_pack(FAULT_PACK_VERSION, 0) }
     pack
 }
 
@@ -123,11 +128,16 @@ pub fn write_pack(title: str, slots: [u32], files: Vec<Vec<u8>>, stars: [Binding
     for byte in PACK_MAGIC { out.push(byte) }
     let shared = false
     let any_reverse = false
+    let any_v4_room = false
+    for i in 0..files.len() {
+        if files[i].len() > 4 && files[i][4] == VERSION_DUAL_FOLD { any_v4_room = true }
+    }
     for i in 0..stars.len() {
         if stars[i].sheet > 0 { any_reverse = true }
         for k in 0..i { if stars[i].sheet == stars[k].sheet && stars[i].col == stars[k].col && stars[i].row == stars[k].row { shared = true } }
     }
-    out.push(if any_reverse { 3 } else if shared { 2 } else { 1 })
+    let version: u8 = if any_v4_room { 4 } else if any_reverse { 3 } else if shared { 2 } else { 1 }
+    out.push(version)
     out.push(title.len().to_u8())
     put(mut out, files.len())
     put(mut out, stars.len())
@@ -142,7 +152,7 @@ pub fn write_pack(title: str, slots: [u32], files: Vec<Vec<u8>>, stars: [Binding
         out.push(star.row)
         put(mut out, star.slot.to_u64())
         out.push(star.land)
-        if any_reverse { out.push(star.sheet) }
+        if version >= 3 { out.push(star.sheet) }
     }
     let sum = checksum(out, out.len()).to_u64()
     put(mut out, sum)
@@ -186,9 +196,9 @@ pub fn Library.file(l: Library, id: u32) -> Vec<u8> {
 
 // ---- A room as text, for a link: base64 with `-` and `_`, and nothing to fill it up at the end ----
 
-/// The longest file that a room can have: 16 by 12 cells and a flap of half that, 19 things that are all emitters, and a long title.
-pub const MOST_BYTES: u64 = 400
-pub const MOST_LETTERS: u64 = 534
+/// The longest file that a room can have: 16 by 12 cells and two flaps of half that, 19 things that are all emitters, and a long title.
+pub const MOST_BYTES: u64 = 540
+pub const MOST_LETTERS: u64 = 720
 
 priv fn letter_of(six: u32) -> u8 {
     let n = six.to_u8()
@@ -340,7 +350,7 @@ pub fn folded_code_fault(code: [u8]) -> u32 {
     if reading.fault == FAULT_NONE { 0 } else { reading.fault + reading.at.to_u32() * 256 }
 }
 
-/// Lays out a room that is still being drawn, as it is before anything has moved, with its flap over if `folded` is 1. It may lack its Cartographer and
+/// Lays out a room that is still being drawn, as it is before anything has moved, in fold state `0..4`. It may lack its Cartographer and
 /// its Exit. Only for looking at: `folded_load_binary` deals one to play. Returns 1, or 0 for a bad handle or file, which changes nothing.
 @export("folded_load_draft")
 pub fn folded_load_draft(handle: u64, data: [u8], folded: u32) -> u32 {
@@ -349,6 +359,6 @@ pub fn folded_load_draft(handle: u64, data: [u8], folded: u32) -> u32 {
     let .Some(session) = std.hot.try_box_take<Session>(handle) else { return 0 }
     defer { std.hot.box_put<Session>(handle, move session) }
     session.id = NO_ROOM
-    session.game = Game.laid_out(move reading.room, folded == 1)
+    session.game = Game.laid_out(move reading.room, folded.to_u8())
     1
 }

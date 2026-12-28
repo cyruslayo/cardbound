@@ -29,6 +29,9 @@ pub struct State {
     /// The props that lie on the back of a flap that has never been folded: a bit for each.
     asleep: u32 = 0
     folded: bool = false
+    /// 5-state ordered fold machine: 0 flat, 1 A, 2 B, 3 A->B (B on top), 4 B->A (A on top).
+    /// `folded` is kept synced to `is_a_folded(fold_state)` for single-hinge compatibility.
+    fold_state: u8 = FOLD_FLAT
     /// Where a Mirror-Echo stands, or `NOWHERE`, whose it is, and whether east and west are swapped for it, or north and south.
     echo: u8 = NOWHERE
     echo_of: u8 = 0
@@ -78,7 +81,7 @@ pub fn Room.start(room: Room) -> State {
     let s = State { cast: room.cast }
     for i in 0..room.count {
         s.props[i] = room.props[i].at
-        if room.props[i].back && !room.props[i].fixed { s.asleep += 1 << i.to_u32() }
+        if (room.props[i].back || room.props[i].back_b) && !room.props[i].fixed { s.asleep += 1 << i.to_u32() }
     }
     let begun = Stride { state: s, stepped: s }
     room.settle(mut begun)
@@ -86,18 +89,25 @@ pub fn Room.start(room: Room) -> State {
     begun.state
 }
 
-/// Everything where it was drawn, before any light or water has moved it, on one side of the flap or the other. The Studio shows this.
-pub fn Room.laid_out(room: Room, folded: bool) -> State {
-    let s = State { cast: room.cast, folded }
-    for i in 0..room.count { s.props[i] = room.props[i].at }
-    if !folded { for i in 0..room.count { if room.props[i].back && !room.props[i].fixed { s.asleep += 1 << i.to_u32() } } }
+/// Everything where it was drawn, before any light or water has moved it, in any of the 5 fold states (`0..4`). The Studio shows this.
+pub fn Room.laid_out(room: Room, fold_state: u8) -> State {
+    let fs = if fold_state <= FOLD_BA { fold_state } else { FOLD_FLAT }
+    let s = State { cast: room.cast, folded: is_a_folded(fs), fold_state: fs }
+    for i in 0..room.count {
+        s.props[i] = room.props[i].at
+        if !room.props[i].fixed {
+            if (room.props[i].back && !is_a_folded(fs)) || (room.props[i].back_b && !is_b_folded(fs)) {
+                s.asleep += 1 << i.to_u32()
+            }
+        }
+    }
     s
 }
 
 /// Whether somebody can stand in a cell, if nobody else does. `kind` is a companion or a kind of prop.
 pub fn Room.admits(room: Room, s: State, light: Light, kind: u8, cell: u8) -> bool {
     let held = light.who[cell.to_u64()] != NOBODY
-    match room.floor_at(cell, s.folded) {
+    match room.floor_at_state(cell, s.fold_state) {
         FLOOR | PLATE | SEAL => true
         EXIT | SECRET_EXIT => kind == CARTOGRAPHER
         WALL => room.laws.phasing && light.shows(cell, EMERALD)
@@ -166,30 +176,73 @@ pub fn Room.stride(room: Room, s: State, light: Light, who: u8, dir: u8) -> Opti
     let .Some(moved) = room.push_on(s, light, room.strength(who), goal, dir, mut to) else { return .None }
     to.cast[who.to_u64()] = goal
     to.active = who
-    let done = Stride { state: to, stepped: to, pushed: moved.0, phased: room.floor_at(goal, s.folded) == WALL, splashes: [moved.1, NOBODY] }
+    let done = Stride { state: to, stepped: to, pushed: moved.0, phased: room.floor_at_state(goal, s.fold_state) == WALL, splashes: [moved.1, NOBODY] }
     if s.echo != NOWHERE { if !room.echo_steps(s, light, dir, mut done) { return .None } }
     room.finish(s, move done, dir)
 }
 
-/// Folds the flap over, or opens it out. `.None` if there is none, or somebody or something loose is in the way.
+/// Folds Flap A over, or opens it out. `.None` if there is none, Flap B holds it down, or somebody or something loose is in the way.
 pub fn Room.turn_flap(room: Room, s: State) -> Option<Stride> {
     if s.won || room.fold_mode == NO_FOLD || !room.laws.folding { return .None }
-    // An Echo is gone before the flap lifts.
-    for at in s.cast { if at != NOWHERE && room.pins(at, s.folded) { return .None } }
+    let next_fs = match s.fold_state {
+        FOLD_FLAT => FOLD_A
+        FOLD_A => FOLD_FLAT
+        FOLD_B => if room.laws.allow_ba { FOLD_BA } else { return .None }
+        FOLD_BA => FOLD_B
+        _ => return .None // Top-first unfolding rule: Flap B rests on top of Flap A in state 3 (A -> B).
+    }
+    let a_folded = is_a_folded(s.fold_state)
+    for at in s.cast { if at != NOWHERE && room.pins_a(at, a_folded) { return .None } }
     for i in 0..room.count {
-        if !room.props[i].fixed && room.is_awake(s, i) && room.pins(s.props[i], s.folded) { return .None }
+        if !room.props[i].fixed && room.is_awake(s, i) && room.pins_a(s.props[i], a_folded) { return .None }
     }
     let to = s
-    to.folded = !s.folded
-    to.asleep = 0
+    to.fold_state = next_fs
+    to.folded = is_a_folded(next_fs)
+    if to.folded {
+        for i in 0..room.count {
+            if room.props[i].back && to.sleeps(i) { to.asleep -= 1 << i.to_u32() }
+        }
+    }
     to.drop_echo()
     room.finish(s, Stride { state: to, stepped: to }, NORTH)
 }
 
-/// Whether something in a cell keeps the flap from moving.
-priv fn Room.pins(room: Room, cell: u8, folded: bool) -> bool {
-    let col = col_of(cell)
-    room.on_landing(col) || (!folded && room.on_flap(col))
+/// Folds Flap B over, or opens it out. `.None` if there is none, Flap A holds it down, or somebody or something loose is in the way.
+pub fn Room.turn_flap_b(room: Room, s: State) -> Option<Stride> {
+    if s.won || room.fold_b_mode == NO_FOLD || !room.laws.folding_b { return .None }
+    let next_fs = match s.fold_state {
+        FOLD_FLAT => FOLD_B
+        FOLD_B => FOLD_FLAT
+        FOLD_A => if room.laws.allow_ab { FOLD_AB } else { return .None }
+        FOLD_AB => FOLD_A
+        _ => return .None // Top-first unfolding rule: Flap A rests on top of Flap B in state 4 (B -> A).
+    }
+    let b_folded = is_b_folded(s.fold_state)
+    for at in s.cast { if at != NOWHERE && room.pins_b(at, b_folded) { return .None } }
+    for i in 0..room.count {
+        if !room.props[i].fixed && room.is_awake(s, i) && room.pins_b(s.props[i], b_folded) { return .None }
+    }
+    let to = s
+    to.fold_state = next_fs
+    to.folded = is_a_folded(next_fs)
+    if is_b_folded(next_fs) {
+        for i in 0..room.count {
+            if room.props[i].back_b && to.sleeps(i) { to.asleep -= 1 << i.to_u32() }
+        }
+    }
+    to.drop_echo()
+    room.finish(s, Stride { state: to, stepped: to }, NORTH)
+}
+
+/// Whether something in a cell keeps Flap A from moving.
+priv fn Room.pins_a(room: Room, cell: u8, a_folded: bool) -> bool {
+    room.on_landing_a(cell) || (!a_folded && room.on_flap_a(cell))
+}
+
+/// Whether something in a cell keeps Flap B from moving.
+priv fn Room.pins_b(room: Room, cell: u8, b_folded: bool) -> bool {
+    room.on_landing_b(cell) || (!b_folded && room.on_flap_b(cell))
 }
 
 /// Counts a move, and lets everything come to rest that it set going. `dir` is the way that somebody pushed, for a raft that a
@@ -232,7 +285,7 @@ pub fn Room.settle(room: Room, mut done: Stride) {
         }
     }
     // Only a draft can be without the Cartographer.
-    done.state.won = done.state.cast[0] != NOWHERE && is_way_out(room.floor_at(done.state.cast[0], done.state.folded))
+    done.state.won = done.state.cast[0] != NOWHERE && is_way_out(room.floor_at_state(done.state.cast[0], done.state.fold_state))
 }
 
 pub fn is_way_out(floor: u8) -> bool { floor == EXIT || floor == SECRET_EXIT }
@@ -243,7 +296,7 @@ pub const OBELISK_CLAIMED: u32 = 2
 /// How a play was won: 0 it is not, 1 on the Exit, 2 on an Ancient Obelisk. It follows from the ground that the Cartographer stands on.
 pub fn Room.win_kind(room: Room, s: State) -> u32 {
     if !s.won { return 0 }
-    if room.floor_at(s.cast[0], s.folded) == SECRET_EXIT { OBELISK_CLAIMED } else { STAR_AWAKENED }
+    if room.floor_at_state(s.cast[0], s.fold_state) == SECRET_EXIT { OBELISK_CLAIMED } else { STAR_AWAKENED }
 }
 
 priv fn Room.has_violet(room: Room, s: State) -> bool {
@@ -321,7 +374,7 @@ priv fn Room.landing_of(room: Room, s: State, light: Light, kind: u8, cell: u8) 
         at = next
         // Nobody is left inside a wall, and nobody falls: the landing has to be floor.
         let rests = if kind == TWIN { room.admits_echo(s, light, s.echo_of, at) } else { room.admits(s, light, kind, at) }
-        if room.floor_at(at, s.folded) != WALL && rests {
+        if room.floor_at_state(at, s.fold_state) != WALL && rests {
             // It grips the floor, and there is more of it right ahead.
             if grips && at_first { return .None }
             found = .Some(at)

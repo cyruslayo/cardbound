@@ -303,6 +303,8 @@
     #next { border-color: #23344f; background: #23344f; color: #ffe7ae; }
     #next:hover { background: #2d4467; }
     @keyframes arrive { from { opacity: 0; transform: translate(-50%, 14px); } }
+    #fold.dual { border-color: #c8922e; box-shadow: inset 0 -3px 0 #c8922e, 0 2px 8px rgb(35 52 79 / 0.14); }
+    #fold-b { border-color: #6b7ec9; box-shadow: inset 0 -3px 0 #6b7ec9, 0 2px 8px rgb(35 52 79 / 0.14); }
     #trouble { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; background: #dfeefa; text-align: center; }
     .aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -395,6 +397,7 @@
       <button type="button" id="undo" title="Z or Backspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11h-4"/></svg><span>Undo</span></button>
       <button type="button" id="reset" title="R"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.200-5.100M19 3v4.500h-4.500"/></svg><span>Reset</span></button>
       <button type="button" id="fold" title="F or Space" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17h18M12 17V5l-8 3v6M12 5l5 2"/></svg><span>Fold</span></button>
+      <button type="button" id="fold-b" title="G" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17h18M12 17V5l8 3v6M12 5l-5 2"/></svg><span>Fold B</span></button>
       <button type="button" id="view" aria-pressed="false" title="V"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-4 9 4-9 4zM3 8v8l9 4 9-4V8M12 12v8"/></svg><span>Overhead</span></button>
     </div>
     <div id="cast" role="group" aria-label="Companions"></div>
@@ -452,28 +455,28 @@
   <p id="aloud" class="aloud" role="status"></p>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./atlas_map.js": "./atlas_map.js?v=48",
-    "./audio.js": "./audio.js?v=48",
-    "./fold_file.js": "./fold_file.js?v=48",
-    "./gl_animator.js": "./gl_animator.js?v=48",
-    "./gl_camera.js": "./gl_camera.js?v=48",
-    "./gl_folded.js": "./gl_folded.js?v=48",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=48",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=48",
-    "./gl_gltf.js": "./gl_gltf.js?v=48",
-    "./gl_math.js": "./gl_math.js?v=48",
-    "./gl_meshes.js": "./gl_meshes.js?v=48",
-    "./gl_shaders.js": "./gl_shaders.js?v=48",
-    "./gl_torus.js": "./gl_torus.js?v=48",
-    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=48",
-    "./journal_folded.js": "./journal_folded.js?v=48",
-    "./overworld.js": "./overworld.js?v=48",
-    "./packs/manifest.js": "./packs/manifest.js?v=48",
-    "./room_play.js": "./room_play.js?v=48",
-    "./sanctuary.js": "./sanctuary.js?v=48",
-    "./save.js": "./save.js?v=48",
-    "./story.js": "./story.js?v=48"
+    "./atlas_map.js": "./atlas_map.js?v=49",
+    "./audio.js": "./audio.js?v=49",
+    "./fold_file.js": "./fold_file.js?v=49",
+    "./gl_animator.js": "./gl_animator.js?v=49",
+    "./gl_camera.js": "./gl_camera.js?v=49",
+    "./gl_folded.js": "./gl_folded.js?v=49",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=49",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=49",
+    "./gl_gltf.js": "./gl_gltf.js?v=49",
+    "./gl_math.js": "./gl_math.js?v=49",
+    "./gl_meshes.js": "./gl_meshes.js?v=49",
+    "./gl_shaders.js": "./gl_shaders.js?v=49",
+    "./gl_torus.js": "./gl_torus.js?v=49",
+    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=49",
+    "./journal_folded.js": "./journal_folded.js?v=49",
+    "./overworld.js": "./overworld.js?v=49",
+    "./packs/manifest.js": "./packs/manifest.js?v=49",
+    "./room_play.js": "./room_play.js?v=49",
+    "./sanctuary.js": "./sanctuary.js?v=49",
+    "./save.js": "./save.js?v=49",
+    "./story.js": "./story.js?v=49"
   } }</script>
-  <script type="module" src="./folded.js?v=48" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./folded.js?v=49" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

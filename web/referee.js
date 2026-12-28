@@ -19,10 +19,23 @@ self.onmessage = async ({ data: { id, file, mode, checks } }) => {
         throw new Error("cardbound.wasm does not export folded_referee_verify_laws");
       }
       const results = [];
-      for (const { key, label, mask } of checks) {
-        own.folded_referee_verify_laws(from, file.length, DEEP, mask >>> 0, out, LONG);
-        const [status, , par, states] = new Uint32Array(own.memory.buffer, out, LONG);
-        results.push({ key, label, status, par, states });
+      for (let i = 0; i < checks.length; i++) {
+        const { key, label, mask, masks } = checks[i];
+        let result;
+        if (Array.isArray(masks) && masks.length === 2) {
+          own.folded_referee_verify_laws(from, file.length, DEEP, masks[0] >>> 0, out, LONG);
+          const [sA, , pA, stA] = new Uint32Array(own.memory.buffer, out, LONG);
+          own.folded_referee_verify_laws(from, file.length, DEEP, masks[1] >>> 0, out, LONG);
+          const [sB, , pB, stB] = new Uint32Array(own.memory.buffer, out, LONG);
+          const status = sA === 1 || sB === 1 ? 1 : (sA === 3 || sB === 3 ? 3 : 2);
+          result = { key, label, status, par: Math.max(pA, pB), states: Math.max(stA, stB) };
+        } else {
+          own.folded_referee_verify_laws(from, file.length, DEEP, mask >>> 0, out, LONG);
+          const [status, , par, states] = new Uint32Array(own.memory.buffer, out, LONG);
+          result = { key, label, status, par, states };
+        }
+        results.push(result);
+        self.postMessage({ id, mode: "ablations", progress: { done: i + 1, total: checks.length, result } });
       }
       self.postMessage({ id, mode: "ablations", results, ms: performance.now() - begun });
     } else {

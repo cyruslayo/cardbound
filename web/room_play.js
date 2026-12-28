@@ -2,11 +2,11 @@
 // behaves the same wherever it is tried. What stands round the picture belongs to whoever holds this.
 
 import { DEEDS } from "./audio.js";
-import { biomeIn, floorIn } from "./fold_file.js";
+import { biomeIn, floorIn, onEdgeFlap, onEdgeLanding } from "./fold_file.js";
 import { apply } from "./gl_math.js";
 
-export const UNDO = 5, RESET = 6, FOLD = 7, REFLECT = 8, CYCLE = 9, CHOOSE = 10;
-export const KEYS = { w: 1, arrowup: 1, d: 2, arrowright: 2, s: 3, arrowdown: 3, a: 4, arrowleft: 4, z: UNDO, backspace: UNDO, r: RESET, f: FOLD, " ": FOLD, e: REFLECT, tab: CYCLE, 1: 10, 2: 11, 3: 12 };
+export const UNDO = 5, RESET = 6, FOLD = 7, REFLECT = 8, CYCLE = 9, CHOOSE = 10, FOLD_B = 13;
+export const KEYS = { w: 1, arrowup: 1, d: 2, arrowright: 2, s: 3, arrowdown: 3, a: 4, arrowleft: 4, z: UNDO, backspace: UNDO, r: RESET, f: FOLD, " ": FOLD, g: FOLD_B, e: REFLECT, tab: CYCLE, 1: 10, 2: 11, 3: 12 };
 export const CAST = [{ name: "Vesper", ring: "#c8922e" }, { name: "Iron Mason", ring: "#d9601a" }, { name: "Glass Wraith", ring: "#1593a8" }];
 /** What asking a mirror would do, by what `folded_read_shores` calls it. */
 export const ASKING = ["", "Reflect", "Call Echo", "Release Echo"];
@@ -68,22 +68,29 @@ export function codes({ blood, alloc, give }) {
 /** The name of the lands that a room lies in. */
 export const nameLands = (lands) => (lands.length > 3 ? "Four Lands" : lands.length > 1 ? lands.map((land) => LANDS[land]?.split(" ")[1]).join(" × ") : LANDS[lands[0]] ?? "Uncharted");
 
-/** Explains why a hinged room refused to fold, matching core/folded_rules.blood Room.turn_flap & Room.pins. */
-export function foldBlockReason(room, state) {
-  if (!room?.foldMode) return null;
-  const folded = state[1] === 1, left = room.foldMode === 1;
-  const onFlap = (col) => (left ? col < room.flap : col >= room.width - room.flap);
-  const onLanding = (col) => !onFlap(col) && (left ? col < room.flap * 2 : col >= room.width - room.flap * 2);
-  const pins = (col) => onLanding(col) || (!folded && onFlap(col));
+/** Explains why a hinged room refused to fold, matching core/folded_rules.blood Room.turn_flap / turn_flap_b. */
+export function foldBlockReason(room, state, which = "A") {
+  const isB = which === "B";
+  const mode = isB ? room?.foldBMode : room?.foldMode;
+  if (!mode) return null;
+  const size = isB ? room.foldBFlap : room.flap;
+  const fs = state[1] | 0;
+  if ((!isB && fs === 3) || (isB && fs === 4)) return "Unfold the upper flap first.";
+  const folded = isB ? (fs === 2 || fs === 3 || fs === 4) : (fs === 1 || fs === 3 || fs === 4);
+  const pins = (col, row) => onEdgeLanding(mode, size, room.width, room.height, col, row) || (!folded && onEdgeFlap(mode, size, room.width, room.height, col, row));
   for (let i = 0; i < 3; i++) {
-    if (state[16 + i * 6] === 1 && pins(Math.round(state[17 + i * 6]))) return "Step clear of the hinged paper to fold.";
+    if (state[16 + i * 6] === 1 && pins(Math.round(state[17 + i * 6]), Math.round(state[18 + i * 6]))) {
+      return isB ? "Step clear of the indigo flap to fold." : "Step clear of the hinged paper to fold.";
+    }
   }
   const count = Math.min(16, state[11] | 0);
   for (let i = 0; i < count; i++) {
     const at = 34 + i * 6, flags = state[at + 4] | 0;
-    if ((flags & 3) === 0 && pins(Math.round(state[at + 1]))) return "Something blocks the paper from folding.";
+    if ((flags & 10) === 0 && pins(Math.round(state[at + 1]), Math.round(state[at + 2]))) {
+      return isB ? "Something blocks the indigo flap from folding." : "Something blocks the paper from folding.";
+    }
   }
-  return "The crease cannot turn right now.";
+  return isB ? "The indigo crease cannot turn right now." : "The crease cannot turn right now.";
 }
 
 export class RoomPlay {
@@ -105,6 +112,7 @@ export class RoomPlay {
   #before = null;
   #litSnap = null;
   #lastBlockedFold = 0;
+  #lastFoldWhich = "A";
 
   constructor({ blood, alloc, give, foley, camera, canvas }) {
     Object.assign(this, { blood, give, foley, camera, canvas, game: blood.folded_init(0n) });
@@ -125,7 +133,15 @@ export class RoomPlay {
   #read(long) { return new Uint8Array(this.blood.memory.buffer, this.#bytes, long).slice(); }
   #readRoom() {
     const data = this.#read(this.blood.folded_read_room(this.game, this.#bytes, BYTES)), [width, height, foldMode, flap] = data, area = width * height;
-    return { width, height, foldMode, flap, floors: data.subarray(4, 4 + area), backs: data.subarray(4 + area, 4 + area * 2) };
+    const hasB = data.length >= 6 + area * 3;
+    return {
+      width, height, foldMode, flap,
+      floors: data.subarray(4, 4 + area),
+      backs: data.subarray(4 + area, 4 + area * 2),
+      foldBMode: hasB ? data[4 + area * 2] : 0,
+      foldBFlap: hasB ? data[5 + area * 2] : 0,
+      backsB: hasB ? data.subarray(6 + area * 2, 6 + area * 3) : null,
+    };
   }
   get title() { return new TextDecoder().decode(this.#read(this.blood.folded_read_title(this.game, this.#bytes, BYTES))); }
   /** The file of any room that Blood knows by a number, or null. */
@@ -146,7 +162,7 @@ export class RoomPlay {
     this.mirrored = kinds.some((kind) => kind >= 7 && kind <= 10);
     this.camera.home = kinds.some((kind) => kind === 7 || kind === 9) ? (this.canvas.clientWidth < 760 ? ASIDE_NARROW : ASIDE) * DEGREE : 0;
     if (!keep) this.camera.look(this.camera.overhead);
-    this.lands = [...new Set([...room.floors, ...room.backs].filter((cell) => floorIn(cell)).map(biomeIn))].sort();
+    this.lands = [...new Set([...room.floors, ...room.backs, ...(room.backsB ?? [])].filter((cell) => floorIn(cell)).map(biomeIn))].sort();
     // The trees of the Archipelago lean out past its edge.
     this.camera.reach = [room.width / 2 + (this.lands.includes(2) ? 0.35 : 0), room.height / 2];
     this.#before = null;
@@ -204,6 +220,8 @@ export class RoomPlay {
   }
 
   send(action) {
+    if (action === FOLD) this.#lastFoldWhich = "A";
+    else if (action === FOLD_B) this.#lastFoldWhich = "B";
     this.halt();
     this.foley.unlock();
     this.#captureBefore();
@@ -279,15 +297,18 @@ export class RoomPlay {
     const events = blood.folded_take_events(game);
     const state = this.readState();
     if (events) {
-      this.foley.play(events, { wraith: state[2] === 2 });
+      this.foley.play(events, { wraith: state[2] === 2, foldB: this.#lastFoldWhich === "B" });
       const litChange = this.#newlyIlluminated(state);
       if (litChange && !(events & (DEEDS.UNDO | DEEDS.RESET | DEEDS.WIN))) this.foley.beamStrike();
-      if ((events & DEEDS.PINNED) && this.room?.foldMode) {
-        this.renderer?.stage?.pulseCrease?.();
-        const now = performance.now();
-        if (now - this.#lastBlockedFold >= 250) {
-          this.#lastBlockedFold = now;
-          this.onBlockedFold?.(foldBlockReason(this.room, state));
+      if (events & DEEDS.PINNED) {
+        const which = this.#lastFoldWhich;
+        if (which === "B" ? this.room?.foldBMode : this.room?.foldMode) {
+          this.renderer?.stage?.pulseCrease?.(which);
+          const now = performance.now();
+          if (now - this.#lastBlockedFold >= 250) {
+            this.#lastBlockedFold = now;
+            this.onBlockedFold?.(foldBlockReason(this.room, state, which));
+          }
         }
       }
       if (this.onTurn) {

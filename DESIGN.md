@@ -35,7 +35,7 @@ The overworld is a calm, legible lobby that rewards puzzle mastery without trapp
   - **Vesper (Cartographer):** Light walker, 1-piece push, the only companion who claims Exits (`X`) and Ancient Obelisks (`Z`).
   - **Iron Mason:** Heavy chain-pusher, dredges movable sunken boulders (`q`) across water, pins/clears heavy seams.
   - **Glass Wraith:** Hovers over open water and unlit mist, casts no shadow, presses no plates, brakes moving rafts and skipping boulders.
-- **3D Fold & Papering:** Hinged left/right flaps that overwrite front terrain when folded, expose back-face ink/things, and settle currents/violet beams immediately on turn.
+- **3D Fold & Papering (incl. Second Hinge):** Hinged flaps (`left | right | top | bottom`) that overwrite front terrain when folded, expose back-face ink/things, and settle currents/violet beams immediately on turn. Dual-hinge rooms add a second overlapping flap (`A` amber-gold `F` vs. `B` indigo-silver `G`) using a **5-state ordered machine** (`0` flat, `1` `A`, `2` `B`, `3` `A -> B`, `4` `B -> A`) with **top-first unfolding** so fold order matters.
 - **4 Optical Beams:** **Gold** (parts mist, illuminates Shadow Seals), **Emerald** (makes walls phasable), **Violet** (launches companions, Echoes, and loose things along the ray), **Crimson** (opens Crimson Gates).
 - **Optics & Mirrors:** **90° Prisms** (`/` and `\`), **Silver Mirrors** (reflect rays), **Standing Echo Mirrors** (summon a synced/desynced Mirror-Echo).
 - **Tides & Stone:** **Skipping Boulders** (skip across open water to sink into stepping stones; real movable `O`/`q` only when dredging is intended), **Currents** (`^ > v <`, stop rafts at first still water `~` and turn/reverse mid-river), **Cedar Drift-Rafts** (carry Vesper, Mason, or raft-borne mirrors).
@@ -43,7 +43,7 @@ The overworld is a calm, legible lobby that rewards puzzle mastery without trapp
 - **Book-Turn & Eyelets:** Reverse sheet mirrors horizontally around the vertical crease via `x' = (32 - col) % 32`. **Light Eyelets** carry beams cleanly across sheets.
 
 ### Approved Future Addition
-- **Phase 12 — Second Hinge:** Two overlapping hinges where **fold order matters** (flap A over B vs. B over A).
+- **Phase 12A — Reverse Hall 4:** First authored campaign hall built on the shipped Phase 12-Engine Second Hinge (`PACK v4`).
 
 ### Rejected Forever
 1. No 5th beam color.

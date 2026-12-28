@@ -3,12 +3,12 @@
 
 import { DEEDS, Foley, Meadow, playFolded } from "./audio.js";
 import { LEFT_FLAP, canBolt, floorOf, landing, lay, lift, put, reshape, sideOf, spin, thingAt, tint, trimTitle, turnedOver } from "./draft.js";
-import { ALL_LAWS_MASK, LAW_BITS, LAW_LABELS, SECRET_EXIT, blank, detectMechanics, fromDrawing, readPack, readRoom, toDrawing, writePack, writeRoom } from "./fold_file.js";
+import { ALL_LAWS_MASK, BOTTOM_FLAP, LAW_BITS, LAW_LABELS, RIGHT_FLAP, SECRET_EXIT, TOP_FLAP, blank, detectMechanics, fromDrawing, readPack, readRoom, toDrawing, writePack, writeRoom } from "./fold_file.js";
 import { Camera } from "./gl_camera.js";
 import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
 import { loadGlb } from "./gl_gltf.js";
 import { apply } from "./gl_math.js";
-import { ASKING, CAST, CHOOSE, CYCLE, FOLD, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
+import { ASKING, CAST, CHOOSE, CYCLE, FOLD, FOLD_B, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
 import { PACKS, roman } from "./packs/manifest.js";
 import { FLOORS, LANDS, THINGS } from "./studio_icons.js";
 
@@ -288,13 +288,25 @@ async function start() {
     let empty = "";
     if (!testing) for (let row = 0; row < draft.height; row++) for (let col = 0; col < draft.width; col++) { const back = sideOf(draft, col, folded); if (back !== null && floorOf(draft, col, row, back) === 0) empty += outline(col, row, 0, 0.05); }
     ui.empty.setAttribute("d", empty);
-    let edge = "";
+    let edge = "", edgeB = "";
+    const drawEdge = (mode, size) => {
+      if (mode === TOP_FLAP || mode === BOTTOM_FLAP) {
+        const hinge = (mode === TOP_FLAP ? size : draft.height - size) - draft.height / 2, half = draft.width / 2 + 0.15;
+        return `M${point(-half, 0.08, hinge)}L${point(half, 0.08, hinge)}`;
+      }
+      const hinge = (mode === LEFT_FLAP ? size : draft.width - size) - draft.width / 2, half = draft.height / 2 + 0.15;
+      return `M${point(hinge, 0.08, -half)}L${point(hinge, 0.08, half)}`;
+    };
     if (!testing && draft.foldMode) {
-      const hinge = (draft.foldMode === LEFT_FLAP ? draft.flap : draft.width - draft.flap) - draft.width / 2, half = draft.height / 2 + 0.15;
-      edge = `M${point(hinge, 0.08, -half)}L${point(hinge, 0.08, half)}`;
-      if (folded) { const from = landing(draft) - draft.width / 2, far = draft.foldMode === LEFT_FLAP ? from + draft.flap : from; edge += `M${point(far, 0.08, -half)}L${point(far, 0.08, half)}`; }
+      edge = drawEdge(draft.foldMode, draft.flap);
+      if (folded && (draft.foldMode === LEFT_FLAP || draft.foldMode === RIGHT_FLAP)) {
+        const from = landing(draft) - draft.width / 2, far = draft.foldMode === LEFT_FLAP ? from + draft.flap : from, half = draft.height / 2 + 0.15;
+        edge += `M${point(far, 0.08, -half)}L${point(far, 0.08, half)}`;
+      }
     }
+    if (!testing && draft.foldBMode) edgeB = drawEdge(draft.foldBMode, draft.foldBFlap);
     ui["flap-edge"].setAttribute("d", edge);
+    if (ui["flap-edge-b"]) ui["flap-edge-b"].setAttribute("d", edgeB);
     ui.wrong.setAttribute("d", wrong && !testing ? outline(wrong.col, wrong.row, highOf(wrong)) : "");
     ui.cursor.setAttribute("d", cursor && !testing ? outline(cursor.col, cursor.row, highOf(cursor)) : "");
     ui.cursor.classList.toggle("shut", Boolean(cursor && !spotOf(cursor)));
@@ -318,7 +330,7 @@ async function start() {
     if (referee === null) {
       try {
         referee = new Worker(new URL(`./referee.js${version}`, import.meta.url));
-        referee.onmessage = ({ data }) => { if (data.more) return void waiting.get(data.id)?.more?.(data); waiting.get(data.id)?.answer(data); waiting.delete(data.id); };
+        referee.onmessage = ({ data }) => { if (data.progress) return void waiting.get(data.id)?.progress?.(data.progress); if (data.more) return void waiting.get(data.id)?.more?.(data); waiting.get(data.id)?.answer(data); waiting.delete(data.id); };
         referee.onerror = (event) => { event.preventDefault(); referee = false; for (const { answer } of waiting.values()) answer({ error: "gone" }); waiting.clear(); };
       } catch { referee = false; }
     }
@@ -335,16 +347,45 @@ async function start() {
     if (!ensureWorker()) return Promise.resolve({ verdict: here(), ms: 0 });
     return new Promise((answer) => { const id = ++asked; waiting.set(id, { answer, more }); referee.postMessage({ id, file }); }).then((data) => (data.verdict ? data : { verdict: here(), ms: 0 }));
   }
-  function judgeAblations(file, checks) {
-    const here = () => checks.map(({ key, label, mask }) => {
+  function judgeAblations(file, checks, onProgress) {
+    const here = () => checks.map((c) => {
       const out = heart.alloc(32);
-      give(file, (at, long) => blood.folded_referee_verify_laws(at, long, 200000, mask >>> 0, out, 8));
-      const [status, , par, states] = new Uint32Array(blood.memory.buffer, out, 8);
+      const runMask = (mask) => {
+        give(file, (at, long) => blood.folded_referee_verify_laws(at, long, 200000, mask >>> 0, out, 8));
+        return [...new Uint32Array(blood.memory.buffer, out, 8)];
+      };
+      let res;
+      if (c.masks) {
+        const [ab, ba] = c.masks.map(runMask);
+        const status = ab[0] === 1 || ba[0] === 1 ? 1 : (ab[0] === 3 || ba[0] === 3 ? 3 : 2);
+        res = { key: c.key, label: c.label, status, par: Math.max(ab[2], ba[2]), states: Math.max(ab[3], ba[3]) };
+      } else {
+        const [status, , par, states] = runMask(c.mask);
+        res = { key: c.key, label: c.label, status, par, states };
+      }
       blood.blood_free(out, 32);
-      return { key, label, status, par, states };
+      onProgress?.({ result: res });
+      return res;
     });
     if (!ensureWorker()) return Promise.resolve({ results: here(), ms: 0 });
-    return new Promise((answer) => { const id = ++asked; waiting.set(id, { answer }); referee.postMessage({ id, file, mode: "ablations", checks }); }).then((data) => (data.results ? data : { results: here(), ms: 0 }));
+    return new Promise((answer) => { const id = ++asked; waiting.set(id, { answer, progress: onProgress }); referee.postMessage({ id, file, mode: "ablations", checks }); }).then((data) => (data.results ? data : { results: here(), ms: 0 }));
+  }
+  function renderAblationItem({ label, status, par }) {
+    const li = document.createElement("li");
+    const name = Object.assign(document.createElement("b"), { textContent: label });
+    const badge = document.createElement("span");
+    if (status === 1) {
+      li.className = "req";
+      badge.textContent = `REQUIRED (Unsolvable without ${label})`;
+    } else if (status === 2) {
+      li.className = "opt";
+      badge.textContent = `OPTIONAL (Still Par ${par})`;
+    } else {
+      li.className = "cap";
+      badge.textContent = "CAP REACHED";
+    }
+    li.append(name, badge);
+    return li;
   }
   async function checkAblations() {
     const file = whole();
@@ -354,31 +395,23 @@ async function start() {
       ui["ablation-results"].replaceChildren(Object.assign(document.createElement("li"), { textContent: "No ablatable mechanics detected in this draft." }));
       return;
     }
-    const checks = keys.map((key) => ({ key, label: LAW_LABELS[key] ?? key, mask: (ALL_LAWS_MASK ^ LAW_BITS[key]) >>> 0 }));
+    const checks = keys.map((key) => (
+      key === "fold_order"
+        ? { key, label: LAW_LABELS[key] ?? key, masks: [(ALL_LAWS_MASK ^ LAW_BITS.forbid_ab) >>> 0, (ALL_LAWS_MASK ^ LAW_BITS.forbid_ba) >>> 0] }
+        : { key, label: LAW_LABELS[key] ?? key, mask: (ALL_LAWS_MASK ^ LAW_BITS[key]) >>> 0 }
+    ));
     ui["check-ablations"].disabled = true;
     setText(ui["check-ablations"], "Checking…");
-    ui["ablation-results"].replaceChildren(Object.assign(document.createElement("li"), { textContent: `Running ${checks.length} ablation proofs in background…` }));
+    const streamed = [];
+    ui["ablation-results"].replaceChildren(Object.assign(document.createElement("li"), { textContent: `Running 0/${checks.length} ablation proofs in background…` }));
     try {
-      const { results } = await judgeAblations(file, checks);
-      const required = [];
-      ui["ablation-results"].replaceChildren(...results.map(({ key, label, status, par }) => {
-        const li = document.createElement("li");
-        const name = Object.assign(document.createElement("b"), { textContent: label });
-        const badge = document.createElement("span");
-        if (status === 1) {
-          li.className = "req";
-          badge.textContent = `REQUIRED (Unsolvable without ${label})`;
-          required.push(key);
-        } else if (status === 2) {
-          li.className = "opt";
-          badge.textContent = `OPTIONAL (Still Par ${par})`;
-        } else {
-          li.className = "cap";
-          badge.textContent = "CAP REACHED";
-        }
-        li.append(name, badge);
-        return li;
-      }));
+      const { results } = await judgeAblations(file, checks, ({ result }) => {
+        streamed.push(result);
+        const statusLi = Object.assign(document.createElement("li"), { textContent: `Running ${streamed.length}/${checks.length} ablation proofs in background…` });
+        ui["ablation-results"].replaceChildren(...streamed.map(renderAblationItem), ...(streamed.length < checks.length ? [statusLi] : []));
+      });
+      const required = results.filter((r) => r.status === 1).map((r) => r.key);
+      ui["ablation-results"].replaceChildren(...results.map(renderAblationItem));
       meta.ablations = required;
       showVerdict(required.length ? "good" : "fair", `Ablations: ${required.length}/${results.length} required`);
     } finally {
@@ -454,6 +487,8 @@ async function start() {
     [...ui.cast.children].forEach((button, who) => { button.hidden = !here[who]; });
     ui.cast.hidden = here.filter(Boolean).length < 2;
     ui["play-fold"].hidden = !draft.foldMode;
+    ui["play-fold"].classList.toggle("dual", Boolean(draft.foldBMode));
+    ui["play-fold-b"].hidden = !draft.foldBMode;
     marked = false;
     canvas.focus({ preventScroll: true });
   }
@@ -481,7 +516,7 @@ async function start() {
   ui.playtest.addEventListener("click", playtest);
   ui.stop.addEventListener("click", stop);
   ui.done.addEventListener("click", stop);
-  for (const [id, action] of [["play-undo", UNDO], ["play-reset", RESET], ["again", RESET], ["play-fold", FOLD], ["play-reflect", REFLECT]]) ui[id].addEventListener("click", (event) => { play.send(action); if (event.detail > 0 || id === "again") canvas.focus({ preventScroll: true }); });
+  for (const [id, action] of [["play-undo", UNDO], ["play-reset", RESET], ["again", RESET], ["play-fold", FOLD], ["play-fold-b", FOLD_B], ["play-reflect", REFLECT]]) ui[id].addEventListener("click", (event) => { play.send(action); if (event.detail > 0 || id === "again") canvas.focus({ preventScroll: true }); });
 
   function showPlay(state) {
     const asking = play.readShores()[6], par = verdict?.par;
@@ -492,7 +527,10 @@ async function start() {
       shown = key;
       setText(ui.facts, `Playtest · Moves: ${state[3]}${par ? ` · Par ${par}` : ""}${verdict?.secret ? ` · Secret Par ${verdict.secret}` : ""}`);
       ui["play-undo"].disabled = state[4] !== 1;
-      setText(ui["play-fold"], state[1] ? "Unfold" : "Fold");
+      const fs = state[1] | 0, hasB = Boolean(draft.foldBMode);
+      const aFolded = fs === 1 || fs === 3 || fs === 4, bFolded = fs === 2 || fs === 3 || fs === 4;
+      setText(ui["play-fold"], hasB ? (aFolded ? "Unfold A" : "Fold A") : (aFolded ? "Unfold" : "Fold"));
+      setText(ui["play-fold-b"], bFolded ? "Unfold B" : "Fold B");
       [...ui.cast.children].forEach((button, who) => pressed(button, who === state[2]));
       if (state[5] !== 1) { won = false; ui.won.hidden = true; }
     }

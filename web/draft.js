@@ -1,7 +1,7 @@
 // What can be done to a room that is being drawn. Everything here changes a draft as fold_file.js knows it, and nothing on the screen. A draft is always kept
 // so that Blood can read it, but for what is still missing: whatever can no longer stand where it is goes away with the ground under it.
 
-import { LEFT_FLAP, MOST_THINGS, NO_FOLD, RIGHT_FLAP, landing, onFlap, onLanding } from "./fold_file.js";
+import { LEFT_FLAP, MOST_THINGS, NO_FOLD, RIGHT_FLAP, landing, onEdgeFlap, onEdgeLanding, onFlap, onLanding } from "./fold_file.js";
 
 export const VOID = 0, FLOOR = 1, PLATE = 5, MIST = 8, SEAL = 9, WATER = 11, SECRET_EXIT = 16;
 export const WRAITH = 2, EMITTER = 6, BOULDER = 11, RAFT = 12;
@@ -33,8 +33,8 @@ export function tint(draft, { col, row, back }, land) {
   if (floorOf(draft, col, row, back) !== VOID) (back ? draft.backBiomes : draft.biomes)[row * draft.width + col] = land;
 }
 
-/** Whether something may be bolted down there: never on a flap, nor under one. */
-export const canBolt = (draft, { col, back }) => back || !(onFlap(draft, col) || onLanding(draft, col));
+/** Whether something may be bolted down there: never on either flap, nor under either one. */
+export const canBolt = (draft, { col, row = 0, back, backB }) => back || backB || !(onFlap(draft, col) || onLanding(draft, col) || (draft.foldBMode && (onEdgeFlap(draft.foldBMode, draft.foldBFlap, draft.width, draft.height, col, row) || onEdgeLanding(draft.foldBMode, draft.foldBFlap, draft.width, draft.height, col, row))));
 
 /** Puts somebody or something down, and ground under it if there is none that it can stand on. Returns why not, or "". */
 export function put(draft, spot, { kind, colour = 0, dir = 0, fixed = false }, land) {
@@ -102,7 +102,7 @@ export function reshape(draft, { width = draft.width, height = draft.height, fol
 }
 
 /** The draft as it looks with the flap over: whoever stands where that comes down is left out, as the flap would never move with them there. */
-export const turnedOver = (draft) => ({ ...draft, things: draft.things.filter(({ col, back }) => back || !(onFlap(draft, col) || onLanding(draft, col))) });
+export const turnedOver = (draft) => ({ ...draft, things: draft.things.filter(({ col, row = 0, back, backB }) => back || backB || !(onFlap(draft, col) || onLanding(draft, col) || (draft.foldBMode && (onEdgeFlap(draft.foldBMode, draft.foldBFlap, draft.width, draft.height, col, row) || onEdgeLanding(draft.foldBMode, draft.foldBFlap, draft.width, draft.height, col, row))))) });
 
 /** As much of a title as fits into a file. */
 export function trimTitle(title) {
