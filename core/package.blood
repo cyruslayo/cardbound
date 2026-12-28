@@ -18,7 +18,7 @@ Package {
             "folded_read_room", "folded_read_state",
             "folded_atlas_count", "folded_open_room", "folded_read_shores",
             "folded_room_fault", "folded_pack_fault", "folded_read_pack", "folded_register_room_slot", "folded_register_pack", "folded_slot_file",
-            "folded_write_code", "folded_read_code", "folded_code_fault", "folded_load_draft", "folded_referee_verify", "folded_referee_deepen", "folded_win_kind",
+            "folded_write_code", "folded_read_code", "folded_code_fault", "folded_load_draft", "folded_referee_verify", "folded_referee_deepen", "folded_referee_verify_laws", "folded_win_kind",
             "torus_init", "torus_load_binary", "torus_read_world", "torus_input", "torus_tick", "torus_take_events", "torus_find_way",
             "torus_awaken", "torus_travel", "torus_hear", "torus_can_reset", "torus_read_state", "torus_read_things", "torus_read_shafts",
             "torus_read_cells", "torus_read_marks", "torus_save", "torus_restore", "torus_bind_star", "torus_bind_pack", "torus_bind_sanctuary", "torus_claim",

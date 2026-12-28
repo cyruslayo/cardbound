@@ -20,7 +20,7 @@ export const LETTERS = [
   { name: "The Northern Stitch", place: "On an island that no road leads to", at: [37, 7],
     text: "So you came by the southern sea. I sewed north to south with the same thread, and left this stone where only a stranger to edges would ever land. The Sanctuaries keep others like it." },
   { name: "The Zero Seam", place: "Where the four bound laws hold on their own", at: [64, 92],
-    text: "The last knot has loosened, Vesper, and not a single shore drifted away. What I stitched in haste, you taught to hold by itself—paper, light, glass, and tide keeping time without a master’s hand. The Atlas is free to unfold into dawn." },
+    text: "I felt the last knot go, and held my breath, and nothing drifted. I tied them, Vesper, and I never asked. It holds without them. It always would have." },
 ];
 
 /** What a room or a shell has taught, and the room where it was already wanted: `from` and `to` are the numbers of rooms, and `voice` that of a shell. The words name the
@@ -39,7 +39,7 @@ export const onCompass = ({ col, row }, { width, height }) => [12 + 76 * col / (
 const NEAR = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 5], [2, 5], [5, 6], [4, 6], [3, 6], [1, 7], [4, 7], [6, 8]];
 
 /** The compass and its web: a node for every shell that was heard, a thread between two that are neighbours, and a rumour of the rest. */
-function web(heard, fresh, sights) {
+function web(heard, fresh, sights, fullSights = false) {
   const at = (i) => LETTERS[i].at, on = (i) => heard.has(i);
   const rays = Array.from({ length: 32 }, (_, i) => { const a = Math.PI * i / 16, long = i % 8 === 0 ? 45 : i % 4 === 0 ? 41 : 38; return `<path d="M${50 + Math.sin(a) * 34} ${50 - Math.cos(a) * 34}L${50 + Math.sin(a) * long} ${50 - Math.cos(a) * long}"/>`; }).join("");
   const rose = Array.from({ length: 8 }, (_, i) => `<path transform="rotate(${i * 45} 50 50)" d="M50 ${i % 2 ? 33 : 23}L${i % 2 ? 52.2 : 53} 47L50 50L${i % 2 ? 47.8 : 47} 47Z" class="${i % 2 ? "minor" : "major"}"/>`).join("");
@@ -51,19 +51,29 @@ function web(heard, fresh, sights) {
     const [x, y] = at(i);
     return on(i) ? `<g class="node${fresh.has(i) ? " fresh" : ""}"><circle cx="${x}" cy="${y}" r="4.6"/><path transform="translate(${x} ${y}) scale(.21)" d="M-13 5c-3-12 6-20 15-18 9 2 12 12 6 17-5 4-12 1-11-5 1-4 7-4 7 0M-13 5c6 8 18 9 26 1"/></g>` : `<circle class="unheard" cx="${x}" cy="${y}" r="1.5"/>`;
   }).join("");
-  // A sightline runs from what taught a law, to where that law was wanted all along.
+  // A sightline runs from what taught a law to where that law was wanted. Until its Obelisk is claimed (or fullSights is toggled on),
+  // draw only the origin dot and a short directional stub of the golden Bezier so discovery remains mysterious.
   const pin = (v) => Math.max(6, Math.min(94, v));
+  const stub = (x, y, p, q, u, v, t = 0.28) => {
+    const cp1x = x + (p - x) * t, cp1y = y + (q - y) * t;
+    const p1x = p + (u - p) * t, p1y = q + (v - q) * t;
+    const ex = cp1x + (p1x - cp1x) * t, ey = cp1y + (p1y - cp1y) * t;
+    return `M${x} ${y}Q${cp1x.toFixed(2)} ${cp1y.toFixed(2)} ${ex.toFixed(2)} ${ey.toFixed(2)}`;
+  };
   const lines = sights.filter(({ from, to }) => Array.isArray(from) && Array.isArray(to) && Number.isFinite(from[0]) && Number.isFinite(from[1]) && Number.isFinite(to[0]) && Number.isFinite(to[1])).map(({ from: [fx, fy], to: [tx, ty], fresh: is, claimed }, i) => {
     const [x, y, u, v] = [pin(fx), pin(fy), pin(tx), pin(ty)];
     const bend = [0.16, -0.16, 0.3, -0.3][i % 4], [p, q] = [(x + u) / 2 + (v - y) * bend, (y + v) / 2 - (u - x) * bend];
-    return `<path class="insight${is ? " fresh" : ""}" pathLength="1" d="M${x} ${y}Q${p} ${q} ${u} ${v}"/><circle class="lesson" cx="${x}" cy="${y}" r="1.500"/><path class="${claimed ? "goal claimed" : "goal"}" transform="translate(${u} ${v})" d="M0-3.600L2.100 0 0 3.600-2.100 0Z"/>`;
+    if (claimed || fullSights) {
+      return `<path class="insight${is ? " fresh" : ""}" pathLength="1" d="M${x} ${y}Q${p} ${q} ${u} ${v}"/><circle class="lesson" cx="${x}" cy="${y}" r="1.500"/><path class="${claimed ? "goal claimed" : "goal"}" transform="translate(${u} ${v})" d="M0-3.600L2.100 0 0 3.600-2.100 0Z"/>`;
+    }
+    return `<path class="insight stub${is ? " fresh" : ""}" pathLength="1" d="${stub(x, y, p, q, u, v)}"/><circle class="lesson" cx="${x}" cy="${y}" r="1.500"/>`;
   }).join("");
   return `<svg class="web" viewBox="0 0 100 100" role="img" aria-label="A compass rose, with a thread between the shells that you have heard"><g class="rose"><circle cx="50" cy="50" r="34"/><circle cx="50" cy="50" r="36.500"/>${rays}${rose}<text x="50" y="10.500">N</text><text x="93" y="51.500">E</text><text x="50" y="95">S</text><text x="7" y="51.500">W</text></g>${threads}${lines}${nodes}</svg>`;
 }
 
 /** Fills the page. `heard` are the voices in the order in which they were heard, and `fresh` those that are new since the journal was last open.
  *  `sights` are the lines that were inked: { from, to, law, note, lesson, goal, claimed, fresh }, with the first two as places on the compass. */
-export function fillJournal(page, heard, fresh, sights = []) {
+export function fillJournal(page, heard, fresh, sights = [], fullSights = false) {
   const known = new Set(heard), added = new Set(fresh), list = document.createElement("ol");
   for (const voice of heard) {
     const { name, place, text } = LETTERS[voice], item = document.createElement("li"), add = (tag, words) => item.append(Object.assign(document.createElement(tag), { textContent: words }));
@@ -79,10 +89,10 @@ export function fillJournal(page, heard, fresh, sights = []) {
     item.className = `sight${is ? " fresh" : ""}${claimed ? " claimed" : ""}${finale ? " finale" : ""}`;
     add("h3", law);
     add("p", note);
-    add("small", finale ? `${lesson} · ${goal}` : `${lesson}  →  ${goal}${claimed ? " · claimed" : ""}`);
+    add("small", finale ? `${lesson} · ${goal}` : (claimed || fullSights) ? `${lesson}  →  ${goal}${claimed ? " · claimed" : ""}` : `${lesson}`);
     list.append(item);
   }
   if (!heard.length && !sights.length) list.append(Object.assign(document.createElement("li"), { className: "blank", textContent: "Nothing yet. They say that there are shells in this world that have kept a voice." }));
-  page.innerHTML = web(known, added, sights);
+  page.innerHTML = web(known, added, sights, fullSights);
   page.append(list);
 }

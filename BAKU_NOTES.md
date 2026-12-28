@@ -212,6 +212,21 @@ Limits in `assets/baku/build.mjs` tightened to `cartographer: 3000`, `mason: 300
 
 Passed `node assets/baku/verify.mjs` with `0` slivers and `0` faults (bounds `x: -0.190..0.187`, `y: 0.000..0.717`, `z: -0.257..0.203`, `sha256: 61f2b97c4a1c`).
 
+## Phase 10 — Mending Overworld Landmarks (`folded-atlas-phase-10`)
+
+`assets/baku/mending_props.js` builds `web/assets/mending_props.glb`: **342 triangles** (`≤ 450`), **35,924 bytes**, **5 pieces**, `0` slivers, `0` faults, grounded at `y = 0.000..0.810`:
+
+| Piece | Triangles | What it is |
+| --- | --- | --- |
+| `mason_doorway` | 96 | Lone limestone doorway with worn bootprints for the Mason's Post |
+| `doorway_lamp` | 36 | Amber lamp housing (lit in State 1) |
+| `sewn_bridge` | 64 | Broken sandstone canyon arch span |
+| `bridge_thread` | 84 | Taut golden stitch threads holding the span (glows warm in State 1) |
+| `shore_skiff` | 62 | Lean pulled-up skiff beside the Shoals Lighthouse pier |
+
+- **Why a lean `shore_skiff` instead of `skiff.glb`?** `skiff.glb` (used by Classic) carries `2,844` total / `2,332` visible triangles; combining it with the four reused `atlas_props.glb` meshes (`foundry_anvil` 438, `belfry_tower` 420, `lighthouse` 678, `confluence_cairn` 403 = `1,939` tris) plus `archipelago_kit.glb` `mirror_frame`/`pane` ×2 (`512` tris) would exceed the `3,000`-triangle landmark budget (`~5,039` tris). Keeping `skiff.glb` untouched and adding a `62`-tri `shore_skiff` brings all **6 mending landmarks in State 1** to **`2,793` triangles (`≤ 3,000`; `2,281` newly loaded)**.
+- To rebuild only this file: `node assets/baku/build.mjs mending_props`.
+
 ## Quirks
 
 - `budget.textures: 0` is refused: `budget.textures must be a positive integer`. Leave it out.

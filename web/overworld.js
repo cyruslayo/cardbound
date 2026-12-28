@@ -129,7 +129,17 @@ export class Overworld {
     if (!at) return null;
     if (at.across) { this.reflect(); return null; }
     if (at.self) return this.state[9] === 1 ? "star" : this.state[9] === 2 ? "hinge" : this.vault ? "vault" : null;
-    const { width: w, height: h } = this.world, steps = this.blood.torus_find_way(this.handle, wrap(at.col, w), wrap(at.row, h), this.bytes, BYTES);
+    const { width: w, height: h } = this.world;
+    const tappedGround = this.world.floorAt(at.col, at.row);
+    if (tappedGround === 16) {
+      const dx = wrap(at.col - Math.round(this.state[0]) + w / 2, w) - w / 2;
+      const dy = wrap(at.row - Math.round(this.state[1]) + h / 2, h) - h / 2;
+      if (Math.hypot(dx, dy) <= 4.5) {
+        const conchIdx = this.world.conches.findIndex((c) => c.col === wrap(at.col, w) && c.row === wrap(at.row, h));
+        if (conchIdx >= 0) return { type: "conch", index: conchIdx, voice: this.world.conches[conchIdx].voice };
+      }
+    }
+    const steps = this.blood.torus_find_way(this.handle, wrap(at.col, w), wrap(at.row, h), this.bytes, BYTES);
     if (steps) {
       this.halt();
       this.route = [...new Uint8Array(this.blood.memory.buffer, this.bytes, steps)];

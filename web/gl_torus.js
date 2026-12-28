@@ -44,8 +44,23 @@ const DAWN_SKY = [1.14, 1.05, 0.90], DAWN_WATER = [1.08, 1.06, 0.98];
 /** How high the bloom over a star hangs. */
 const BLOOM_HIGH = 0.60;
 
-export const TORUS_MODELS = ["torus_props", "sanctuary_pavilion"];
-export const readTorusParts = (models) => Object.fromEntries([["sanctuary", toCorners(models.sanctuary_pavilion, ["sanctuary_pavilion"])], ...["spire", "needle", "pedestal", "bloom", "conch", "arch", "keystone"].map((name) => [name, toCorners(models.torus_props, [name])])]);
+/** The six mending overworld landmarks (Phase 10). State 0 = leaning/dark/quiet; State 1 = mended/lit/answering; State 2 = stubbed for Phase 11 Reverse. */
+export const MENDING_LANDMARKS = [
+  { id: "mason_post", land: 0, col: 19.2, row: 2.85, anvilCol: 18.55, anvilRow: 2.85, label: "Mason's Post" },
+  { id: "belfry", land: 0, col: 22.0, row: 3.0, label: "Citadel Belfry" },
+  { id: "sea_frames", land: 2, col: 23.0, row: 11.0, farCol: 26.0, farRow: 11.0, label: "Archipelago Sea Frames" },
+  { id: "lighthouse", land: 3, col: 18.2, row: 19.35, skiffCol: 19.05, skiffRow: 19.48, label: "Shoals Lighthouse" },
+  { id: "sewn_bridge", land: 1, col: 10.0, row: 13.0, label: "Canyon Sewn Bridge" },
+  { id: "confluence_cairn", land: -1, col: 3.0, row: 0.0, label: "Confluence Cairn" },
+];
+
+export const TORUS_MODELS = ["torus_props", "sanctuary_pavilion", "atlas_props", "mending_props"];
+export const readTorusParts = (models) => Object.fromEntries([
+  ["sanctuary", toCorners(models.sanctuary_pavilion, ["sanctuary_pavilion"])],
+  ...["spire", "needle", "pedestal", "bloom", "conch", "arch", "keystone"].map((name) => [name, toCorners(models.torus_props, [name])]),
+  ...["foundry_anvil", "belfry_tower", "lighthouse", "confluence_cairn"].map((name) => [name, toCorners(models.atlas_props, [name])]),
+  ...["mason_doorway", "doorway_lamp", "sewn_bridge", "bridge_thread", "shore_skiff"].map((name) => [name, toCorners(models.mending_props, [name])]),
+]);
 
 const wrap = (n, size) => ((n % size) + size) % size;
 const wet = (ground) => ground >= WATER && ground < CONCH;
@@ -521,10 +536,15 @@ class TorusStage {
   #afloat = [];
   #splashes = [];
   #bloom = [];
+  #belfryStand = 0;
+  landmarkStates = [0, 0, 0, 0, 0, 0];
   #figure = createFigure();
   #prevProps = [];
   #pushHold = 0;
   #dust = [];
+  #needleAngle = null;
+  needleTarget = null;
+  sealedVaults = null;
   waterMood = [1, 1, 1];
   skyMood = [1, 1, 1];
 
@@ -645,21 +665,53 @@ class TorusStage {
 
     this.#cartographer(state, ms, time, ease, add, things);
 
-    // The needle of the Spire swings slowly about the way to whichever star is nearest and still asleep.
+    // The needle of the Spire points smoothly along the shortest wrapped toroidal vector to Room I until it wakes,
+    // and thereafter toward the nearest reachable sleeping star (respecting locked gates and sealed Sanctuaries).
     for (let cell = 0; cell < world.ground.length; cell++) {
       if (world.ground[cell] !== SPIRE) continue;
       const x = cell % width, z = Math.floor(cell / width);
-      add(parts.needle, multiply(translate(x, globe.high[cell], z), turn(this.still ? 0.6 : 0.6 + 0.5 * Math.sin(time * 0.31) + 0.06 * Math.sin(time * 2.7))), { shadow: false, big: 2 });
+      const roomOneIdx = world.stars.findIndex((s) => s.room === 0);
+      let target = null;
+      const toDelta = (star) => {
+        const dx = wrap(star.col - x + width / 2, width) - width / 2;
+        const dz = wrap(star.row - z + height / 2, height) - height / 2;
+        return { room: star.room, col: star.col, row: star.row, dx, dz, d2: dx * dx + dz * dz };
+      };
+      if (roomOneIdx >= 0 && !(marks[roomOneIdx] & 1)) {
+        target = toDelta(world.stars[roomOneIdx]);
+      } else {
+        for (let si = 0; si < world.stars.length; si++) {
+          if (marks[si] & 1) continue;
+          const star = world.stars[si];
+          if (star.sealed && !state[19]) continue;
+          if (star.room === 38 && !(finale[2] > 0.5)) continue;
+          if (this.sealedVaults?.has(world.at(star.col, star.row))) continue;
+          const cand = toDelta(star);
+          if (!target || cand.d2 < target.d2) target = cand;
+        }
+      }
+      const targetAngle = target ? Math.atan2(-target.dx, -target.dz) : 0;
+      if (this.#needleAngle === null || this.still) {
+        this.#needleAngle = targetAngle;
+      } else {
+        const delta = ((targetAngle - this.#needleAngle + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
+        this.#needleAngle += delta * ease(260);
+      }
+      const flutter = this.still ? 0 : 0.024 * Math.sin(time * 2.1);
+      this.needleTarget = target ? { ...target, angle: targetAngle } : null;
+      add(parts.needle, multiply(translate(x, globe.high[cell], z), turn(this.#needleAngle + flutter)), { shadow: false, big: 2 });
       this.glints.push({ at: [x, 3.02, z], size: 0.75, look: [...GOLDEN, 0.55], seed: 3 });
     }
     world.vaults.forEach(({ col, row, cell, stars }, i) => {
       if (!stars.length) return;
-      // One light for all its rooms: rose while any sleeps, and gold after that. Beside it hangs a violet one for whatever is still untouched in them.
-      const awake = stars.filter((star) => marks[star] & 1).length / stars.length, tone = ROSE.map((n, k) => mix(n, GOLDEN[k], awake === 1 ? 1 : awake * 0.6)), clear = this.parted[cell], y = globe.high[cell], beat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.4 + i);
-      if (clear > 0.005) this.beams.push({ from: [col, y + 2.27, row], to: [col, y + 4.4, row], wide: 0.34, kind: awake === 1 ? 4 : 7, bright: 0.62 * clear, start: 0 });
-      const glowAlpha = mix(0.62 + 0.3 * beat, 0.95, awake) * mix(0.6, 1, clear);
-      if (glowAlpha > 0.005) this.glints.push({ at: [col, y + 2.3, row], size: 1.7, look: [...tone, glowAlpha], seed: i + 40 });
-      if (this.uncharted?.has(cell) && clear > 0.005) this.glints.push({ at: [col, y + 0.95, row], size: 0.95 + 0.25 * beat, look: [0.72, 0.42, 1.3, (0.5 + 0.4 * beat) * clear], seed: i + 50 });
+      // One light for all its rooms: rose while any sleeps, and gold after that. Sealed outer Sanctuaries stay dim until a star of their land wakes.
+      const sealedVault = Boolean(this.sealedVaults?.has(cell));
+      const awake = stars.filter((star) => marks[star] & 1).length / stars.length, tone = sealedVault ? [0.78, 0.72, 0.78] : ROSE.map((n, k) => mix(n, GOLDEN[k], awake === 1 ? 1 : awake * 0.6)), clear = this.parted[cell], y = globe.high[cell], beat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.4 + i);
+      const beamDim = sealedVault ? 0.22 : 1, glintDim = sealedVault ? 0.28 : 1;
+      if (clear > 0.005) this.beams.push({ from: [col, y + 2.27, row], to: [col, y + 4.4, row], wide: 0.34, kind: awake === 1 ? 4 : 7, bright: 0.62 * clear * beamDim, start: 0 });
+      const glowAlpha = mix(0.62 + 0.3 * beat, 0.95, awake) * mix(0.6, 1, clear) * glintDim;
+      if (glowAlpha > 0.005) this.glints.push({ at: [col, y + 2.3, row], size: sealedVault ? 1.2 : 1.7, look: [...tone, glowAlpha], seed: i + 40 });
+      if (!sealedVault && this.uncharted?.has(cell) && clear > 0.005) this.glints.push({ at: [col, y + 0.95, row], size: 0.95 + 0.25 * beat, look: [0.72, 0.42, 1.3, (0.5 + 0.4 * beat) * clear], seed: i + 50 });
     });
     world.obelisks.forEach(({ col, row }, i) => {
       const claimed = marks[world.stars.length + world.conches.length + i] & 1, clear = this.parted[world.at(col, row)], y = globe.highAt(col, row);
@@ -728,6 +780,106 @@ class TorusStage {
       if (clear > 0.5) this.glints.push({ at: [conch.col, y + 0.52, conch.row - 0.24], size: heard ? 0.42 : 0.7, look: [0.78, 0.95, 1.1, (heard ? 0.28 : 0.62) * clear], seed: i + 20 });
     });
 
+    // ---- Six Mending Overworld Landmarks (State 0 -> State 1; State 2 stubbed for Phase 11 Reverse) ----
+    const landAwake = [0, 1, 2, 3].map((land) =>
+      world.stars.some((s, idx) => s.land === land && (marks[idx] & 1)) ? 1 : 0);
+    const realmsLit = landAwake[0] + landAwake[1] + landAwake[2] + landAwake[3];
+    this.landmarkStates = [
+      landAwake[0], // 0: Mason's Post
+      landAwake[0], // 1: Citadel Belfry
+      landAwake[2], // 2: Archipelago Sea Frames
+      landAwake[3], // 3: Shoals Lighthouse + shore_skiff
+      landAwake[1], // 4: Canyon Sewn Bridge
+      realmsLit > 0 ? 1 : 0, // 5: Antipode Confluence Cairn (0..4 lit stones)
+    ];
+    const [lmMason, lmBelfry, lmFrames, lmLight, lmBridge, lmCairn] = MENDING_LANDMARKS;
+    // Ease the Belfry gently upright when Citadel's first star wakes.
+    const targetStand = landAwake[0];
+    if (this.still) this.#belfryStand = targetStand;
+    else this.#belfryStand += (targetStand - this.#belfryStand) * ease(420);
+    if (Math.abs(targetStand - this.#belfryStand) < 0.004) this.#belfryStand = targetStand;
+    const belfryLean = 0.165 * (1 - this.#belfryStand);
+    const lmBeat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.9);
+
+    // 1. Paper Citadel — Mason's Post: foundry_anvil + lone limestone doorway + worn bootprints.
+    if (parts.mason_doorway && parts.foundry_anvil) {
+      const mY = globe.highAt(Math.round(lmMason.col), Math.round(lmMason.row));
+      const aY = globe.highAt(Math.round(lmMason.anvilCol), Math.round(lmMason.anvilRow));
+      const doorM = translate(lmMason.col, mY, lmMason.row);
+      add(parts.mason_doorway, doorM, { big: 1.0 });
+      add(parts.doorway_lamp, doorM, { glow: landAwake[0] ? 1.15 : 0.0, big: 0.8, shadow: false });
+      add(parts.foundry_anvil, multiply(translate(lmMason.anvilCol, aY, lmMason.anvilRow), scale(0.92)), { big: 0.9 });
+      if (landAwake[0] && this.parted[world.at(Math.round(lmMason.col), Math.round(lmMason.row))] > 0.2) {
+        this.glints.push({ at: [lmMason.col + 0.34, mY + 0.52, lmMason.row + 0.05], size: 0.52 + 0.05 * lmBeat, look: [1.35, 0.82, 0.28, 0.88], seed: 111 });
+      }
+    }
+
+    // 2. Paper Citadel — Belfry: leans on a golden stitch thread until Citadel wakes, then stands upright.
+    if (parts.belfry_tower) {
+      const bY = globe.highAt(Math.round(lmBelfry.col), Math.round(lmBelfry.row));
+      const bM = multiply(translate(lmBelfry.col, bY, lmBelfry.row), nod(belfryLean), scale(1.18));
+      add(parts.belfry_tower, bM, { big: 1.4 });
+      if (this.#belfryStand < 0.98) {
+        this.beams.push({ from: [lmBelfry.col + 0.48, bY + 0.04, lmBelfry.row + 0.04], to: [lmBelfry.col + 0.14, bY + 0.72, lmBelfry.row], wide: 0.032, kind: 0, bright: 0.72 * (1 - this.#belfryStand * 0.7), start: 0 });
+      }
+      if (landAwake[0] && this.parted[world.at(Math.round(lmBelfry.col), Math.round(lmBelfry.row))] > 0.2) {
+        this.glints.push({ at: [lmBelfry.col, bY + 0.45, lmBelfry.row], size: 0.62 + 0.06 * lmBeat, look: [1.38, 0.98, 0.38, 0.82], seed: 112 });
+      }
+    }
+
+    // 3. Mirror Archipelago — Sea Frames: single empty frame facing open turquoise sea -> second matching frame manifests across the strait.
+    if (parts.mirror_frame) {
+      const fY = globe.highAt(lmFrames.col, lmFrames.row);
+      const nearM = multiply(translate(lmFrames.col, fY, lmFrames.row), turn(-Math.PI / 2), scale(1.1));
+      add(parts.mirror_frame, nearM, { big: 1.0 });
+      if (landAwake[2]) {
+        const farM = multiply(translate(lmFrames.farCol, LEVEL + 0.02, lmFrames.farRow), turn(Math.PI / 2), scale(1.1));
+        add(parts.mirror_frame, farM, { big: 1.0 });
+        for (const m of [nearM, farM]) for (const way of [0, 1]) this.panes.push({ model: multiply(m, turn(way * Math.PI)), tone: SILVER, flash: 0.18 * lmBeat, awake: 1 });
+        if (this.parted[world.at(lmFrames.col, lmFrames.row)] > 0.2) {
+          this.glints.push({ at: [lmFrames.farCol, LEVEL + 0.66, lmFrames.farRow], size: 0.75 + 0.08 * lmBeat, look: [0.55, 0.96, 1.05, 0.72], seed: 113 });
+        }
+      }
+    }
+
+    // 4. Tiderunner Shoals — Lighthouse + shore_skiff pulled up beside the pier.
+    if (parts.lighthouse && parts.shore_skiff) {
+      const lY = globe.highAt(Math.round(lmLight.col), Math.round(lmLight.row));
+      add(parts.lighthouse, multiply(translate(lmLight.col, lY, lmLight.row), scale(1.16)), { big: 1.3 });
+      add(parts.shore_skiff, multiply(translate(lmLight.skiffCol, LEVEL + 0.01, lmLight.skiffRow), turn(0.55), scale(1.05)), { big: 0.8 });
+      if (landAwake[3] && this.parted[world.at(Math.round(lmLight.col), Math.round(lmLight.row))] > 0.2) {
+        const sway = this.still ? 0 : time * 0.95;
+        this.glints.push({ at: [lmLight.col, lY + 0.86, lmLight.row], size: 0.78 + 0.14 * lmBeat, look: [1.42, 1.02, 0.42, 0.92], seed: 114 });
+        this.beams.push({ from: [lmLight.col, lY + 0.86, lmLight.row], to: [lmLight.col + Math.cos(sway) * 2.1, lY + 0.62, lmLight.row + Math.sin(sway) * 2.1], wide: 0.14, kind: 0, bright: 0.44, start: 0 });
+      }
+    }
+
+    // 5. Prism Canyons — Sewn Bridge: broken sandstone arch bound by taut golden thread.
+    if (parts.sewn_bridge && parts.bridge_thread) {
+      const sM = translate(lmBridge.col, 0.0, lmBridge.row);
+      add(parts.sewn_bridge, sM, { big: 1.2 });
+      add(parts.bridge_thread, sM, { glow: landAwake[1] ? 1.05 : 0.06, big: 0.9, shadow: false });
+      if (landAwake[1] && this.parted[world.at(lmBridge.col, lmBridge.row)] > 0.2) {
+        this.glints.push({ at: [lmBridge.col, 0.44, lmBridge.row], size: 0.56 + 0.06 * lmBeat, look: [1.38, 0.92, 0.34, 0.76], seed: 115 });
+      }
+    }
+
+    // 6. Antipode — Confluence Cairn: lights up one bound stone per awakened cardinal realm (0..4).
+    if (parts.confluence_cairn) {
+      const cY = globe.highAt(lmCairn.col, lmCairn.row);
+      add(parts.confluence_cairn, multiply(translate(lmCairn.col, cY, lmCairn.row), scale(1.08)), { big: 1.0 });
+      if (this.parted[world.at(lmCairn.col, lmCairn.row)] > 0.2) {
+        const stoneOffsets = [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]];
+        stoneOffsets.forEach(([ox, oz], landIdx) => {
+          const lit = landAwake[landIdx] === 1;
+          this.glints.push({ at: [lmCairn.col + ox, cY + 0.36, lmCairn.row + oz], size: lit ? 0.34 + 0.04 * lmBeat : 0.18, look: lit ? [...FACETS[landIdx], 0.95] : [0.20, 0.20, 0.24, 0.35], seed: 120 + landIdx });
+        });
+        if (realmsLit > 0) {
+          this.glints.push({ at: [lmCairn.col, cY + 0.76, lmCairn.row], size: 0.42 + 0.08 * realmsLit, look: [...GOLDEN, 0.32 + 0.16 * realmsLit], seed: 125 });
+        }
+      }
+    }
+
     const hereBiome = world.biome[state[8]] ?? 0;
     const targetWater = dawnActive ? BIOME_WATER[hereBiome].map((n, k) => mix(n, DAWN_WATER[k], 0.62)) : BIOME_WATER[hereBiome];
     const targetSky = dawnActive ? BIOME_SKY[hereBiome].map((n, k) => mix(n, DAWN_SKY[k], 0.68)) : BIOME_SKY[hereBiome];
@@ -755,7 +907,8 @@ class TorusStage {
     // so the 1024x1024 Torus shadow map stays cached at ~0 ms while standing idle.
     const heroMark = `${state[0].toFixed(3)},${state[1].toFixed(3)},${state[2].toFixed(3)},${this.#figure.facing.toFixed(2)},${this.#figure.stride.toFixed(2)}`;
     const propMark = items.filter(({ shadow, mesh }) => shadow && mesh !== parts.cartographer).map(({ model }) => Array.from(model, (n) => n.toFixed(3)).join()).join(";");
-    this.mark = `${heroMark}|${propMark}`;
+    const lmMark = `${this.landmarkStates.join("")}:${Math.round(this.#belfryStand * 100)}`;
+    this.mark = `${heroMark}|${propMark}|${lmMark}`;
   }
 
   #apart = new Uint8Array(0);

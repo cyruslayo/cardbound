@@ -32,6 +32,7 @@
   "bolted": [
     [4, 3]
   ],
+  "ablations": ["echo", "rafts", "wraith", "braking", "desync"],
   "star": {
     "col": 24,
     "row": 8,

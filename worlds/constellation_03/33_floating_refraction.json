@@ -29,6 +29,7 @@
       "way": "east"
     }
   ],
+  "ablations": ["emerald", "prisms", "boulders", "rafts"],
   "star": {
     "col": 11,
     "row": 13,

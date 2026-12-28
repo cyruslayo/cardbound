@@ -1,0 +1,31 @@
+{
+  "numeral": "XLVII",
+  "slot": 46,
+  "title": "Dredge and Anchor",
+  "sanctuary": "tidal",
+  "epiphany": "The Iron Mason fires a sunken boulder onward underwater while the hovering Glass Wraith picks the exact open-water tile where it stops.",
+  "allowed_dead_ends": 1400,
+  "dead_end_note": "Dredging the sunken boulder past the pier column before the Glass Wraith hovers to anchor it misses the bridgehead; immediately visible and undoable with Z.",
+  "front": [
+    "____@X@___",
+    "____@.@___",
+    "__~~~.~~~_",
+    ".M.q~~~~~_",
+    "_.w~oo~~~_",
+    "____C_____"
+  ],
+  "lands": [
+    "0000000000",
+    "0000000000",
+    "3333333333",
+    "0003333333",
+    "0033333333",
+    "3333033333"
+  ],
+  "ablations": ["mason", "wraith", "boulders", "dredging", "braking"],
+  "star": {
+    "col": 19,
+    "row": 18,
+    "land": 3
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "numeral": "L",
+  "slot": 49,
+  "title": "Sinking Shade",
+  "sanctuary": "seam_north",
+  "epiphany": "A dry Gold Boulder shades a Shadow Seal to hold the Umbral Door open — until it skips into water and lets the sunlight through.",
+  "allowed_dead_ends": 50,
+  "dead_end_note": "Pushing the boulder east onto the seal row before opening the Umbral Door traps it early; immediately visible and undoable with Z.",
+  "front": [
+    "_________",
+    "__..@____",
+    "__.u@..__",
+    "._..s~m._",
+    "__@O@@X@_",
+    "___C_____"
+  ],
+  "lands": [
+    "111110000",
+    "111110000",
+    "111110000",
+    "111113333",
+    "111113333",
+    "111113333"
+  ],
+  "lamps": [
+    {
+      "at": [0, 3],
+      "colour": "gold",
+      "way": "east"
+    }
+  ],
+  "ablations": ["gold", "boulders"],
+  "star": {
+    "col": 8,
+    "row": 21,
+    "land": 4
+  }
+}

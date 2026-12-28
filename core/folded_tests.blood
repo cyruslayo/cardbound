@@ -602,3 +602,44 @@ test "events tell what happened" {
     thrown.walk(NORTH)
     assert thrown.take_events() == STEP | PUSH | LAUNCH | GILDED
 }
+
+test "mirrors and standing mirrors weigh down pressure plates" {
+    let base = Room { width: 5, height: 3 }
+    for i in 0..base.floor.len() { base.floor[i] = FLOOR }
+    let plate = cell_of(2, 1)
+    let gate = cell_of(3, 1)
+    base.floor[plate.to_u64()] = PLATE
+    base.floor[gate.to_u64()] = GILDED_GATE
+    base.signs = [plate]
+    base.cast = [cell_of(0, 1), NOWHERE, NOWHERE]
+    // Cartographer and Wraith are too light to hold a plate.
+    let cart_room = base
+    cart_room.cast = [plate, NOWHERE, NOWHERE]
+    assert !cart_room.shine(cart_room.start()).gilded
+    let wraith_room = base
+    wraith_room.cast = [cell_of(0, 1), NOWHERE, plate]
+    assert !wraith_room.shine(wraith_room.start()).gilded
+    // Iron Mason weighs down a plate.
+    let mason_room = base
+    mason_room.cast = [cell_of(0, 1), plate, NOWHERE]
+    assert mason_room.shine(mason_room.start()).gilded
+    // Per Room.weighed (folded_beams.blood), every awake non-low prop in Light.who weighs down a plate,
+    // including MirrorSlash, MirrorBack, StandingMirrors, and EchoMirrors.
+    for kind in [MIRROR_SLASH, MIRROR_BACK, MIRROR_VERT, MIRROR_HORIZ, ECHO_VERT, ECHO_HORIZ] {
+        let r = base
+        r.props[0] = Prop { kind, at: plate }
+        r.count = 1
+        assert r.shine(r.start()).gilded
+    }
+}
+
+test "has_passed_gate cache updates on awaken and bind" {
+    let j = Journey.begin(atlas_world())
+    assert !j.has_passed_gate()
+    let behind_at = j.world.cell(24, 8)
+    assert j.world.is_behind_gate(behind_at)
+    assert j.bind(Star { at: behind_at, room: 100, land: ARCHIPELAGO })
+    assert !j.has_passed_gate()
+    assert j.awaken(100)
+    assert j.has_passed_gate()
+}

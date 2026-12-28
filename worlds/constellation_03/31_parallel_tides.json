@@ -25,6 +25,7 @@
   "bolted": [
     [4, 4]
   ],
+  "ablations": ["echo", "boulders", "desync"],
   "star": {
     "col": 21,
     "row": 13,

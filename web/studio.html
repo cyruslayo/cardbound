@@ -59,6 +59,14 @@
     .choice [aria-pressed=true], .choice [aria-pressed=true]:hover { border-color: var(--navy); background: var(--navy); color: var(--cream); }
     .row { display: flex; flex-wrap: wrap; gap: 6px; }
     .row > * { flex: 1; font-size: 14px; }
+    #epiphany { flex: 1; min-width: 0; padding: 0 10px; }
+    #ablation-results { display: grid; gap: 5px; margin: 8px 0 0; padding: 0; list-style: none; }
+    #ablation-results li { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 9px; border-radius: 9px; font-size: 12.5px; line-height: 1.25; border: 1px solid var(--line); background: #fffaf0; }
+    #ablation-results li.req { border-color: #2c8a55; background: #ebf8ee; color: #155c34; }
+    #ablation-results li.opt { border-color: #c98a16; background: #fff5dc; color: #734a02; }
+    #ablation-results li.cap { border-color: #8895a8; background: #eef2f6; color: #39485e; }
+    #ablation-results b { font-weight: 600; }
+    #ablation-results span { font-variant-numeric: tabular-nums; white-space: nowrap; }
     #shelf { display: grid; gap: 5px; margin: 0 0 8px; padding: 0; list-style: none; }
     #shelf li { display: flex; gap: 5px; }
     #shelf li button:first-child { flex: 1; justify-content: flex-start; min-width: 0; overflow: hidden; font-family: Georgia, serif; }
@@ -188,8 +196,14 @@
         <ol id="shelf"></ol>
         <div class="row"><button type="button" id="gather">Add this room</button><button type="button" id="export-pack">Export .foldpack</button></div>
         <h2>This room as a file</h2>
+        <label class="line" title="One-sentence epiphany stored in Repo JSON">Epiphany <input id="epiphany" maxlength="200" autocomplete="off" spellcheck="true" placeholder="One-sentence aha…"></label>
         <div class="row"><button type="button" id="export-room">Export .fold</button><button type="button" id="import">Import…</button></div>
-        <input type="file" id="files" accept=".fold,.foldpack" multiple hidden>
+        <div class="row" style="margin-top:6px"><button type="button" id="export-json">Export Repo JSON</button><button type="button" id="import-json">Import Repo JSON</button></div>
+        <h2>Mechanic ablations</h2>
+        <p>Tests each mechanic in this draft against Blood's 200,000-state referee in the background.</p>
+        <div class="row"><button type="button" id="check-ablations">Check Ablations</button></div>
+        <ul id="ablation-results" aria-live="polite"></ul>
+        <input type="file" id="files" accept=".fold,.foldpack,.json" multiple hidden>
       </section>
     </div>
     <footer>
@@ -231,21 +245,22 @@
   <div id="trouble" hidden><div><h2>The Studio did not open</h2><p id="reason">One of its files did not arrive. Check that the local server is running, then reload the page.</p><p><a class="button" href="./">To the Atlas</a></p></div></div>
   <!-- The same number as in index.html, so that a browser never mixes old scripts with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=36",
-    "./draft.js": "./draft.js?v=36",
-    "./fold_file.js": "./fold_file.js?v=36",
-    "./gl_animator.js": "./gl_animator.js?v=36",
-    "./gl_camera.js": "./gl_camera.js?v=36",
-    "./gl_folded.js": "./gl_folded.js?v=36",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=36",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=36",
-    "./gl_gltf.js": "./gl_gltf.js?v=36",
-    "./gl_math.js": "./gl_math.js?v=36",
-    "./gl_meshes.js": "./gl_meshes.js?v=36",
-    "./gl_shaders.js": "./gl_shaders.js?v=36",
-    "./room_play.js": "./room_play.js?v=36",
-    "./studio_icons.js": "./studio_icons.js?v=36"
+    "./audio.js": "./audio.js?v=38",
+    "./draft.js": "./draft.js?v=38",
+    "./fold_file.js": "./fold_file.js?v=38",
+    "./gl_animator.js": "./gl_animator.js?v=38",
+    "./gl_camera.js": "./gl_camera.js?v=38",
+    "./gl_folded.js": "./gl_folded.js?v=38",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=38",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=38",
+    "./gl_gltf.js": "./gl_gltf.js?v=38",
+    "./gl_math.js": "./gl_math.js?v=38",
+    "./gl_meshes.js": "./gl_meshes.js?v=38",
+    "./gl_shaders.js": "./gl_shaders.js?v=38",
+    "./packs/manifest.js": "./packs/manifest.js?v=38",
+    "./room_play.js": "./room_play.js?v=38",
+    "./studio_icons.js": "./studio_icons.js?v=38"
   } }</script>
-  <script type="module" src="./studio.js?v=36" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./studio.js?v=38" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

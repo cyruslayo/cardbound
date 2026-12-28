@@ -1,0 +1,104 @@
+/// Phase 10 proofs: Constellation Wave 4 (XL-LI), 51-star Torus Sanctuaries (5 rooms each),
+/// and full law-switch ablation proofs across all 12 rooms (including the 3-companion synthesis peak LI).
+namespace cardbound.folded
+
+const WAVE_4: u64 = 12
+const FIRST_OF_WAVE_4: u32 = 39
+const WAVE_4_PARS: [u32; 12] = [11, 6, 9, 7, 11, 15, 11, 13, 4, 5, 16, 11]
+const WAVE_4_DEAD: [u64; 12] = [0, 0, 1129, 0, 0, 16, 540, 1248, 0, 0, 23, 0]
+
+fn wave_4_file(i: u64) -> Vec<u8> {
+    let data = constellation_04()
+    let entry = read_pack(data).rooms[i]
+    data[entry.from..entry.from + entry.long].to_vec()
+}
+
+fn wave_4_room(i: u64) -> Room {
+    let .Some(room) = decode(wave_4_file(i)) else {
+        assert false
+        return Room {}
+    }
+    room
+}
+
+fn atlas_with_all_four_waves() -> Journey {
+    let j = Journey.begin(atlas())
+    for data in [constellation_01(), constellation_02(), constellation_03(), constellation_04()] {
+        for star in read_pack(data).stars {
+            assert j.bind(Star { at: j.world.cell(star.col.to_u64(), star.row.to_u64()), room: star.slot, land: star.land })
+        }
+    }
+    j
+}
+
+test "Phase 10: Constellation Wave 4 pack is intact and all twelve rooms match Par and ablations" {
+    let data = constellation_04()
+    let pack = read_pack(data)
+    assert pack.fault == FAULT_NONE && pack.title == "Constellation Wave 4" && pack.rooms.len() == WAVE_4 && pack.stars.len() == WAVE_4
+    let files: Vec<Vec<u8>> = []
+    let slots: Vec<u32> = []
+    for i in 0..WAVE_4 {
+        assert pack.rooms[i].slot == FIRST_OF_WAVE_4 + i.to_u32() && pack.stars[i].slot == pack.rooms[i].slot
+        files.push(wave_4_file(i))
+        slots.push(pack.rooms[i].slot)
+        let report = wave_4_room(i).explore(true, 200000)
+        assert report.solvable && !report.cut_short && report.unsteady == 0
+        assert report.min_moves == WAVE_4_PARS[i]
+        assert report.dead_ends == WAVE_4_DEAD[i]
+    }
+    assert write_pack(pack.title, slots, files, pack.stars) == data
+}
+
+test "Phase 10: Wave 4 mandatory mechanic ablations (XL-LI)" {
+    let masks: [(u64, [u32; 8]); 12] = [
+        (0, [LAW_FOLD, LAW_EMERALD, LAW_PAPERING, 0, 0, 0, 0, 0]),
+        (1, [LAW_MASON, LAW_CHAIN, LAW_EMERALD, 0, 0, 0, 0, 0]),
+        (2, [LAW_VIOLET, LAW_SILVER, 0, 0, 0, 0, 0, 0]),
+        (3, [LAW_MASON, LAW_CHAIN, LAW_VIOLET, 0, 0, 0, 0, 0]),
+        (4, [LAW_SILVER, LAW_ECHO, 0, 0, 0, 0, 0, 0]),
+        (5, [LAW_VIOLET, LAW_ECHO, LAW_DESYNC, 0, 0, 0, 0, 0]),
+        (6, [LAW_WRAITH, LAW_BOULDERS, LAW_BRAKING, 0, 0, 0, 0, 0]),
+        (7, [LAW_MASON, LAW_WRAITH, LAW_BOULDERS, LAW_DREDGING, LAW_BRAKING, 0, 0, 0]),
+        (8, [LAW_WRAITH, LAW_ECHO, LAW_VIOLET, 0, 0, 0, 0, 0]),
+        (9, [LAW_MASON, LAW_ECHO, LAW_CHAIN, 0, 0, 0, 0, 0]),
+        (10, [LAW_GOLD, LAW_BOULDERS, 0, 0, 0, 0, 0, 0]),
+        (11, [LAW_FOLD, LAW_PAPERING, LAW_MASON, LAW_CHAIN, LAW_EMERALD, LAW_WRAITH, LAW_ECHO, LAW_VIOLET]),
+    ]
+    for entry in masks {
+        let file = wave_4_file(entry.0)
+        for bit_off in entry.1 {
+            if bit_off == 0 { continue }
+            let ab = verify_with_laws(file, 200000, ALL_LAWS_MASK - bit_off)
+            assert ab.status == UNSOLVABLE
+        }
+    }
+}
+
+test "Phase 10: all six Sanctuaries hold exactly five rooms and the 51-star Torus has zero dead ends" {
+    let base_world = atlas()
+    let j = atlas_with_all_four_waves()
+    assert j.world.stars.len() == 51
+    assert j.world.mark() == base_world.mark()
+
+    let expected: [(u64, u64); 6] = [(21, 4), (11, 13), (21, 13), (19, 18), (24, 8), (8, 21)]
+    for spot in expected {
+        let cell = j.world.cell(spot.0, spot.1)
+        let n: u64 = 0
+        for star in j.world.stars {
+            if star.at == cell { n += 1 }
+        }
+        assert n == 5
+    }
+
+    let anti = j.world.antipode()
+    let has_xii = false
+    let has_zero = false
+    for star in j.world.stars {
+        if star.at == anti && star.room == 11 { has_xii = true }
+        if star.at == anti && star.room == ZERO_SEAM_SLOT { has_zero = true }
+    }
+    assert has_xii && has_zero
+
+    let survey = j.world.survey(j.world.start(), 4000)
+    assert survey.dead_ends == 0
+}

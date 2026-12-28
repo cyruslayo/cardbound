@@ -15,6 +15,78 @@ pub const UNSOLVABLE: u32 = 1
 pub const VERIFIED: u32 = 2
 pub const CAP_REACHED: u32 = 3
 
+/// All 18 law-switch bits enabled. Clearing a bit disables that mechanic or companion for ablation verification.
+pub const ALL_LAWS_MASK: u32 = 262143
+
+pub const LAW_FOLD: u32 = 1
+pub const LAW_GOLD: u32 = 2
+pub const LAW_EMERALD: u32 = 4
+pub const LAW_VIOLET: u32 = 8
+pub const LAW_CRIMSON: u32 = 16
+pub const LAW_PRISMS: u32 = 32
+pub const LAW_SILVER: u32 = 64
+pub const LAW_ECHO: u32 = 128
+pub const LAW_BOULDERS: u32 = 256
+pub const LAW_CURRENTS: u32 = 512
+pub const LAW_RAFTS: u32 = 1024
+pub const LAW_MASON: u32 = 2048
+pub const LAW_WRAITH: u32 = 4096
+pub const LAW_CHAIN: u32 = 8192
+pub const LAW_DREDGING: u32 = 16384
+pub const LAW_BRAKING: u32 = 32768
+pub const LAW_DESYNC: u32 = 65536
+pub const LAW_PAPERING: u32 = 131072
+
+/// Removes all props matching `target` (or `target2`), compacting `room.props` in place.
+priv fn remove_props_matching(mut room: Room, target: u8, target2: u8) {
+    let next_count: u64 = 0
+    for i in 0..room.count {
+        let k = room.props[i].kind
+        if k != target && k != target2 {
+            room.props[next_count] = room.props[i]
+            next_count += 1
+        }
+    }
+    room.count = next_count
+}
+
+/// Applies a law bitmask to a decoded room for ablation proving. Bits that are 0 disable the corresponding rule or companion.
+pub fn apply_laws_mask(mut room: Room, laws_mask: u32) {
+    if (laws_mask & LAW_FOLD) == 0 { room.laws.folding = false }
+    if (laws_mask & LAW_GOLD) == 0 { room.laws.colours = room.laws.colours & (15 - bit(GOLD)) }
+    if (laws_mask & LAW_EMERALD) == 0 {
+        room.laws.colours = room.laws.colours & (15 - bit(EMERALD))
+        room.laws.phasing = false
+    }
+    if (laws_mask & LAW_VIOLET) == 0 {
+        room.laws.colours = room.laws.colours & (15 - bit(VIOLET))
+        room.laws.throws_cast = false
+        room.laws.throws_stone = false
+        room.laws.throws_tools = false
+    }
+    if (laws_mask & LAW_CRIMSON) == 0 { room.laws.colours = room.laws.colours & (15 - bit(CRIMSON)) }
+    if (laws_mask & LAW_PRISMS) == 0 { remove_props_matching(mut room, MIRROR_SLASH, MIRROR_BACK) }
+    if (laws_mask & LAW_SILVER) == 0 { room.laws.reflecting = false }
+    if (laws_mask & LAW_ECHO) == 0 { room.laws.echoing = false }
+    if (laws_mask & LAW_BOULDERS) == 0 {
+        room.laws.skipping = false
+        room.laws.stepping = false
+        room.laws.dredging = false
+    }
+    if (laws_mask & LAW_CURRENTS) == 0 { room.laws.currents = false }
+    if (laws_mask & LAW_RAFTS) == 0 {
+        room.laws.sailing = false
+        remove_props_matching(mut room, RAFT, RAFT)
+    }
+    if (laws_mask & LAW_MASON) == 0 { room.cast[MASON.to_u64()] = NOWHERE }
+    if (laws_mask & LAW_WRAITH) == 0 { room.cast[WRAITH.to_u64()] = NOWHERE }
+    if (laws_mask & LAW_CHAIN) == 0 { room.laws.chain = 1 }
+    if (laws_mask & LAW_DREDGING) == 0 { room.laws.dredging = false }
+    if (laws_mask & LAW_BRAKING) == 0 { room.laws.braking = false }
+    if (laws_mask & LAW_DESYNC) == 0 { room.laws.desyncing = false }
+    if (laws_mask & LAW_PAPERING) == 0 { room.laws.papering = false }
+}
+
 @derive(Copy)
 pub struct Verdict {
     status: u32 = INVALID
@@ -32,9 +104,12 @@ pub struct Verdict {
     at: u32 = 255
 }
 
-pub fn verify(data: [u8], most: u64) -> Verdict {
+pub fn verify(data: [u8], most: u64) -> Verdict { verify_with_laws(data, most, ALL_LAWS_MASK) }
+
+pub fn verify_with_laws(data: [u8], most: u64, laws_mask: u32) -> Verdict {
     let reading = inspect(data, false)
     if reading.fault != FAULT_NONE { return Verdict { fault: reading.fault, at: reading.at.to_u32() } }
+    apply_laws_mask(mut reading.room, laws_mask)
     let report = reading.room.explore_within(true, most, most * MAX_LIVE_FLIGHTS / MAX_LIVE_STATES)
     let status = if report.cut_short { CAP_REACHED } else if report.solvable { VERIFIED } else { UNSOLVABLE }
     Verdict {
@@ -52,16 +127,22 @@ pub fn verify(data: [u8], most: u64) -> Verdict {
 /// 6 the cell that is wrong, or 255, and 7 the par of the Ancient Obelisk, or 0 if there is no way to one. Returns 8. A buffer for seven numbers gets the first
 /// seven, and returns 7. Returns 0 for a shorter one.
 @export("folded_referee_verify")
-pub fn folded_referee_verify(data: [u8], mut out: [u32]) -> u32 { tell(data, MAX_LIVE_STATES, mut out) }
+pub fn folded_referee_verify(data: [u8], mut out: [u32]) -> u32 { tell(data, MAX_LIVE_STATES, ALL_LAWS_MASK, mut out) }
 
 /// The same, but it looks at up to `most` states, or at 200,000 if that is less. That can take seconds, so it is for a worker, once the live referee has
 /// answered 3.
 @export("folded_referee_deepen")
-pub fn folded_referee_deepen(data: [u8], most: u32, mut out: [u32]) -> u32 { tell(data, std.num.min(most.to_u64(), MAX_DEEP_STATES), mut out) }
+pub fn folded_referee_deepen(data: [u8], most: u32, mut out: [u32]) -> u32 { tell(data, std.num.min(most.to_u64(), MAX_DEEP_STATES), ALL_LAWS_MASK, mut out) }
 
-priv fn tell(data: [u8], most: u64, mut out: [u32]) -> u32 {
+/// The same with a law-switch bitmask (see `ALL_LAWS_MASK`). Clearing a bit disables that mechanic or companion so callers can prove mandatory ablations directly.
+@export("folded_referee_verify_laws")
+pub fn folded_referee_verify_laws(data: [u8], most: u32, laws_mask: u32, mut out: [u32]) -> u32 {
+    tell(data, std.num.min(most.to_u64(), MAX_DEEP_STATES), laws_mask, mut out)
+}
+
+priv fn tell(data: [u8], most: u64, laws_mask: u32, mut out: [u32]) -> u32 {
     if out.len() < VERDICT_LEN { return 0 }
-    let v = verify(data, most)
+    let v = verify_with_laws(data, most, laws_mask)
     out[0] = v.status
     out[1] = v.fault
     out[2] = v.par

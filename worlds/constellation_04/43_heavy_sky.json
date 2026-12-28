@@ -1,0 +1,36 @@
+{
+  "numeral": "XLIII",
+  "slot": 42,
+  "title": "Heavy Sky",
+  "sanctuary": "prism",
+  "epiphany": "Launch the heavy Iron Mason across a sky chasm straight onto an isolated plate and push lane.",
+  "front": [
+    "____@X@___",
+    "____@=@___",
+    "____.C@p__",
+    "_.M.___B__",
+    "..____.B__",
+    "______..__"
+  ],
+  "lands": [
+    "1111000000",
+    "1111000000",
+    "1111000000",
+    "1111000000",
+    "1111000000",
+    "1111000000"
+  ],
+  "lamps": [
+    {
+      "at": [0, 4],
+      "colour": "violet",
+      "way": "east"
+    }
+  ],
+  "ablations": ["mason", "chain", "violet"],
+  "star": {
+    "col": 11,
+    "row": 13,
+    "land": 1
+  }
+}

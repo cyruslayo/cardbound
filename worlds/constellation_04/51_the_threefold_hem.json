@@ -1,0 +1,67 @@
+{
+  "numeral": "LI",
+  "slot": 50,
+  "title": "The Threefold Hem",
+  "sanctuary": "seam_north",
+  "epiphany": "Fold the hem to erase the gatehouse wall, push iron through green light with the Mason onto one plate, and summon the Wraith's silver Echo onto the other so Violet light launches Vesper into the Exit.",
+  "front": [
+    "_____________",
+    ".C..=....#X__",
+    "__@@@________",
+    ".M.BB#p______",
+    "__@@@@_p_____",
+    "___.~~~H~____",
+    "_w~.~~~.~____"
+  ],
+  "lands": [
+    "0000000000000",
+    "0000000000000",
+    "0000111111111",
+    "0000111111111",
+    "2222222222222",
+    "2222333223333",
+    "2222333223333"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "__",
+      ".X",
+      "__",
+      "__",
+      "__",
+      "__",
+      "__"
+    ],
+    "lands": [
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00"
+    ]
+  },
+  "lamps": [
+    {
+      "at": [0, 1],
+      "colour": "violet",
+      "way": "east"
+    },
+    {
+      "at": [0, 3],
+      "colour": "emerald",
+      "way": "east"
+    }
+  ],
+  "bolted": [
+    [7, 5]
+  ],
+  "ablations": ["fold", "papering", "mason", "chain", "emerald", "wraith", "echo", "violet"],
+  "star": {
+    "col": 8,
+    "row": 21,
+    "land": 4
+  }
+}

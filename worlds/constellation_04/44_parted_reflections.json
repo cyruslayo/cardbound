@@ -1,0 +1,35 @@
+{
+  "numeral": "XLIV",
+  "slot": 43,
+  "title": "Parted Reflections",
+  "sanctuary": "mirror",
+  "epiphany": "Both silver and amethyst glass in one court — I must let my Echo go before silver will carry me across.",
+  "front": [
+    "_______@X@",
+    "_______@=@",
+    "________.@",
+    "_@pB.___._",
+    "____H_.|._",
+    "____C.._._",
+    "__________"
+  ],
+  "lands": [
+    "2222222222",
+    "2222222222",
+    "2222222222",
+    "2222222222",
+    "2222222222",
+    "2222222222",
+    "2222222222"
+  ],
+  "bolted": [
+    [4, 4],
+    [7, 4]
+  ],
+  "ablations": ["silver", "echo"],
+  "star": {
+    "col": 21,
+    "row": 13,
+    "land": 2
+  }
+}

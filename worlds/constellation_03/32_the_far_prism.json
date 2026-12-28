@@ -32,6 +32,7 @@
   "bolted": [
     [4, 3]
   ],
+  "ablations": ["echo", "desync"],
   "star": {
     "col": 21,
     "row": 13,

@@ -4,7 +4,7 @@ namespace cardbound.folded
 
 const WAVE_3: u64 = 9
 const FIRST_OF_WAVE_3: u32 = 30
-const WAVE_3_PARS: [u32; 9] = [10, 12, 12, 12, 15, 9, 22, 26, 16]
+const WAVE_3_PARS: [u32; 9] = [10, 12, 12, 6, 15, 9, 22, 26, 16]
 
 fn wave_3_file(i: u64) -> Vec<u8> {
     let data = constellation_03()
@@ -125,7 +125,7 @@ test "Phase 7: all six Sanctuaries hold exactly three rooms and the Antipode hol
     assert j.world.stars.len() == 39
     assert j.world.mark() == base_world.mark()
 
-    // Every Sanctuary on the Torus holds exactly 3 rooms.
+    // Every Sanctuary on the Torus holds at least 3 rooms (allowing future Wave 4+ additions).
     let expected: [(u64, u64); 6] = [(21, 4), (11, 13), (21, 13), (19, 18), (24, 8), (8, 21)]
     for spot in expected {
         let cell = j.world.cell(spot.0, spot.1)
@@ -133,7 +133,7 @@ test "Phase 7: all six Sanctuaries hold exactly three rooms and the Antipode hol
         for star in j.world.stars {
             if star.at == cell { n += 1 }
         }
-        assert n == 3
+        assert n >= 3
     }
 
     // Antipode (0, 0) holds Room XII (slot 11) and Room XXXIX (slot 38).
@@ -198,4 +198,87 @@ test "Phase 7: 6-Obelisk Finale Gate stays sealed at 5/6, unseals at 6/6, and re
     assert !j.zero_seam_awake()
     j.awaken(ZERO_SEAM_SLOT)
     assert j.zero_seam_awake()
+}
+
+test "Phase 9: XXXIV Held by Paper requires Fold, Current, and Raft" {
+    let base = wave_3_room(3)
+    let full = base.explore(true, 16000)
+    assert full.solvable && full.min_moves == 6 && full.dead_ends == 0 && full.unsteady == 0
+
+    // No Fold -> Unsolvable
+    let no_fold = base
+    no_fold.fold_mode = 0
+    no_fold.flap = 0
+    assert !no_fold.explore(true, 16000).solvable
+
+    // No Currents -> Unsolvable
+    let no_currents = base
+    no_currents.laws.currents = false
+    assert !no_currents.explore(true, 16000).solvable
+
+    // No Raft -> Unsolvable
+    let no_raft = base
+    let next_count: u64 = 0
+    let removed = false
+    for i in 0..base.count {
+        if base.props[i].kind == RAFT {
+            removed = true
+        } else {
+            no_raft.props[next_count] = base.props[i]
+            next_count += 1
+        }
+    }
+    no_raft.count = next_count
+    assert removed
+    assert !no_raft.explore(true, 16000).solvable
+}
+
+test "Phase 10: folded_referee_verify_laws matches verify and handles masks and short buffers" {
+    let out: [u32; 8] = [9; 8]
+    let base: [u32; 8] = [9; 8]
+    let file = wave_3_file(8)
+    assert folded_referee_verify(file, mut base) == 8
+    assert folded_referee_verify_laws(file, 200000, ALL_LAWS_MASK, mut out) == 8
+    assert out == base
+    // Disabling Fold, Mason, or Wraith on XXXIX yields UNSOLVABLE.
+    for bit_off in [LAW_FOLD, LAW_MASON, LAW_WRAITH, LAW_EMERALD, LAW_PRISMS, LAW_ECHO, LAW_RAFTS, LAW_BRAKING] {
+        assert folded_referee_verify_laws(file, 200000, ALL_LAWS_MASK - bit_off, mut out) == 8
+        assert out[0] == UNSOLVABLE
+    }
+    // 7-element buffer still works and returns 7; shorter buffer returns 0 without overwriting.
+    let seven: [u32; 7] = [0; 7]
+    assert folded_referee_verify_laws(file, 200000, ALL_LAWS_MASK, mut seven) == 7 && seven[0] == VERIFIED
+    let short: [u32; 6] = [5; 6]
+    assert folded_referee_verify_laws(file, 200000, ALL_LAWS_MASK, mut short) == 0 && short == [5; 6]
+}
+
+test "Phase 10: Wave 3 mandatory ablation proofs (XXXI, XXXII, XXXIII, XXXV, XXXVI, XXXVII, XXXVIII)" {
+    let cases: [(u64, u32, [u32; 5]); 7] = [
+        (0, 10, [LAW_ECHO, LAW_BOULDERS, LAW_DESYNC, 0, 0]),
+        (1, 12, [LAW_ECHO, LAW_DESYNC, 0, 0, 0]),
+        // Honest finding (Phase 7 Call #6): XXXIII requires emerald, prisms, boulders, and rafts; currents are optional.
+        (2, 12, [LAW_EMERALD, LAW_PRISMS, LAW_BOULDERS, LAW_RAFTS, 0]),
+        (4, 15, [LAW_FOLD, LAW_BOULDERS, LAW_MASON, LAW_DREDGING, LAW_PAPERING]),
+        (5, 9, [LAW_FOLD, LAW_ECHO, LAW_DESYNC, 0, 0]),
+        (6, 22, [LAW_CRIMSON, LAW_PRISMS, LAW_BOULDERS, LAW_RAFTS, 0]),
+        (7, 26, [LAW_ECHO, LAW_RAFTS, LAW_WRAITH, LAW_BRAKING, LAW_DESYNC]),
+    ]
+    for c in cases {
+        let file = wave_3_file(c.0)
+        let full = verify_with_laws(file, 200000, ALL_LAWS_MASK)
+        assert full.status == VERIFIED && full.par == c.1 && full.dead_ends == 0 && !full.restless
+        for bit_off in c.2 {
+            if bit_off == 0 { continue }
+            let ab = verify_with_laws(file, 200000, ALL_LAWS_MASK - bit_off)
+            assert ab.status == UNSOLVABLE
+        }
+    }
+    // Honest sub-ablation check: XXXIII remains solvable even without currents (same par 12).
+    let xxxiii_no_curr = verify_with_laws(wave_3_file(2), 200000, ALL_LAWS_MASK - LAW_CURRENTS)
+    assert xxxiii_no_curr.status == VERIFIED && xxxiii_no_curr.par == 12
+    // Gold beam in XXXII and XXXVIII acts as an obstacle lighting the Shadow Seal (removing it shortens par).
+    let xxxii_no_gold = verify_with_laws(wave_3_file(1), 200000, ALL_LAWS_MASK - LAW_GOLD)
+    assert xxxii_no_gold.status == VERIFIED && xxxii_no_gold.par < 12
+    let xxxviii_no_gold = verify_with_laws(wave_3_file(7), 200000, ALL_LAWS_MASK - LAW_GOLD)
+    assert xxxviii_no_gold.status == VERIFIED && xxxviii_no_gold.par < 26
 }

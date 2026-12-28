@@ -1,0 +1,32 @@
+{
+  "numeral": "XLIX",
+  "slot": 48,
+  "title": "Twin Strength",
+  "sanctuary": "seam_east",
+  "epiphany": "The Iron Mason's Mirror-Echo inherits his 4-stone chain push across an unreachable island.",
+  "front": [
+    "____@X@___",
+    "____@=@___",
+    "____@C@___",
+    "____@@@@__",
+    "_M.I_.BBp_",
+    "_____.____"
+  ],
+  "lands": [
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000222222",
+    "0000222222",
+    "0000022222"
+  ],
+  "bolted": [
+    [3, 4]
+  ],
+  "ablations": ["mason", "echo", "chain"],
+  "star": {
+    "col": 24,
+    "row": 8,
+    "land": 4
+  }
+}

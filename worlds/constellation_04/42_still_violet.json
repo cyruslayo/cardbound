@@ -1,0 +1,38 @@
+{
+  "numeral": "XLII",
+  "slot": 41,
+  "title": "Still Violet",
+  "sanctuary": "prism",
+  "epiphany": "Bouncing a Violet beam straight back onto itself cancels the throw and turns a launch lane into safe floor — until silver carries me past it.",
+  "allowed_dead_ends": 1200,
+  "dead_end_note": "Stepping onto the Violet launch lane before pushing the silver mirror down throws Vesper east of the gate alcove; immediately visible and undoable with Z.",
+  "front": [
+    "_____@X@__",
+    "_.C..@=@__",
+    "..|B._.___",
+    "......___p",
+    "____._.___",
+    "____._.___"
+  ],
+  "lands": [
+    "1111111111",
+    "1111111111",
+    "1122211111",
+    "1122222221",
+    "1122222111",
+    "1122222111"
+  ],
+  "lamps": [
+    {
+      "at": [0, 3],
+      "colour": "violet",
+      "way": "east"
+    }
+  ],
+  "ablations": ["violet", "silver"],
+  "star": {
+    "col": 11,
+    "row": 13,
+    "land": 1
+  }
+}

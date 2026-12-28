@@ -57,6 +57,7 @@
   "bolted": [
     [5, 6]
   ],
+  "ablations": ["fold", "emerald", "prisms", "echo", "rafts", "mason", "wraith", "braking"],
   "star": {
     "col": 0,
     "row": 0,

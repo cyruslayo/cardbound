@@ -59,6 +59,8 @@ pub struct Journey {
     /// Rooms whose star was visited in an earlier play, and is not here now, as its pack did not arrive.
     absent: Vec<u32> = []
     unveiled: bool = false
+    /// Cached result of whether any awakened star lies behind a Crimson Gate.
+    gate_passed: bool = false
     /// Which conch spoke last, or `NONE`.
     speaking: u64 = NONE
     // What is shown.
@@ -306,12 +308,15 @@ pub fn Journey.awaken(mut j: Journey, room: u32) -> bool {
         let at = j.world.stars[i].at
         j.part(at, STAR_SIGHT)
     }
-    if woke && !j.place.unsealed && j.is_worthy() {
-        j.place.unsealed = true
-        j.shown.unsealed = true
-        for scene in mut j.scenes { scene.place.unsealed = true }
-        j.events |= UNSEAL
-        if !j.unveiled { j.unveil() }
+    if woke {
+        j.refresh_gate_passed()
+        if !j.place.unsealed && j.is_worthy() {
+            j.place.unsealed = true
+            j.shown.unsealed = true
+            for scene in mut j.scenes { scene.place.unsealed = true }
+            j.events |= UNSEAL
+            if !j.unveiled { j.unveil() }
+        }
     }
     woke
 }
@@ -323,11 +328,20 @@ priv fn Journey.is_worthy(j: Journey) -> bool {
     j.lands_awake() == 15 && (!j.world.guarded || j.has_passed_gate())
 }
 
-/// Whether a star is awake that one can only come to through a Crimson Gate.
-pub fn Journey.has_passed_gate(j: Journey) -> bool {
-    for i in 0..j.world.stars.len() { if j.awake[i] && j.world.is_behind_gate(j.world.stars[i].at) { return true } }
-    false
+/// Recomputes whether any awakened star lies behind a Crimson Gate.
+pub fn Journey.refresh_gate_passed(mut j: Journey) {
+    let passed = for i in 0..j.world.stars.len() {
+        if j.awake[i] && j.world.is_behind_gate(j.world.stars[i].at) {
+            break true
+        }
+    } else {
+        false
+    }
+    j.gate_passed = passed
 }
+
+/// Whether a star is awake that one can only come to through a Crimson Gate (cached).
+pub fn Journey.has_passed_gate(j: Journey) -> bool { j.gate_passed }
 
 /// Puts up a star from outside. Returns false, and changes nothing, if it can not stand there.
 pub fn Journey.bind(mut j: Journey, star: Star) -> bool {
@@ -338,6 +352,7 @@ pub fn Journey.bind(mut j: Journey, star: Star) -> bool {
     for room in j.absent { if room == star.room { j.visited[j.visited.len() - 1] = true } else { rest.push(room) } }
     j.absent = rest
     let events = j.events
+    j.refresh_gate_passed()
     j.look_round()
     j.events = events
     true
