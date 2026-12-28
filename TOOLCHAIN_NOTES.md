@@ -1089,6 +1089,13 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
   | Reverse, Spire | 1920x1080 | 6.50 ms | 6.26 ms |
   | Map, Sanctuary or Reverse Hall open | any | - | no draw calls |
 
+### Recovery Pass 2: living docs & rebuilt Reverse Hall 1
+
+- **Living docs (Commit 1, `ce64a97`):** Added `REPO_MAP.md` (`184` lines), `DESIGN.md` (`125` lines), and `--ledger` in `tools/build_pack.mjs` auto-generating `EPIPHANY_LEDGER.md` (also runs on `--all`).
+- **Reverse Hall 1 rebuilt (`LVIII`–`LXIII`, slots `57–62`):** Hand-rebuilt all 6 rooms of *The Loosed River* with distinct `Fold × Current × Raft` mechanics (mid-channel current stops, back-face current turning, Mason twin-stone chain-push clearing the landing, folded dredge footing with real movable sunken boulder `q`, Wraith mid-river braking, and a 3-companion capstone). Removed all 6 from `tools/quarantine.json` (`24` -> `18`; `45 clean / 18 quarantined`).
+- **Enforcer & Blood proof:** `node tools/build_pack.mjs --all --check` passes (`45 clean / 18 quarantined`), `node tools/enforcer_test.mjs` passes (`13/13`), `blood check` & `blood lint` (`0` findings), uncached `BLOOD_NO_VERDICT_CACHE=1 blood test` passes `566/566` (`0` cached skips, `0` failures; 3 `VI` tests needed isolated rerun at `60s` timeout due to parallel CPU load). `constellation_05.foldpack` is `1,376` bytes; `constellation_01`–`04` and `web/cardbound.wasm` are untouched.
+- **Browser QA:** Bumped `?v=40` -> `?v=41` in `web/index.html` and `web/studio.html`. Isolated headless Edge E2E (port `8142`, temp profile) solved all 6 rooms live at exact Par (`9, 9, 11, 19, 14, 16`), captured and inspected all 12 Diorama + Overhead (`V`) screenshots, and verified `0` console/page errors across `index.html`, `studio.html`, and `classic.html`.
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.

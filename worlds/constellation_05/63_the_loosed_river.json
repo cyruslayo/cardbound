@@ -4,40 +4,44 @@
   "title": "The Loosed River",
   "sanctuary": "The Loosed River",
   "sheet": 1,
-  "epiphany": "Unfolding releases the river across the strait, and re-folding turns that exact parchment into the final dock and walkway to the exit.",
+  "epiphany": "Mason clears the landing, paper folds into a quay, the east current stops the first raft at the mid-pier, and the Glass Wraith brakes the second raft above the exit.",
   "front": [
-    "___________",
-    "C.M.R>>>>~X",
-    "..~..~~~~..",
-    "..W..~~~...",
-    "___________"
+    "____________",
+    "___~.R>~~~__",
+    "___~###.####",
+    "__MBB..R~~~~",
+    "___~C###wX#_",
+    "____________"
   ],
   "lands": [
-    "33033333330",
-    "33033333330",
-    "33333333300",
-    "33233333000",
-    "33333333333"
+    "333333333333",
+    "333333333333",
+    "333333333333",
+    "333333333333",
+    "333333333333",
+    "333333333333"
   ],
   "fold": {
-    "side": "right",
+    "side": "left",
     "back": [
-      "___",
-      "...",
-      "...",
-      "___",
-      "___"
+      "__",
+      "_.",
+      "_.",
+      "_.",
+      "_.",
+      "__"
     ],
     "lands": [
-      "000",
-      "000",
-      "000",
-      "000",
-      "000"
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00"
     ]
   },
-  "ablations": ["rafts"],
-  "allowed_dead_ends": 2275,
-  "dead_end_note": "Sending the raft down the strait before placing the Wraith or folding requires Undo.",
+  "ablations": ["fold", "mason", "chain", "wraith", "braking", "currents", "rafts"],
+  "allowed_dead_ends": 769,
+  "dead_end_note": "Shoving the twin mooring stones into the east masonry leaves no room to step around and requires Undo.",
   "star": { "col": 16, "row": 15, "land": 3, "sheet": 1 }
 }

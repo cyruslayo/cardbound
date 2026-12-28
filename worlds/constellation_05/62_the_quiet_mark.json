@@ -4,40 +4,42 @@
   "title": "The Quiet Mark",
   "sanctuary": "The Loosed River",
   "sheet": 1,
-  "epiphany": "Unfolding unleashes the river while the hovering Glass Wraith picks the exact open-water tile where the raft stops.",
+  "epiphany": "The east current stops the first raft at the mid-river pier, and the hovering Glass Wraith brakes the second raft directly above the exit.",
   "front": [
-    "__________",
-    "C.R>>>>~.X",
-    "..~~~~~~..",
-    "..W.~~~...",
-    "__________"
+    "____________",
+    "___~.R>~~~__",
+    "___~###.####",
+    "___~###R~~~~",
+    "___~C###wX#_",
+    "____________"
   ],
   "lands": [
-    "3333333333",
-    "3333333330",
-    "3333333300",
-    "3323333000",
-    "3333333333"
+    "333333333333",
+    "333333333333",
+    "333333333333",
+    "333333333333",
+    "333333333333",
+    "333333333333"
   ],
   "fold": {
     "side": "left",
     "back": [
-      "___",
-      "...",
-      "...",
-      "___",
-      "___"
+      "__",
+      "_.",
+      "_.",
+      "_.",
+      "_.",
+      "__"
     ],
     "lands": [
-      "000",
-      "000",
-      "000",
-      "000",
-      "000"
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00"
     ]
   },
-  "ablations": ["rafts"],
-  "allowed_dead_ends": 90,
-  "dead_end_note": "Sending the raft past the Wraith's braking tile requires Undo.",
+  "ablations": ["fold", "wraith", "braking", "currents", "rafts"],
   "star": { "col": 16, "row": 15, "land": 3, "sheet": 1 }
 }

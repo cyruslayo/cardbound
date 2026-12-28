@@ -2,7 +2,7 @@
 
 # Cardbound: The Folded Atlas — Epiphany Ledger
 
-- **Total Rooms:** 63 (39 clean / 24 quarantined)
+- **Total Rooms:** 63 (45 clean / 18 quarantined)
 
 | Numeral | Title | Sheet/Sanctuary | Companions | Mechanics | Par | States | Dead Ends | Epiphany / Core Idea | Status |
 | --- | --- | --- | --- | --- | --- | ---: | ---: | --- | --- |
@@ -63,9 +63,9 @@
 | LV | Stillness on the Current | Obverse / The Tidal Sanctuary | Vesper, Wraith | wraith, silver, currents(same), rafts | 5 | 60 | 29 (48.3%) | Reflecting the hovering Glass Wraith across a Silver mirror places her onto open current to brake the raft mid-stream. | QUARANTINED (UNUSED_MECHANIC, TRIVIAL, DEAD_END_CAP) |
 | LVI | Drifting Eclipse | Obverse / The Crimson Court | Vesper | gold(same), currents(same), rafts | 4 | 8 | 0 (0.0%) | Sailing aboard a Cedar Drift-Raft turns your own body into a moving shadow that eclipses a Shadow Seal mid-voyage. | QUARANTINED (UNUSED_MECHANIC, TRIVIAL) |
 | LVII | Shoreline Echo | Obverse / The Bridgehead | Vesper | echo(same), boulders | 8 | 2795 | 930 (33.3%) | Your Mirror-Echo skips a Gold Boulder along an unreachable shoreline to build a dry stepping-stone bridge for Vesper. | QUARANTINED (UNUSED_MECHANIC) |
-| LVIII | The Dry Dock | Reverse / The Loosed River | Vesper | fold(same), currents(same), rafts | 6 | 47 | 0 (0.0%) | Paper folded over open water becomes the raft's dry dock. | QUARANTINED (UNUSED_MECHANIC, EXIT_ERASED_BY_FOLD) |
-| LIX | Against the Ink | Reverse / The Loosed River | Vesper | fold(same), currents(same), rafts | 7 | 21 | 4 (19.0%) | A current printed on the underside of the flap runs the opposite way, sending the raft back upstream. | QUARANTINED (UNUSED_MECHANIC, CLONE_GROUP) |
-| LX | Iron Mooring | Reverse / The Loosed River | Vesper, Mason | fold(same), mason(same), currents(same), rafts | 7 | 285 | 25 (8.8%) | The heavy Iron Mason pins the flap open while the raft clears the river, then steps clear so paper can fold into a bridge. | QUARANTINED (UNUSED_MECHANIC, EXIT_ERASED_BY_FOLD, CLONE_GROUP) |
-| LXI | The Dredge Footing | Reverse / The Loosed River | Vesper, Mason | fold(same), mason(hazard), boulders(same), currents(same), rafts | 9 | 317 | 0 (0.0%) | Folding the flap lays a stone footing so the Mason can dredge a sunken boulder into the reversed current lane. | QUARANTINED (UNUSED_MECHANIC) |
-| LXII | The Quiet Mark | Reverse / The Loosed River | Vesper, Wraith | fold(same), wraith(same), currents(same), rafts | 5 | 2315 | 90 (3.9%) | Unfolding unleashes the river while the hovering Glass Wraith picks the exact open-water tile where the raft stops. | QUARANTINED (UNUSED_MECHANIC, TRIVIAL, CLONE_GROUP) |
-| LXIII | The Loosed River | Reverse / The Loosed River | Vesper, Mason, Wraith | fold(same), mason(hazard), wraith(same), currents(same), rafts | 8 | 40028 | 2275 (5.7%) | Unfolding releases the river across the strait, and re-folding turns that exact parchment into the final dock and walkway to the exit. | QUARANTINED (UNUSED_MECHANIC, EXIT_ERASED_BY_FOLD) |
+| LVIII | The Paper Quay | Reverse / The Loosed River | Vesper | fold, currents, rafts | 9 | 24 | 0 (0.0%) | Only the east current stops the raft mid-channel beside the exit pier; folding paper over open water builds the quay to reach the raft. | CLEAN |
+| LIX | Against the Ink | Reverse / The Loosed River | Vesper | fold, currents, rafts | 9 | 22 | 0 (0.0%) | A current printed on the back of the flap turns the east stream south, stopping the first raft at the pier so Vesper can ride a second raft to the exit. | CLEAN |
+| LX | Iron Mooring | Reverse / The Loosed River | Vesper, Mason | fold, mason, currents, rafts | 11 | 239 | 32 (13.4%) | The Iron Mason chain-pushes twin stones clear of the landing so paper can fold into a quay while the east current stops the raft beside the exit. | CLEAN |
+| LXI | The Dredge Footing | Reverse / The Loosed River | Vesper, Mason | fold, mason, boulders, currents, rafts | 19 | 1631 | 419 (25.7%) | Folding paper lets the Iron Mason dredge a sunken boulder across the river so it catches the current-borne raft directly beside the exit pier. | CLEAN |
+| LXII | The Quiet Mark | Reverse / The Loosed River | Vesper, Wraith | fold, wraith, currents, rafts | 14 | 174 | 0 (0.0%) | The east current stops the first raft at the mid-river pier, and the hovering Glass Wraith brakes the second raft directly above the exit. | CLEAN |
+| LXIII | The Loosed River | Reverse / The Loosed River | Vesper, Mason, Wraith | fold, mason, wraith, currents, rafts | 16 | 17170 | 769 (4.5%) | Mason clears the landing, paper folds into a quay, the east current stops the first raft at the mid-pier, and the Glass Wraith brakes the second raft above the exit. | CLEAN |

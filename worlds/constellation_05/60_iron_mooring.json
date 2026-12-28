@@ -4,28 +4,31 @@
   "title": "Iron Mooring",
   "sanctuary": "The Loosed River",
   "sheet": 1,
-  "epiphany": "The heavy Iron Mason pins the flap open while the raft clears the river, then steps clear so paper can fold into a bridge.",
+  "epiphany": "The Iron Mason chain-pushes twin stones clear of the landing so paper can fold into a quay while the east current stops the raft beside the exit.",
   "front": [
     "__________",
-    "C.R>>>~.._",
-    ".M.~~~_..X",
-    "__________",
+    "___~.R>~~~",
+    "___~###X##",
+    "__MBB..###",
+    "___~C..###",
     "__________"
   ],
   "lands": [
     "3333333333",
-    "3333333003",
-    "0033330000",
+    "3333333333",
+    "3333333333",
+    "3333333333",
     "3333333333",
     "3333333333"
   ],
   "fold": {
-    "side": "right",
+    "side": "left",
     "back": [
       "__",
-      "..",
-      "..",
-      "__",
+      "_.",
+      "_.",
+      "_.",
+      "_.",
       "__"
     ],
     "lands": [
@@ -33,11 +36,12 @@
       "00",
       "00",
       "00",
+      "00",
       "00"
     ]
   },
-  "ablations": ["rafts"],
-  "allowed_dead_ends": 25,
-  "dead_end_note": "Mooring the raft past the bridge lane requires Undo.",
+  "ablations": ["fold", "mason", "chain", "currents", "rafts"],
+  "allowed_dead_ends": 32,
+  "dead_end_note": "Shoving the twin mooring stones against the east masonry instead of clearing the landing leaves no room to step around and requires Undo.",
   "star": { "col": 16, "row": 15, "land": 3, "sheet": 1 }
 }

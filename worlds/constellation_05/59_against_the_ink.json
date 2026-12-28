@@ -4,40 +4,46 @@
   "title": "Against the Ink",
   "sanctuary": "The Loosed River",
   "sheet": 1,
-  "epiphany": "A current printed on the underside of the flap runs the opposite way, sending the raft back upstream.",
+  "epiphany": "A current printed on the back of the flap turns the east stream south, stopping the first raft at the pier so Vesper can ride a second raft to the exit.",
   "front": [
-    "__________",
-    "C.R>>>~.._",
-    "__~~~~#..X",
-    "__________",
-    "__________"
+    "___________",
+    "___>R..C.__",
+    "___~####___",
+    "___~####___",
+    "___~>>~~~~_",
+    "______.####",
+    "______R~~~X"
   ],
   "lands": [
-    "3333333333",
-    "3333333003",
-    "3333330000",
-    "3333333333",
-    "3333333333"
+    "33333333333",
+    "33333333333",
+    "33333333333",
+    "33333333333",
+    "33333333333",
+    "33333333333",
+    "33333333333"
   ],
   "fold": {
     "side": "left",
     "back": [
-      "___",
-      "<<<",
-      "...",
-      "___",
-      "___"
+      "__",
+      "_v",
+      "_v",
+      "_v",
+      "_>",
+      "__",
+      "__"
     ],
     "lands": [
-      "333",
-      "333",
-      "000",
-      "333",
-      "333"
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00"
     ]
   },
-  "ablations": ["rafts"],
-  "allowed_dead_ends": 4,
-  "dead_end_note": "Letting the raft drift into the far dead stop without folding requires Undo.",
+  "ablations": ["fold", "currents", "rafts"],
   "star": { "col": 16, "row": 15, "land": 3, "sheet": 1 }
 }

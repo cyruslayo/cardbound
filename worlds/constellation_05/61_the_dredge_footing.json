@@ -4,28 +4,31 @@
   "title": "The Dredge Footing",
   "sanctuary": "The Loosed River",
   "sheet": 1,
-  "epiphany": "Folding the flap lays a stone footing so the Mason can dredge a sunken boulder into the reversed current lane.",
+  "epiphany": "Folding paper lets the Iron Mason dredge a sunken boulder across the river so it catches the current-borne raft directly beside the exit pier.",
   "front": [
-    "__________",
-    "C..M.o<<<_",
-    "_.~~R~~~~X",
-    "__________",
-    "__________"
+    "____________",
+    "___~.R>~~~__",
+    "___~###.###_",
+    "___~###R~~vX",
+    "___M.q~~~~~#",
+    "___~C.####~_"
   ],
   "lands": [
-    "3303333333",
-    "3303333333",
-    "3033333333",
-    "3333333333",
-    "3333333333"
+    "333333333333",
+    "333333333333",
+    "333333333333",
+    "333333333333",
+    "333333333333",
+    "333333333333"
   ],
   "fold": {
     "side": "left",
     "back": [
       "__",
-      "..",
-      "..",
-      "__",
+      "_.",
+      "_.",
+      "_.",
+      "_.",
       "__"
     ],
     "lands": [
@@ -33,9 +36,12 @@
       "00",
       "00",
       "00",
+      "00",
       "00"
     ]
   },
-  "ablations": [],
+  "ablations": ["fold", "mason", "dredging", "boulders", "currents", "rafts"],
+  "allowed_dead_ends": 419,
+  "dead_end_note": "Sailing the second raft into the south channel before the Iron Mason dredges the sunken boulder into place as a reef requires Undo.",
   "star": { "col": 16, "row": 15, "land": 3, "sheet": 1 }
 }
