@@ -1,0 +1,61 @@
+{
+  "numeral": "LXXX",
+  "slot": 79,
+  "sheet": 1,
+  "sanctuary": "Hall 4",
+  "title": "The Double Hinge Heave",
+  "idea": "Heave twin stones onto the plate in the Mason's isolated lower lane to open the Gilded Gate, then stack A then B to bridge Vesper to the Exit.",
+  "epiphany": "Iron Mason clears twin stones along the lower rail to open the upper Gilded Gate, while both companions stand clear so A then B bridges Vesper across the overlap.",
+  "front": [
+    "_________",
+    "_________",
+    "____...__",
+    "______=X_",
+    "____C@___",
+    "____MBB.p",
+    "_________"
+  ],
+  "lands": [
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "__",
+      "__",
+      ".#",
+      "._",
+      "..",
+      "__",
+      "__"
+    ],
+    "lands": [
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11"
+    ]
+  },
+  "fold_b": {
+    "side": "top",
+    "back": [
+      "__.....__",
+      "__.___=X_"
+    ],
+    "lands": [
+      "222222222",
+      "222222222"
+    ]
+  },
+  "ablations": ["fold", "second_hinge", "fold_order", "mason", "chain"],
+  "star": { "col": 16, "row": 5, "land": 0, "sheet": 1 }
+}

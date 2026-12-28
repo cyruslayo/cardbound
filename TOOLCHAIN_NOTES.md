@@ -1243,3 +1243,20 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 | Open Map | `1920×1080` | `0.00 ms` | `0.00 ms` | **`0` / `0`** (Δ `0`) |
 
 *\*Zero `gl_torus.js` / `gl_torus_shaders.js` changes and exact `0` draw-call delta across every scene; higher sequential ms reflects Intel UHD 620 thermal boost variance on back-to-back runs.*
+
+## Phase 12A — Reverse Hall 4 (*The Crossed Crease*, `LXXVI`–`LXXXI`) & Paper Citadel Belfry State 2 (`?v=50`)
+
+- **WASM / Pack sizes:** `web/cardbound.wasm` **554,721 B**; `web/packs/constellation_07.foldpack` **937 B** (`6` rooms: `LXXVI`–`LXXXI`, slots `75`–`80`, `sheet: 1`, **`PACK v4`**). `constellation_01`–`06.foldpack` remain 100% byte-identical (`PACK v3`).
+- **Stage 1 (`0d0c621`):** Dynamic Option 2 Hall 4 causeway (`GRANT_HALL4_CAUSEWAY = 128`, `REVERSE_HALL4_CELL = (16, 5)`, `freed_halls & 4` or `>= 9` Reverse stars, zero static terrain edits with lossless `raised_was` preserving `reverse_world().mark()`), zero-draw-call Paper Citadel Belfry State 2 (`freed_halls & 8`, `landmarkStates[1] === 2`), `rev12` & `rev13` micro-moments (`#roomSpoke` latch), and `OfflineAudioContext` Flap A/B check (Flap A `peak=0.5598 / -5.05 dBFS, rms=0.0450`; Flap B `peak=0.5676 / -4.93 dBFS, rms=0.0455`, `0` clips — `+0.12 dB` peak delta, balanced as shipped).
+- **Verification:** `node tools/build_pack.mjs --all --strict` exited **`0`** (**`81 clean / 0 quarantined`**); `node tools/enforcer_test.mjs` (**`17/17`** after updating Trial 17 synthetic fixture to `B -> A` / `LXXXII`); `blood check` & `blood lint` (**`0` findings**); serial uncached `BLOOD_NO_VERDICT_CACHE=1 blood test` passed **`579 / 579`** (`577` initial + `2` slow `Recovery 1` `survey(8000)` tests passed at `--timeout=120`; `0` logic failures, `0` cached skips).
+- **Live Isolated Edge D3D11 QA (`?v=50`):** `0` console/page errors across `index.html`, `studio.html`, and `classic.html`; pre-12A `75`-room save showed zero retroactive `rev12`–`rev13` spam; `6/6` exact-Par solves (`winKind: 1`) with real `F`/`G` keypresses; `rev12` & `rev13` fired cleanly; `freed_halls == 8`, `landmarkStates[1] === 2`; all `14` screenshots visually verified; real Studio worker (`82` `#remixes` options, `LXXVI` `4/4 required`, `LXXVIII` `4/5 required`, `LXXXI` `9/9 required`).
+- **Interleaved Intel UHD 620 WebGL2 `EXT_disjoint_timer_query_webgl2` A/B (`main` @ `8be0e0e` vs. `12A`, Crisp, `main -> 12A -> main -> 12A`, 30-frame warm-up + `60` non-disjoint frames/block):**
+
+| Scene | Resolution | `main` (`8be0e0e`) avg | `12A` avg | Max / Steady Draws (`main` / `12A`) |
+| --- | --- | --- | --- | --- |
+| Obverse Dawn (+Belfry State 2) | `1280×800` | `9.98 ms` (`9.44 / 10.51`) | **`9.44 ms`** (`9.48 / 9.40`) | `333` max, `216` steady / `333` max, `216` steady (Δ `0`) |
+| Obverse Dawn (+Belfry State 2) | `1920×1080` | `11.72 ms` (`10.61 / 12.82`) | `12.21 ms` (`11.61 / 12.81`) | `351` max / `351` max (Δ `0`) |
+| Reverse Spire | `1280×800` | `5.46 ms` (`5.40 / 5.52`) | **`4.99 ms`** (`4.98 / 4.99`) | `72` / `74` |
+| Reverse Spire | `1920×1080` | `6.75 ms` (`6.75 / 6.74`) | **`6.13 ms`** (`6.13 / 6.13`) | `77` / `79` |
+| Dual-hinge `LXXXI` | `1920×1080` | — | **`6.87 ms`** | `34` / `34` |
+| Open Map | `1920×1080` | `0.00 ms` | **`0.00 ms`** | **`0` / `0`** |

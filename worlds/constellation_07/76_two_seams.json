@@ -1,0 +1,61 @@
+{
+  "numeral": "LXXVI",
+  "slot": 75,
+  "sheet": 1,
+  "sanctuary": "Hall 4",
+  "title": "Two Seams",
+  "idea": "Stack Flap A beneath Flap B so B's clear bridge covers A's wall at the overlap corner.",
+  "epiphany": "Two creases meet on one corner; folding A then B lays B's clear bridge over A's stone pillar, while B then A seals the crossing.",
+  "front": [
+    "_________",
+    "_________",
+    "____...__",
+    "______.__",
+    "____C@X__",
+    "_________",
+    "_________"
+  ],
+  "lands": [
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "__",
+      "__",
+      ".#",
+      "._",
+      "..",
+      "__",
+      "__"
+    ],
+    "lands": [
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11"
+    ]
+  },
+  "fold_b": {
+    "side": "top",
+    "back": [
+      "__.....__",
+      "__.___.__"
+    ],
+    "lands": [
+      "222222222",
+      "222222222"
+    ]
+  },
+  "ablations": ["fold", "second_hinge", "fold_order"],
+  "star": { "col": 16, "row": 5, "land": 0, "sheet": 1 }
+}

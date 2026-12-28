@@ -85,3 +85,79 @@ test "Phase 12A: Obverse & Reverse surveys have zero dead ends and Reverse TP sa
     assert after.read(tp_bytes)
     assert after.place.at == after.world.cell(16, 13)
 }
+
+const HALL_4_ROOMS: u64 = 6
+const FIRST_OF_HALL_4: u32 = 75
+const HALL_4_PARS: [u32; 6] = [12, 20, 16, 8, 14, 22]
+const HALL_4_DEAD: [u64; 6] = [0, 10, 6, 3, 0, 0]
+
+fn hall_4_file(i: u64) -> Vec<u8> {
+    let data = constellation_07()
+    let entry = read_pack(data).rooms[i]
+    data[entry.from..entry.from + entry.long].to_vec()
+}
+
+fn hall_4_room(i: u64) -> Room {
+    let .Some(room) = decode(hall_4_file(i)) else {
+        assert false
+        return Room {}
+    }
+    room
+}
+
+test "Phase 12A: Constellation 07 (Reverse Hall 4) PACK v4 is intact and all six rooms match Par, dead ends, and ablations" {
+    let data = constellation_07()
+    let pack = read_pack(data)
+    assert data[4] == 4
+    assert pack.fault == FAULT_NONE && pack.title == "Reverse Hall 4: The Crossed Crease" && pack.rooms.len() == HALL_4_ROOMS && pack.stars.len() == HALL_4_ROOMS
+    let files: Vec<Vec<u8>> = []
+    let slots: Vec<u32> = []
+    for i in 0..HALL_4_ROOMS {
+        assert pack.rooms[i].slot == FIRST_OF_HALL_4 + i.to_u32() && pack.stars[i].slot == pack.rooms[i].slot
+        assert pack.stars[i].sheet == 1
+        let file = hall_4_file(i)
+        assert file[4] == VERSION_DUAL_FOLD
+        files.push(file)
+        slots.push(pack.rooms[i].slot)
+        let report = hall_4_room(i).explore(true, 200000)
+        assert report.solvable && !report.cut_short && report.unsteady == 0
+        assert report.min_moves == HALL_4_PARS[i]
+        assert report.dead_ends == HALL_4_DEAD[i]
+    }
+    assert write_pack(pack.title, slots, files, pack.stars) == data
+
+    // Mandatory ablation proofs (every required law on all 6 rooms proven UNSOLVABLE, incl. BOTH LAW_NO_AB & LAW_NO_BA on LXXXI).
+    let masks: [(u64, [u32; 9]); 6] = [
+        (0, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, 0, 0, 0, 0, 0, 0]),
+        (1, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, 0, 0, 0, 0, 0, 0]),
+        (2, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_BA, LAW_GOLD, 0, 0, 0, 0, 0]),
+        (3, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_CRIMSON, LAW_PRISMS, 0, 0, 0, 0]),
+        (4, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_MASON, LAW_CHAIN, 0, 0, 0, 0]),
+        (5, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_NO_BA, LAW_MASON, LAW_CHAIN, LAW_GOLD, LAW_CRIMSON, LAW_PRISMS]),
+    ]
+    for entry in masks {
+        let file = hall_4_file(entry.0)
+        for bit_off in entry.1 {
+            if bit_off == 0 { continue }
+            assert verify_with_laws(file, 200000, ALL_LAWS_MASK - bit_off).status == UNSOLVABLE
+        }
+    }
+}
+
+test "Phase 12A: all 7 constellations bind 81 total Shrines and freeing Hall 4 sets freed_halls bit 3" {
+    let h = torus_init(0)
+    assert torus_bind_pack(h, constellation_01()) == 8
+    assert torus_bind_pack(h, constellation_02()) == 10
+    assert torus_bind_pack(h, constellation_03()) == 9
+    assert torus_bind_pack(h, constellation_04()) == 12
+    assert torus_bind_pack(h, constellation_05()) == 12
+    assert torus_bind_pack(h, constellation_06()) == 12
+    assert torus_bind_pack(h, constellation_07()) == 6
+
+    let info: [f32; 8] = [0.0; 8]
+    for slot in 75..80u32 { assert torus_awaken(h, slot) == 1 }
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 0.0
+
+    assert torus_awaken(h, 80) == 1
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 8.0
+}
