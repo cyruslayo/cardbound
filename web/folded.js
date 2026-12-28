@@ -139,6 +139,9 @@ async function start() {
     foley.setLand(outside ? world.here : (play.lands[0] ?? 0));
   };
   let spireSteps = 0;
+  let wasCitadelLit = false;
+  const isCitadelLit = () => world.world.stars.some((s, idx) => s.land === 0 && world.isAwake(idx));
+  wasCitadelLit = isCitadelLit();
   /** Whether an outer Sanctuary is open: requires 1 standalone single star of its matching land (migration-safe if already visited/awakened). */
   const isVaultUnlocked = (v) => {
     if (!v) return false;
@@ -859,7 +862,12 @@ async function start() {
     const  own = id >= 0 && id < GUESTS, first = own && !save.best[id];
     if (own && !(save.best[id] <= moves)) { save.best[id] = moves; keep(); }
     // Its star wakes, out in the world.
-    if (own && world.awaken(id)) { stash(); syncMusic(); }
+    if (own && world.awaken(id)) {
+      const citadelNow = isCitadelLit();
+      if (citadelNow && !wasCitadelLit) { wasCitadelLit = true; foley.distantBell(); }
+      stash();
+      syncMusic();
+    }
     showRibbon();
     const done = (rooms) => rooms.every((room) => save.best[room]);
     const finale = own && id === ZERO_SEAM_SLOT;

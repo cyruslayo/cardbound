@@ -478,6 +478,12 @@ export class Foley {
     if (!this.#ctx || this.muted) return;
     playSpeakerChime(this.#ctx, this.#effects, speaker, this.#ctx.currentTime);
   }
+
+  /** Plays a single distant resonant bell tone when the Paper Citadel Belfry stands upright (State 0 -> State 1). */
+  distantBell() {
+    if (!this.#ctx || this.muted) return;
+    playDistantBell(this.#ctx, this.#effects, this.#ctx.currentTime);
+  }
 }
 
 // ---- The Folded Atlas ----
@@ -518,6 +524,12 @@ export function playSpeakerChime(ctx, out, speaker, now = ctx.currentTime) {
     tone(ctx, out, now, { from: 587.3, type: "triangle", gain: 0.04, attack: 0.012, length: 0.32 });
     tone(ctx, out, now + 0.015, { from: 880, type: "sine", gain: 0.018, attack: 0.014, length: 0.26 });
   }
+}
+
+/** Distant cast-bronze bell toll for the mending Paper Citadel Belfry (<= 2200 Hz). */
+export function playDistantBell(ctx, out, now = ctx.currentTime) {
+  [[293.66, 0.062, 3.8], [587.33, 0.028, 2.8], [880.0, 0.014, 1.9], [1174.66, 0.008, 1.2]].forEach(([hz, gain, length]) =>
+    tone(ctx, out, now + 0.08, { from: hz, type: "sine", gain, attack: 0.022, length }));
 }
 
 /** The sounds of the sunlit islands, for one input's events. */
