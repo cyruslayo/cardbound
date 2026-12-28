@@ -1,0 +1,30 @@
+/// Made by tools/build_pack.mjs from worlds/constellation_06/, and not to be changed by hand: the bytes of web/packs/constellation_06.foldpack as they are shipped, for the
+/// proofs in `pack_tests.blood`. **This file gives the puzzles away.**
+namespace cardbound.folded
+
+/// In pieces of 90 bytes, as no code may be longer than that of a room.
+const CONSTELLATION_06: [str; 9] = [
+    "UEFDSwMeBgAGAFJldmVyc2UgSGFsbCAyOiBUaGUgR3JlZW4gTG9jaz8AYwBGT0xEAgoGAAAPBRMTExMTExMTExMREREbGxsbGxMTExETExMbGxMTExMRExMT",
+    "EhMTExMTERERERIRERQTExMTExMTExMTEwAhAiYFEgwTFhAFVGhlIExpdmluZyBCdW95_sVAAFkARk9MRAIKBQAADwUTExMTExMTExMTERERGx0dHRsTExMR",
+    "ExMTGxsbExMTERERERIREhQTExMTExMTExMTEwAhAiYFEgwTFhAFVHdvLVN0b3AgU2x1aWNleqNBAGkARk9MRAIJBgICEQQTExMTExMTExMREREbGxsTExMT",
+    "ERMTGxMTExMTEREREhMRExMTExMTFBERExMTExMTExMTExMTExMTExMRExETExMAIQUSDBMWEAVUaGUgQm9ycm93ZWQgUGllcgH8QgB3AEZPTEQCCgcAABMI",
+    "ExMTExMTExMTExEWERsbGxsbExMTERMTExsbExMTExERERESEREUExMRExMTExMRExMTERERERUTExMTExMTExMTExMTEwAhAVECJgUSDBMDUgNTFhAFVGhl",
+    "IFdlaWdodGxlc3MgTG9ja2MdQwB9AEZPTEQCCgcCAhEFExMTExMTExMTExERERsbGxsbExMTERMTExsbExMTExERERESExETExMTExMTExERExMTExMTExQR",
+    "ERMTExMTExMTExMTExMTGxsTExETERMRExMTACECJgUSDBMWEAVUaGUgVHVybmVkIFNsdWljZaaRRACMAEZPTEQCCggCAg4IExMTExMTExMTExEWERsbGxsb",
+    "ExMTERMTExsbExMTExERERESExETExMTExMTExERExMTExMTExQRERMTExEREREVExMTExMTExMTExMTExMTExsbExMRExETERMTExMTACEBYQImBRIMEwNi",
+    "A2MWEAVUaGUgR3JlZW4gTG9ja1syGw0_AAEBGw1AAAEBGw1BAAEBGw1CAAEBGw1DAAEBGw1EAAEBHDs",
+]
+
+fn constellation_06() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for line in CONSTELLATION_06 {
+        let letters: Vec<u8> = []
+        for i in 0..line.len() { letters.push(line.byte(i)) }
+        let .Some(piece) = from_code(letters) else {
+            assert false
+            return []
+        }
+        for byte in piece { out.push(byte) }
+    }
+    out
+}

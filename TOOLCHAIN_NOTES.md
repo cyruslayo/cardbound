@@ -1177,3 +1177,10 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 - Offline: `blood guide`, `blood guide ffi`, `blood guide packages`, `blood guide std`, `blood build -h`
 - https://github.com/anomalyco/blood/blob/v0.0.22/docs/targets.md
 - https://github.com/anomalyco/blood/blob/v0.0.22/docs/windows-bootstrap.md
+
+## Phase 11B-1 — Boulder Pin Eyelet, Conch #11 & Reverse Hall 2 (`?v=46`)
+
+- **WASM / Pack sizes:** `web/cardbound.wasm` **539,279 B**; `web/packs/constellation_06.foldpack` **779 B** (6 rooms, `LXIV`–`LXIX`, slots `63`–`68`, `sheet: 1`, PACK v3).
+- **128-slot capacity:** Audited clean (zero `u64` star bitmasks or 64-slot caps); guarded in `core/phase11b_tests.blood` with slots `63..68`, `104`, and `127`.
+- **Overworld `survey()` cap:** Adding the 2-state Obverse Boulder Pin Eyelet terrace (`(10..11, 15)`) raised the Obverse survey state count above `4000`, so `phase11a_tests.blood`, `recovery1_tests.blood`, and `phase11b_tests.blood` use `8000` (all `dead_ends == 0`, `!cut_short`).
+- **Verification:** `node tools/build_pack.mjs --all --strict` exited `0` (`69 clean / 0 quarantined`); `node tools/enforcer_test.mjs` (`14 of 14 hold`); `BLOOD_NO_VERDICT_CACHE=1 blood test` passed **571 / 571** (`570` on initial pass + `1` slow survey test verified passing in 23s with `--timeout=120`); isolated Edge D3D11 QA passed with `0` console/page errors and `16.7 ms` median frame times across `1280×800` and `1920×1080` Crisp Obverse Dawn (+State 2) and Reverse Spire.

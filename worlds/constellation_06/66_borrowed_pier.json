@@ -1,0 +1,50 @@
+{
+  "numeral": "LXVI",
+  "slot": 65,
+  "sheet": 1,
+  "title": "The Borrowed Pier",
+  "sanctuary": "The Green Lock",
+  "epiphany": "Fold the paper hem to stop the prism-raft on column 4 and lay a floor pier beneath the Emerald phase seam.",
+  "front": [
+    "@@@@@@@@@",
+    "..NR~~@@@",
+    "@C@@~@@@@",
+    "@...#@.@@",
+    "@@@@X..@@",
+    "@@@@@@@@@"
+  ],
+  "lands": [
+    "111111111",
+    "111111111",
+    "111111111",
+    "111111111",
+    "111111111",
+    "111111111"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "@@",
+      "@@",
+      "@@",
+      ".@",
+      ".@",
+      "@@"
+    ],
+    "lands": [
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11"
+    ]
+  },
+  "lamps": [
+    { "at": [0, 1], "colour": "emerald", "way": "east" }
+  ],
+  "ablations": ["fold", "emerald", "prisms", "rafts"],
+  "allowed_dead_ends": 6,
+  "dead_end_note": "Shoving the prism-raft east before folding the paper stop lets it overshoot column 4.",
+  "star": { "col": 27, "row": 13, "land": 1, "sheet": 1 }
+}
