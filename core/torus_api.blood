@@ -567,6 +567,10 @@ pub fn torus_read_sheet_overlay(handle: u64, sheet_id: u32, mut out: [u8]) -> u3
             _ => 1u8
         }
     }
+    if sheet_id == 1 {
+        let pin_cell = REVERSE_BOULDER_PIN.1 * w.width + REVERSE_BOULDER_PIN.0
+        if pin_cell < area { out[pin_cell] = 4u8 }
+    }
     area.to_u32()
 }
 
@@ -629,17 +633,22 @@ pub fn Journey.read(mut j: Journey, data: [u8]) -> bool {
     let p10 = atlas_world()
     let from_p4 = !old && foreign && saved_mark == p4.mark()
     let from_p10 = !old && foreign && saved_mark == p10.mark()
-    // That of Phase 11A has all that this one has, in the same order: only the walkways are new.
-    let p11a = phase_11a_world().mark()
-    let from_p11a = !old && foreign && saved_mark == p11a
-    if old && saved_mark != MARK_OF_PHASE_3 || !old && foreign && !from_p4 && !from_p10 && !from_p11a { return false }
-    if from_p11a && own != obverse_world().mark() { return false }
-    if (old || foreign) && own != p4.mark() && own != p10.mark() && own != p11a && own != obverse_world().mark() { return false }
-    if from_p10 && data[2] != 3 { return false }
-    if (data[2] == 3) != (from_p10 || from_p11a || (!old && !foreign && j.claimed.len() > 0)) { return false }
-    let since = old || foreign && !from_p11a
-    let things = if from_p10 { p10.things.len() } else if since { p4.things.len() } else { j.world.things.len() }
-    let conches = if from_p10 { p10.conches.len() } else if since { p4.conches.len() } else { j.heard.len() }
+    let p11a = phase_11a_world()
+    let from_p11a = !old && foreign && saved_mark == p11a.mark()
+    let r1_ob = recovery1_obverse_world()
+    let from_r1_ob = !old && foreign && saved_mark == r1_ob.mark()
+    let p11a_rev = phase_11a_reverse_world()
+    let from_p11a_rev = !old && foreign && saved_mark == p11a_rev.mark()
+    if old && saved_mark != MARK_OF_PHASE_3 || !old && foreign && !from_p4 && !from_p10 && !from_p11a && !from_r1_ob && !from_p11a_rev { return false }
+    if (from_p11a || from_r1_ob) && own != obverse_world().mark() { return false }
+    if from_p11a_rev && own != reverse_world().mark() { return false }
+    if (old || foreign && !from_p11a_rev) && own != p4.mark() && own != p10.mark() && own != p11a.mark() && own != r1_ob.mark() && own != obverse_world().mark() { return false }
+    if (from_p10 || from_r1_ob) && data[2] != 3 { return false }
+    if from_p11a_rev && data[2] != 2 { return false }
+    if (data[2] == 3) != (from_p10 || from_r1_ob || from_p11a || (!old && !foreign && j.claimed.len() > 0)) { return false }
+    let since = old || foreign && !from_p11a && !from_r1_ob && !from_p11a_rev
+    let things = if from_p11a_rev { p11a_rev.things.len() } else if from_r1_ob { r1_ob.things.len() } else if from_p11a { p11a.things.len() } else if from_p10 { p10.things.len() } else if since { p4.things.len() } else { j.world.things.len() }
+    let conches = if from_p11a_rev { p11a_rev.conches.len() } else if from_r1_ob { r1_ob.conches.len() } else if from_p11a { p11a.conches.len() } else if from_p10 { p10.conches.len() } else if since { p4.conches.len() } else { j.heard.len() }
     let marks = SAVE_HEAD + things * 2
     let shells = marks + bridges + (if old { STARS_OF_PHASE_3 } else { 0 })
     let stones = shells + conches

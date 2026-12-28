@@ -137,8 +137,8 @@ test "Phase 11A: Obverse Prism + Light Eyelet drops Reverse West Island gate for
 
 test "Phase 11A: Obverse Prism + Eyelet preserves zero dead ends and accepts Phase 10 TP v3 saves" {
     let ob = obverse_world()
-    let survey = ob.survey(ob.start(), 4000)
-    assert survey.dead_ends == 0
+    let survey = ob.survey(ob.start(), 8000)
+    assert !survey.cut_short && survey.dead_ends == 0
 
     // Save from Phase 10 atlas_world() (TP v3) restores losslessly into obverse_world().
     let p10 = Journey.begin(atlas())

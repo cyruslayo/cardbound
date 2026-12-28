@@ -1,0 +1,159 @@
+/// Phase 11B-1 Stage 1 proofs: 112+/128 room & star capacity past the 64-slot boundary,
+/// Option 2-safe Obverse Boulder Pin Eyelet (`pin_flags |= 2`), Reverse counterweight pin,
+/// Conch #11 exclusive access, Reverse Hall 2 unlock paths, `freed_halls & 2`,
+/// zero dead ends on the updated Obverse, and lossless pre-11B save migration.
+namespace cardbound.folded
+
+test "Phase 11B: 128-slot capacity binds, awakens, saves, and restores slots 63..68, 104, and 127" {
+    let h = torus_init(0)
+    // Bind slots 63..68 into Reverse Hall 2 Sanctuary (27, 13) and high-headroom slots 104 & 127 on Obverse/Reverse.
+    let hall2_slots: [u32; 6] = [63, 64, 65, 66, 67, 68]
+    for slot in hall2_slots {
+        assert torus_bind_sheet_star(h, 1, REVERSE_HALL2_CELL.0.to_u32(), REVERSE_HALL2_CELL.1.to_u32(), slot, CANYON.to_u32()) == 1
+    }
+    assert torus_bind_sheet_star(h, 1, REVERSE_HALL2_CELL.0.to_u32(), REVERSE_HALL2_CELL.1.to_u32(), 104, CANYON.to_u32()) == 1
+    assert torus_bind_sheet_star(h, 1, REVERSE_HALL2_CELL.0.to_u32(), REVERSE_HALL2_CELL.1.to_u32(), 127, CANYON.to_u32()) == 1
+
+    let info: [f32; 8] = [0.0; 8]
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 0.0
+
+    // Wake slots 63..67 and 104: Hall 2 still lacks slot 68 and 127.
+    for slot in [63u32, 64, 65, 66, 67, 104] {
+        assert torus_awaken(h, slot) == 1
+    }
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 0.0
+
+    // Wake slot 68 and 127: freed_halls bit 1 flips to 1 cleanly without bit-wrapping.
+    assert torus_awaken(h, 68) == 1
+    assert torus_awaken(h, 127) == 1
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 2.0
+
+    // Save/restore Reverse sheet TP v2 with high-slot stars bound.
+    let buf: [u8; 4096] = [0; 4096]
+    let saved_len = torus_save_sheet(h, 1, mut buf)
+    assert saved_len > 10
+    assert torus_restore_sheet(h, 1, buf[0..saved_len.to_u64()]) == 1
+    let marks: [u8; 128] = [0; 128]
+    let rev_marks = torus_read_locks(h, 1, mut marks)
+    assert rev_marks == 8
+    for i in 0..8u64 { assert marks[i] == LOCK_NONE }
+}
+
+test "Phase 11B: Boulder Pin Eyelet toggles pin_flags |= 2, survives Undo, and preserves zero Obverse dead ends" {
+    let ob = obverse_world()
+    let survey = ob.survey(ob.start(), 8000)
+    assert !survey.cut_short
+    assert survey.dead_ends == 0
+
+    let a = Atlas.begin()
+    let ob_w = a.sheets[0].world.clone()
+    let rev_w = a.sheets[1].world.clone()
+    let boulder_idx = NONE
+    for i in 0..ob_w.things.len() {
+        if ob_w.things[i].kind == BOULDER && ob_w.things[i].at == ob_w.cell(OBVERSE_BOULDER_SLOT.0, OBVERSE_BOULDER_SLOT.1) {
+            boulder_idx = i
+        }
+    }
+    assert boulder_idx != NONE
+    assert a.through.pin_flags == 0
+
+    // Push boulder WEST from (11, 15) onto EYELET (10, 15) from east apron (12, 15).
+    a.sheets[0].place.at = ob_w.cell(12, 15)
+    a.sheets[0].walk(WEST)
+    assert a.sheets[0].place.things[boulder_idx] == ob_w.cell(OBVERSE_BOULDER_EYELET.0, OBVERSE_BOULDER_EYELET.1)
+    a.sync_through()
+    assert a.through.pin_flags == 2
+
+    // Verify Light Eyelet beam does NOT fire from Boulder Pin Eyelet (bit 0 stays 0).
+    let rev_lit = rev_w.glow(a.sheets[1].place)
+    assert !rev_lit.lit[rev_w.cell(REVERSE_EYELET.0, REVERSE_EYELET.1)]
+    assert !rev_lit.lit[rev_w.cell(3, 8)]
+
+    // Undo clears pin_flags cleanly back to 0.
+    a.sheets[0].undo()
+    a.sheets[0].hurry()
+    assert a.sheets[0].place.things[boulder_idx] == ob_w.cell(OBVERSE_BOULDER_SLOT.0, OBVERSE_BOULDER_SLOT.1)
+    a.sync_through()
+    assert a.through.pin_flags == 0
+
+    // Exact Book-Turn mirror check and overlay check.
+    assert a.mirror_coord(OBVERSE_BOULDER_EYELET.0, OBVERSE_BOULDER_EYELET.1) == REVERSE_BOULDER_PIN
+    let h = torus_init(0)
+    let ob_ov: [u8; 768] = [0; 768]
+    let rev_ov: [u8; 768] = [0; 768]
+    assert torus_read_sheet_overlay(h, 0, mut ob_ov) == 768
+    assert torus_read_sheet_overlay(h, 1, mut rev_ov) == 768
+    assert ob_ov[OBVERSE_BOULDER_EYELET.1 * 32 + OBVERSE_BOULDER_EYELET.0] == 4
+    assert rev_ov[REVERSE_BOULDER_PIN.1 * 32 + REVERSE_BOULDER_PIN.0] == 4
+}
+
+test "Phase 11B: Option 2 Hall 2 opens via Hall 1 causeway OR Eyelet shortcut; Conch #11 requires Eyelet" {
+    let a = Atlas.begin()
+    let rev_w = a.sheets[1].world.clone()
+    let hall2 = rev_w.cell(REVERSE_HALL2_CELL.0, REVERSE_HALL2_CELL.1)
+    let conch11 = rev_w.cell(REVERSE_CONCH_11.0, REVERSE_CONCH_11.1)
+
+    // Bind Hall 1 star (slot 57) and Hall 2 star (slot 63).
+    assert a.sheets[1].bind(Star { at: rev_w.cell(REVERSE_HALL1_CELL.0, REVERSE_HALL1_CELL.1), room: 57, land: SHOALS })
+    assert a.sheets[1].bind(Star { at: hall2, room: 63, land: CANYON })
+
+    // Initially, Hall 2 is LOCK_SEA and neither Hall 2 nor Conch #11 is reachable.
+    let locks_start = a.sheets[1].locks()
+    assert locks_start[1] == LOCK_SEA
+    let l0 = rev_w.glow(a.sheets[1].place)
+    assert rev_w.way(a.sheets[1].place, l0, hall2).len() == 0
+    assert rev_w.way(a.sheets[1].place, l0, rev_w.cell(22, 16)).len() == 0
+    assert rev_w.way(a.sheets[1].place, l0, conch11).len() == 0
+
+    // Path A: Freeing Hall 1 raises Hall 2's main causeway, opening Hall 2 — NOT Conch #11!
+    assert a.sheets[1].awaken(57)
+    a.sync_through()
+    assert a.through.freed_halls == 1
+    let l1 = rev_w.glow(a.sheets[1].place)
+    assert a.sheets[1].locks()[1] == LOCK_NONE
+    assert rev_w.way(a.sheets[1].place, l1, hall2).len() > 0
+    assert rev_w.way(a.sheets[1].place, l1, conch11).len() == 0
+
+    // Path B (Fresh Atlas): Pressing Obverse Boulder Pin Eyelet opens BOTH Hall 2 early AND Conch #11!
+    let b = Atlas.begin()
+    assert b.sheets[1].bind(Star { at: b.sheets[1].world.cell(REVERSE_HALL1_CELL.0, REVERSE_HALL1_CELL.1), room: 57, land: SHOALS })
+    assert b.sheets[1].bind(Star { at: hall2, room: 63, land: CANYON })
+    b.sheets[0].place.at = b.sheets[0].world.cell(12, 15)
+    b.sheets[0].walk(WEST)
+    b.sync_through()
+    assert b.through.pin_flags == 2 && b.through.freed_halls == 0
+    let l2 = b.sheets[1].world.glow(b.sheets[1].place)
+    assert b.sheets[1].locks()[1] == LOCK_NONE
+    assert b.sheets[1].world.way(b.sheets[1].place, l2, hall2).len() > 0
+    assert b.sheets[1].world.way(b.sheets[1].place, l2, conch11).len() > 0
+}
+
+test "Phase 11B: pre-11B Obverse and Reverse TP saves migrate losslessly" {
+    // Recovery Pass 1 Obverse TP v3 save migrates cleanly into Phase 11B obverse_world().
+    let r1 = Journey.begin(recovery1_obverse_world())
+    r1.place.at = r1.world.cell(16, 13)
+    let r1_bytes = r1.write()
+    assert r1_bytes[2] == 3
+    let ob_now = Journey.begin(obverse_world())
+    assert ob_now.read(r1_bytes)
+    assert ob_now.place.at == ob_now.world.cell(16, 13)
+    let found_boulder = false
+    for i in 0..ob_now.world.things.len() {
+        if ob_now.world.things[i].kind == BOULDER && ob_now.world.things[i].at == ob_now.world.cell(OBVERSE_BOULDER_SLOT.0, OBVERSE_BOULDER_SLOT.1) {
+            assert ob_now.place.things[i] == ob_now.world.cell(OBVERSE_BOULDER_SLOT.0, OBVERSE_BOULDER_SLOT.1)
+            found_boulder = true
+        }
+    }
+    assert found_boulder
+
+    // Phase 11A Reverse TP v2 save migrates cleanly into Phase 11B reverse_world() without losing Conch #10.
+    let p11a_r = Journey.begin(phase_11a_reverse_world())
+    p11a_r.place.at = p11a_r.world.cell(16, 14)
+    p11a_r.heard[0] = true
+    let rev_bytes = p11a_r.write()
+    assert rev_bytes[2] == 2
+    let rev_now = Journey.begin(reverse_world())
+    assert rev_now.read(rev_bytes)
+    assert rev_now.place.at == rev_now.world.cell(16, 14)
+    assert rev_now.heard[0] && !rev_now.heard[1]
+}

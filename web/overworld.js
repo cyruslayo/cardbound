@@ -148,7 +148,9 @@ export class Overworld {
       case LOCK.NONE: return "";
       case LOCK.VAULT: return `Sealed — wake 1 ${LANDS[this.worlds[sheetId].biome[this.worlds[sheetId].at(own.col, own.row)]]} star first`;
       case LOCK.GATE: return `Locked — wake ${access.gateStars} Obverse stars (or aim the West Crimson Lamp) · ${access.stars}/${access.gateStars}`;
-      case LOCK.SEA: return `Locked — wake ${access.causewayStars} Obverse stars (or ${BY_HAND[own.room] ?? "turn the bridge in the Citadel"}) · ${access.stars}/${access.causewayStars}`;
+      case LOCK.SEA: return sheetId === 1
+        ? `Locked — free The Loosed River or wake 3 Reverse stars (or press the Obverse Boulder Eyelet)`
+        : `Locked — wake ${access.causewayStars} Obverse stars (or ${BY_HAND[own.room] ?? "turn the bridge in the Citadel"}) · ${access.stars}/${access.causewayStars}`;
       case LOCK.ARCH: {
         const missing = LANDS.filter((_, land) => !((access.arch >> land) & 1));
         if (!((access.arch >> 4) & 1)) missing.push("behind the Crimson Gate");

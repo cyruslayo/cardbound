@@ -64,12 +64,21 @@ export function decodeTPToSheet(bytes, world, sheetName) {
   const conchesCount = world.conches.length;
   const claimsCount = hasObelisks ? world.obelisks.length : 0;
 
-  // Handle legacy Phase 10 (atlas_world) TP v3 saved against obverse_world (which added 3 things at the tail).
-  const isP10Obverse = sheetName === "obverse" && ver === 3 && bytes.length < 8 + thingsCount * 2 + bridgesCount + conchesCount + claimsCount + Math.ceil(area / 8) + 4;
-  const storedThings = isP10Obverse ? Math.max(0, thingsCount - 3) : thingsCount;
+  // Handle legacy TP tail-growth: older Obverse saves had fewer trailing things (Phase 10: -10, Phase 11A/R1: -7),
+  // and older Reverse saves had 1 fewer trailing conch (pre-11B Conch #11).
+  const fullLen = 8 + thingsCount * 2 + bridgesCount + conchesCount + claimsCount + Math.ceil(area / 8) + 2;
+  let storedThings = thingsCount;
+  let storedConches = conchesCount;
+  if (sheetName === "obverse" && ver === 3 && bytes.length - 2 < fullLen) {
+    const diff = fullLen - (bytes.length - 2);
+    if (diff >= 14 && diff % 2 === 0 && thingsCount >= 7) storedThings = thingsCount - 7;
+    if (bytes.length - 2 < 8 + storedThings * 2 + bridgesCount + conchesCount + claimsCount + Math.ceil(area / 8) + 2 && thingsCount >= 10) storedThings = thingsCount - 10;
+  } else if (sheetName === "reverse" && ver === 2 && bytes.length - 2 < fullLen && conchesCount >= 1) {
+    storedConches = conchesCount - 1;
+  }
   const marksAt = 8 + storedThings * 2;
   const shellsAt = marksAt + bridgesCount;
-  const stonesAt = shellsAt + conchesCount;
+  const stonesAt = shellsAt + storedConches;
   const cloudsAt = stonesAt + claimsCount;
   const roomsAt = cloudsAt + Math.ceil(area / 8);
   if (body < roomsAt + 2) return sheet;
@@ -87,7 +96,7 @@ export function decodeTPToSheet(bytes, world, sheetName) {
     const bridge = world.bridges[i];
     if (bridge) sheet.bridges[stableBridgeId(sheetName, bridge)] = bytes[marksAt + i] === 1;
   }
-  for (let i = 0; i < conchesCount; i++) {
+  for (let i = 0; i < storedConches; i++) {
     if (bytes[shellsAt + i] === 1) sheet.heard.push(world.conches[i].voice);
   }
   for (let i = 0; i < claimsCount; i++) {
