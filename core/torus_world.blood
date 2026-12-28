@@ -75,6 +75,8 @@ pub struct World {
     guarded: bool = false
     /// Sanctuaries that a pack has raised on bare floor, and that are no part of the world as it was drawn.
     raised: Vec<u64> = []
+    /// Original ground code for each dynamically raised cell (parallel to `raised`), keeping `World.mark()` lossless.
+    raised_was: Vec<u8> = []
     /// How many of the last stars came from outside, and are no part of the world as it was drawn.
     bound: u64 = 0
     laws: Laws = Laws {}
@@ -188,13 +190,15 @@ priv fn World.is_bare(w: World, at: u64) -> bool {
     true
 }
 
-/// Puts up a Sanctuary on bare floor. True as well if there is one already.
+/// Puts up a Sanctuary on bare floor (or the dynamic Reverse Hall 4 ridge cell). True as well if there is one already.
 pub fn World.raise(mut w: World, at: u64) -> bool {
     if at >= w.area() { return false }
     if w.ground[at] == SANCTUARY { return true }
-    if !w.guarded || !w.is_bare(at) { return false }
-    w.ground[at] = SANCTUARY
+    let hall4_void = w.ground[at] == VOID && at == w.cell(REVERSE_HALL4_CELL.0, REVERSE_HALL4_CELL.1)
+    if !w.guarded || !(w.is_bare(at) || hall4_void) { return false }
     w.raised.push(at)
+    w.raised_was.push(w.ground[at])
+    w.ground[at] = SANCTUARY
     true
 }
 
@@ -240,7 +244,7 @@ pub fn World.mark(w: World) -> u64 {
         if drawn.ground[at] == EXIT && at != drawn.antipode() { drawn.ground[at] = FLOOR }
         drawn.stars.truncate(drawn.stars.len() - 1)
     }
-    for at in w.raised { drawn.ground[at] = FLOOR }
+    for i in 0..w.raised.len() { drawn.ground[w.raised[i]] = if i < w.raised_was.len() { w.raised_was[i] } else { FLOOR } }
     let file = drawn.encode()
     take(file, file.len() - 2)
 }

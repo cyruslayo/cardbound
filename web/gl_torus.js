@@ -843,8 +843,9 @@ class TorusStage {
       (freed & 32) ? 2 : (realmsLit > 0 ? 1 : 0), // 5: Antipode Confluence Cairn
     ];
     const [lmMason, lmBelfry, lmFrames, lmLight, lmBridge, lmCairn] = MENDING_LANDMARKS;
-    // Ease the Belfry gently upright when Citadel's first star wakes.
-    const targetStand = landAwake[0];
+    // Ease the Belfry gently upright when Citadel's first star wakes (or Hall 4 is freed).
+    const belfryFreed = this.landmarkStates[1] === 2;
+    const targetStand = (landAwake[0] || belfryFreed) ? 1 : 0;
     if (this.still) this.#belfryStand = targetStand;
     else this.#belfryStand += (targetStand - this.#belfryStand) * ease(420);
     if (Math.abs(targetStand - this.#belfryStand) < 0.004) this.#belfryStand = targetStand;
@@ -864,16 +865,16 @@ class TorusStage {
       }
     }
 
-    // 2. Paper Citadel — Belfry: leans on a golden stitch thread until Citadel wakes, then stands upright.
+    // 2. Paper Citadel — Belfry: leans on a golden stitch thread until Citadel wakes; State 2 (freed_halls & 8): upright with subtle lift & twin-crease amber-indigo gold (0 extra draw calls).
     if (parts.belfry_tower) {
       const bY = globe.highAt(Math.round(lmBelfry.col), Math.round(lmBelfry.row));
-      const bM = multiply(translate(lmBelfry.col, bY, lmBelfry.row), nod(belfryLean), scale(1.18));
-      add(parts.belfry_tower, bM, { big: 1.4 });
+      const bM = multiply(translate(lmBelfry.col, bY + (belfryFreed ? 0.06 : 0), lmBelfry.row), nod(belfryLean), scale(belfryFreed ? 1.22 : 1.18));
+      add(parts.belfry_tower, bM, { big: 1.4, tint: belfryFreed ? [1.08, 1.02, 1.14] : WHITE, glow: belfryFreed ? 0.22 : 0 });
       if (this.#belfryStand < 0.98) {
         this.beams.push({ from: [lmBelfry.col + 0.48, bY + 0.04, lmBelfry.row + 0.04], to: [lmBelfry.col + 0.14, bY + 0.72, lmBelfry.row], wide: 0.032, kind: 0, bright: 0.72 * (1 - this.#belfryStand * 0.7), start: 0 });
       }
-      if (landAwake[0] && this.parted[world.at(Math.round(lmBelfry.col), Math.round(lmBelfry.row))] > 0.2) {
-        this.glints.push({ at: [lmBelfry.col, bY + 0.45, lmBelfry.row], size: 0.62 + 0.06 * lmBeat, look: [1.38, 0.98, 0.38, 0.82], seed: 112 });
+      if ((landAwake[0] || belfryFreed) && this.parted[world.at(Math.round(lmBelfry.col), Math.round(lmBelfry.row))] > 0.2) {
+        this.glints.push({ at: [lmBelfry.col, bY + (belfryFreed ? 0.56 : 0.45), lmBelfry.row], size: (belfryFreed ? 0.92 : 0.62) + (belfryFreed ? 0.09 : 0.06) * lmBeat, look: belfryFreed ? [1.46, 1.08, 0.68, 0.94] : [1.38, 0.98, 0.38, 0.82], seed: 112 });
       }
     }
 
