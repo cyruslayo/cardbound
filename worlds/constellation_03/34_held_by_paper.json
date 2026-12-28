@@ -43,6 +43,7 @@
       "00"
     ]
   },
+  "ablations": ["fold", "currents", "rafts"],
   "star": {
     "col": 11,
     "row": 13,

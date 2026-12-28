@@ -89,6 +89,79 @@ export function readPack(bytes) {
   return { title, rooms, stars };
 }
 
+// ---- Law-switch bitmask (matches core/folded_referee.blood) ----
+
+export const ALL_LAWS_MASK = 262143;
+export const LAW_BITS = {
+  fold: 1,
+  gold: 2,
+  emerald: 4,
+  violet: 8,
+  crimson: 16,
+  prisms: 32,
+  silver: 64,
+  echo: 128,
+  boulders: 256,
+  currents: 512,
+  rafts: 1024,
+  mason: 2048,
+  wraith: 4096,
+  chain: 8192,
+  dredging: 16384,
+  braking: 32768,
+  desync: 65536,
+  papering: 131072,
+};
+export const LAW_LABELS = {
+  fold: "Fold",
+  gold: "Gold Beam",
+  emerald: "Emerald Beam",
+  violet: "Violet Beam",
+  crimson: "Crimson Beam",
+  prisms: "90° Prisms",
+  silver: "Silver Mirror",
+  echo: "Echo Mirror",
+  boulders: "Boulders",
+  currents: "Currents",
+  rafts: "Rafts",
+  mason: "Iron Mason",
+  wraith: "Glass Wraith",
+  chain: "Mason Chain Push",
+  dredging: "Mason Dredging",
+  braking: "Wraith Braking",
+  desync: "Echo Desync",
+  papering: "Paper Overwrite",
+};
+
+/** Returns the list of ablation law keys relevant to the mechanics actually present in a draft. */
+export function detectMechanics(draft) {
+  const keys = [];
+  const hasFloor = (f) => draft.floors.includes(f) || (draft.foldMode && draft.backFloors.includes(f));
+  const hasThing = (k, pred = () => true) => draft.things.some((t) => t.kind === k && pred(t));
+  if (draft.foldMode) {
+    keys.push("fold", "papering");
+  }
+  if (hasThing(EMITTER, (t) => t.colour === 0)) keys.push("gold");
+  if (hasThing(EMITTER, (t) => t.colour === 1)) keys.push("emerald");
+  if (hasThing(EMITTER, (t) => t.colour === 2)) keys.push("violet");
+  if (hasThing(EMITTER, (t) => t.colour === 3)) keys.push("crimson");
+  if (hasThing(4) || hasThing(5)) keys.push("prisms");
+  if (hasThing(7) || hasThing(8)) keys.push("silver");
+  if (hasThing(9) || hasThing(10)) keys.push("echo", "desync");
+  if (hasThing(BOULDER, (t) => !t.fixed)) keys.push("boulders");
+  if (hasFloor(12) || hasFloor(13) || hasFloor(14) || hasFloor(15)) keys.push("currents");
+  if (hasThing(12)) keys.push("rafts");
+  if (hasThing(1)) {
+    keys.push("mason", "chain");
+    if (hasThing(BOULDER, (t) => !t.fixed)) keys.push("dredging");
+  }
+  if (hasThing(2)) {
+    keys.push("wraith");
+    if (hasFloor(11) || hasFloor(12) || hasFloor(13) || hasFloor(14) || hasFloor(15)) keys.push("braking");
+  }
+  return keys;
+}
+
 // ---- Drawings, as the rooms in worlds/ are written ----
 
 /** What a letter stands for: a floor, and who or what stands on it. The letters are those of core/folded_rooms.blood, and `q`: a boulder that has sunk and can still
@@ -97,6 +170,10 @@ const LETTERS = {
   _: [0], ".": [1], "#": [2], "@": [3], X: [4], Z: [SECRET_EXIT], p: [PLATE], "=": [6], "!": [7], m: [8], s: [9], u: [10], "~": [WATER], "^": [12], ">": [13], v: [14], "<": [15],
   C: [1, 0], M: [1, 1], W: [1, 2], w: [WATER, 2], B: [1, 3], "/": [1, 4], N: [1, 5], "|": [1, 7], "-": [1, 8], I: [1, 9], H: [1, 10], O: [1, BOULDER], P: [PLATE, BOULDER], o: [WATER, BOULDER], q: [WATER, BOULDER], R: [WATER, 12],
 };
+const FLOOR_LETTERS = {
+  0: "_", 1: ".", 2: "#", 3: "@", 4: "X", [SECRET_EXIT]: "Z", [PLATE]: "p", 6: "=", 7: "!", 8: "m", 9: "s", 10: "u", [WATER]: "~", 12: "^", 13: ">", 14: "v", 15: "<",
+};
+const THING_LETTERS = { 0: "C", 1: "M", 2: "W", 3: "B", 4: "/", 5: "N", 7: "|", 8: "-", 9: "I", 10: "H", 12: "R" };
 const COLOURS = ["gold", "emerald", "violet", "crimson"], WAYS = ["north", "east", "south", "west"];
 
 /** A draft from a drawing: { title, front, lands, fold: { side, back, lands }, lamps: [{ at, colour, way, loose, back }], bolted: [[col, row]] }. */
@@ -122,4 +199,82 @@ export function fromDrawing({ title, front, lands, fold, lamps = [], bolted = []
   for (const [col, row] of bolted) draft.things.find((thing) => thing.col === col && thing.row === row && !thing.back).fixed = true;
   draft.things.sort((a, b) => (a.kind > LAST_COMPANION) - (b.kind > LAST_COMPANION) || (a.kind <= LAST_COMPANION ? a.kind - b.kind : 0));
   return draft;
+}
+
+/** Converts a Studio draft into the exact worlds/constellation_XX JSON drawing schema. Round-trips byte-identically through fromDrawing + writeRoom. */
+export function toDrawing(draft, meta = {}) {
+  const { width, height, foldMode, flap, floors, biomes, backFloors, backBiomes, things } = draft;
+  const lamps = [];
+  const bolted = [];
+  const byCell = new Map();
+  for (const t of things) {
+    if (t.kind === EMITTER) {
+      const lamp = { at: [t.col, t.row], colour: COLOURS[t.colour & 3], way: WAYS[t.dir & 3] };
+      if (!t.fixed) lamp.loose = true;
+      if (t.back) lamp.back = true;
+      lamps.push(lamp);
+      continue;
+    }
+    byCell.set(`${t.back ? "b" : "f"}:${t.row}:${t.col}`, t);
+  }
+  const cellChar = (floor, thing) => {
+    if (!thing) return FLOOR_LETTERS[floor] ?? "_";
+    if (thing.kind === 2 && floor === WATER) return "w";
+    if (thing.kind === BOULDER) {
+      if (floor === WATER) return thing.fixed ? "o" : "q";
+      if (floor === PLATE) return "P";
+      return "O";
+    }
+    if (!thing.back && thing.fixed && thing.kind > LAST_COMPANION) bolted.push([thing.col, thing.row]);
+    return THING_LETTERS[thing.kind] ?? FLOOR_LETTERS[floor] ?? ".";
+  };
+  const front = [];
+  const lands = [];
+  for (let row = 0; row < height; row++) {
+    let f = "";
+    let l = "";
+    for (let col = 0; col < width; col++) {
+      const idx = row * width + col;
+      f += cellChar(floors[idx], byCell.get(`f:${row}:${col}`));
+      l += String(biomes[idx] ?? 0);
+    }
+    front.push(f);
+    lands.push(l);
+  }
+  const out = {};
+  if (meta.numeral) out.numeral = meta.numeral;
+  if (meta.slot !== undefined) out.slot = meta.slot;
+  out.title = draft.title;
+  if (meta.sanctuary) out.sanctuary = meta.sanctuary;
+  if (meta.epiphany) out.epiphany = meta.epiphany;
+  if (meta.idea) out.idea = meta.idea;
+  out.front = front;
+  out.lands = lands;
+  if (foldMode) {
+    const start = landing(draft);
+    const back = [];
+    const blands = [];
+    for (let row = 0; row < height; row++) {
+      let f = "";
+      let l = "";
+      for (let i = 0; i < flap; i++) {
+        const col = start + i;
+        const idx = row * width + col;
+        f += cellChar(backFloors[idx], byCell.get(`b:${row}:${col}`));
+        l += String(backBiomes[idx] ?? 0);
+      }
+      back.push(f);
+      blands.push(l);
+    }
+    out.fold = { side: foldMode === LEFT_FLAP ? "left" : "right", back, lands: blands };
+  }
+  if (lamps.length) out.lamps = lamps;
+  if (bolted.length) out.bolted = bolted;
+  if (Array.isArray(meta.ablations) && meta.ablations.length) out.ablations = meta.ablations;
+  if (meta.star) out.star = meta.star;
+  if (meta.allowed_dead_ends) {
+    out.allowed_dead_ends = meta.allowed_dead_ends;
+    if (meta.dead_end_note) out.dead_end_note = meta.dead_end_note;
+  }
+  return out;
 }

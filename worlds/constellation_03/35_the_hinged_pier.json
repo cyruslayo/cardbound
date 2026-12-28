@@ -43,6 +43,7 @@
       "00"
     ]
   },
+  "ablations": ["fold", "boulders", "mason", "dredging", "papering"],
   "star": {
     "col": 21,
     "row": 4,

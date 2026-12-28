@@ -3,7 +3,7 @@
 
 import { Foley, Meadow, playFolded } from "./audio.js";
 import { LEFT_FLAP, canBolt, floorOf, landing, lay, lift, put, reshape, sideOf, spin, thingAt, tint, trimTitle, turnedOver } from "./draft.js";
-import { SECRET_EXIT, blank, readPack, readRoom, writePack, writeRoom } from "./fold_file.js";
+import { ALL_LAWS_MASK, LAW_BITS, LAW_LABELS, SECRET_EXIT, blank, detectMechanics, fromDrawing, readPack, readRoom, toDrawing, writePack, writeRoom } from "./fold_file.js";
 import { Camera } from "./gl_camera.js";
 import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
 import { loadGlb } from "./gl_gltf.js";
@@ -51,6 +51,8 @@ async function start() {
   /** The drawings before and after this one, as files. */
   let past = [], future = [], dirty = true, marked = false;
   let testing = false, won = false, clock = 0, shown = "";
+  /** Optional Repo JSON metadata preserved across edits and exports (epiphany, sanctuary, ablations, star, etc.). */
+  let meta = {};
   /** The last verdict, the file that it is about, and the cell that it points at. */
   let verdict = null, wrong = null;
   let shelf = [];
@@ -102,11 +104,13 @@ async function start() {
   const undo = () => goTo(past, future), redo = () => goTo(future, past);
 
   /** Lets another room take the place of the drawing, which can still be gone back to. */
-  function replace(file) {
+  function replace(file, nextMeta = {}) {
     const before = writeRoom(draft);
     draft = readRoom(file);
+    meta = nextMeta;
     folded = false;
     cursor = verdict = null;
+    ui["ablation-results"].replaceChildren();
     settle(before);
     // Even if it is the very same room, what is shown of it may not be.
     after();
@@ -179,6 +183,7 @@ async function start() {
     for (const { button, is } of tools) pressed(button, is());
     setText(ui.ground, `New ground is ${LANDS[land]}. Choose another land under Biomes.`);
     if (document.activeElement !== ui.title) ui.title.value = draft.title;
+    if (ui.epiphany && document.activeElement !== ui.epiphany) ui.epiphany.value = meta.epiphany ?? "";
     for (const name of ["width", "height", "flap"]) { ui[name].value = draft[name] || 1; setText(ui[name].nextElementSibling, String(draft[name])); }
     ui.flap.max = Math.floor(draft.width / 2);
     for (const button of ui.folds.children) pressed(button, Number(button.dataset.fold) === draft.foldMode);
@@ -197,6 +202,7 @@ async function start() {
 
   ui.title.addEventListener("input", () => change(() => { draft.title = trimTitle(ui.title.value); }));
   ui.title.addEventListener("change", () => { ui.title.value = draft.title; });
+  ui.epiphany.addEventListener("input", () => { meta.epiphany = ui.epiphany.value.trim(); });
   for (const name of ["width", "height", "flap"]) ui[name].addEventListener("input", () => {
     // One pull of the slider is one step back, whatever it went through.
     if (!stroke) { stroke = writeRoom(draft); ui[name].addEventListener("change", endStroke, { once: true }); }
@@ -308,6 +314,16 @@ async function start() {
   let referee = null, asked = 0;
   const waiting = new Map();
   /** Asks the referee, off to one side. If there can be no worker, it is asked right here. */
+  function ensureWorker() {
+    if (referee === null) {
+      try {
+        referee = new Worker(new URL(`./referee.js${version}`, import.meta.url));
+        referee.onmessage = ({ data }) => { if (data.more) return void waiting.get(data.id)?.more?.(data); waiting.get(data.id)?.answer(data); waiting.delete(data.id); };
+        referee.onerror = (event) => { event.preventDefault(); referee = false; for (const { answer } of waiting.values()) answer({ error: "gone" }); waiting.clear(); };
+      } catch { referee = false; }
+    }
+    return Boolean(referee);
+  }
   function judge(file, more) {
     const here = () => {
       const out = heart.alloc(32);
@@ -316,16 +332,61 @@ async function start() {
       blood.blood_free(out, 32);
       return numbers;
     };
-    if (referee === null) {
-      try {
-        referee = new Worker(new URL(`./referee.js${version}`, import.meta.url));
-        referee.onmessage = ({ data }) => { if (data.more) return void waiting.get(data.id)?.more(data); waiting.get(data.id)?.answer(data); waiting.delete(data.id); };
-        referee.onerror = (event) => { event.preventDefault(); referee = false; for (const { answer } of waiting.values()) answer({ error: "gone" }); waiting.clear(); };
-      } catch { referee = false; }
-    }
-    if (!referee) return Promise.resolve({ verdict: here(), ms: 0 });
+    if (!ensureWorker()) return Promise.resolve({ verdict: here(), ms: 0 });
     return new Promise((answer) => { const id = ++asked; waiting.set(id, { answer, more }); referee.postMessage({ id, file }); }).then((data) => (data.verdict ? data : { verdict: here(), ms: 0 }));
   }
+  function judgeAblations(file, checks) {
+    const here = () => checks.map(({ key, label, mask }) => {
+      const out = heart.alloc(32);
+      give(file, (at, long) => blood.folded_referee_verify_laws(at, long, 200000, mask >>> 0, out, 8));
+      const [status, , par, states] = new Uint32Array(blood.memory.buffer, out, 8);
+      blood.blood_free(out, 32);
+      return { key, label, status, par, states };
+    });
+    if (!ensureWorker()) return Promise.resolve({ results: here(), ms: 0 });
+    return new Promise((answer) => { const id = ++asked; waiting.set(id, { answer }); referee.postMessage({ id, file, mode: "ablations", checks }); }).then((data) => (data.results ? data : { results: here(), ms: 0 }));
+  }
+  async function checkAblations() {
+    const file = whole();
+    if (!file) return;
+    const keys = detectMechanics(draft);
+    if (!keys.length) {
+      ui["ablation-results"].replaceChildren(Object.assign(document.createElement("li"), { textContent: "No ablatable mechanics detected in this draft." }));
+      return;
+    }
+    const checks = keys.map((key) => ({ key, label: LAW_LABELS[key] ?? key, mask: (ALL_LAWS_MASK ^ LAW_BITS[key]) >>> 0 }));
+    ui["check-ablations"].disabled = true;
+    setText(ui["check-ablations"], "Checking…");
+    ui["ablation-results"].replaceChildren(Object.assign(document.createElement("li"), { textContent: `Running ${checks.length} ablation proofs in background…` }));
+    try {
+      const { results } = await judgeAblations(file, checks);
+      const required = [];
+      ui["ablation-results"].replaceChildren(...results.map(({ key, label, status, par }) => {
+        const li = document.createElement("li");
+        const name = Object.assign(document.createElement("b"), { textContent: label });
+        const badge = document.createElement("span");
+        if (status === 1) {
+          li.className = "req";
+          badge.textContent = `REQUIRED (Unsolvable without ${label})`;
+          required.push(key);
+        } else if (status === 2) {
+          li.className = "opt";
+          badge.textContent = `OPTIONAL (Still Par ${par})`;
+        } else {
+          li.className = "cap";
+          badge.textContent = "CAP REACHED";
+        }
+        li.append(name, badge);
+        return li;
+      }));
+      meta.ablations = required;
+      showVerdict(required.length ? "good" : "fair", `Ablations: ${required.length}/${results.length} required`);
+    } finally {
+      ui["check-ablations"].disabled = false;
+      setText(ui["check-ablations"], "Check Ablations");
+    }
+  }
+  ui["check-ablations"].addEventListener("click", checkAblations);
   // It is woken early, so that the first answer comes as fast as the rest.
   setTimeout(() => judge(play.file(0)), 600);
   const many = (n) => n.toLocaleString("en-US"), some = (n, one) => `${many(n)} ${one}${n === 1 ? "" : "s"}`;
@@ -464,6 +525,33 @@ async function start() {
   }
   const fileName = (title) => title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "room";
   ui["export-room"].addEventListener("click", () => { const file = whole(); if (file) download(file, `${fileName(draft.title)}.fold`); });
+  const exportRepoJson = () => toDrawing(draft, meta);
+  const importRepoJson = (source) => {
+    const obj = typeof source === "string" ? JSON.parse(source) : source;
+    const nextDraft = fromDrawing(obj);
+    const file = writeRoom(nextDraft);
+    const fault = roomFault(file);
+    if (fault) return false;
+    const nextMeta = {
+      ...(obj.numeral ? { numeral: obj.numeral } : {}),
+      ...(obj.slot !== undefined ? { slot: obj.slot } : {}),
+      ...(obj.sanctuary ? { sanctuary: obj.sanctuary } : {}),
+      ...(obj.epiphany ? { epiphany: obj.epiphany } : {}),
+      ...(obj.idea ? { idea: obj.idea } : {}),
+      ...(Array.isArray(obj.ablations) ? { ablations: [...obj.ablations] } : {}),
+      ...(obj.star ? { star: obj.star } : {}),
+      ...(obj.allowed_dead_ends ? { allowed_dead_ends: obj.allowed_dead_ends, dead_end_note: obj.dead_end_note } : {}),
+    };
+    replace(file, nextMeta);
+    notify(`Imported Repo JSON “${nextDraft.title || "Untitled"}”.`);
+    return true;
+  };
+  ui["export-json"].addEventListener("click", () => {
+    if (!whole()) return;
+    const json = JSON.stringify(exportRepoJson(), null, 2) + "\n";
+    download(new TextEncoder().encode(json), `${fileName(draft.title)}.json`);
+  });
+  ui["import-json"].addEventListener("click", () => ui.files.click());
   const packed = () => writePack("Constellation", shelf.map((file, i) => ({ slot: FIRST_SLOT + i, file })));
   ui["export-pack"].addEventListener("click", () => download(packed(), "constellation.foldpack"));
   const same = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
@@ -499,9 +587,13 @@ async function start() {
   ui.import.addEventListener("click", () => ui.files.click());
   ui.files.addEventListener("change", async () => {
     let bad = 0;
-    for (const file of ui.files.files) if (!bringIn(new Uint8Array(await file.arrayBuffer()))) bad++;
+    for (const file of ui.files.files) {
+      if (file.name.toLowerCase().endsWith(".json")) {
+        try { if (!importRepoJson(await file.text())) bad++; } catch { bad++; }
+      } else if (!bringIn(new Uint8Array(await file.arrayBuffer()))) bad++;
+    }
     ui.files.value = "";
-    if (bad) notify("That file is not a whole room or constellation. Nothing was changed.", true);
+    if (bad) notify("That file is not a whole room, constellation, or Repo JSON. Nothing was changed.", true);
   });
 
   // ---- Settings ----
@@ -672,7 +764,7 @@ async function start() {
   redraw();
   camera.look(false);
   margins();
-  Object.assign(glimpse, { play, camera, links, roman, draft: () => draft, verdict: () => verdict, testing: () => testing, folded: () => folded, size: () => [canvas.width, canvas.height], draw: () => play.renderer.draw(camera, clock), redraw,
+  Object.assign(glimpse, { play, camera, links, roman, exportRepoJson, importRepoJson, checkAblations, draft: () => draft, meta: () => meta, verdict: () => verdict, testing: () => testing, folded: () => folded, size: () => [canvas.width, canvas.height], draw: () => play.renderer.draw(camera, clock), redraw,
     /** Where the middle of a cell is on the page. */
     where: (col, row, high = 0) => { const [x, y] = point(col - (draft.width - 1) / 2, high, row - (draft.height - 1) / 2).split(" ").map(Number), box = canvas.getBoundingClientRect(); return [x + box.left, y + box.top]; } });
   requestAnimationFrame(frame);
