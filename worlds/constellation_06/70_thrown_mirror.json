@@ -1,0 +1,33 @@
+{
+  "numeral": "LXX",
+  "slot": 69,
+  "sheet": 1,
+  "title": "The Thrown Mirror",
+  "sanctuary": "The Thrown Glass",
+  "epiphany": "Slide the Horizontal Silver Mirror onto the Violet water brink so light hurls it across the channel into the far pocket, then walk the lower quay and reflect across your own thrown glass over the moat to the Exit.",
+  "front": [
+    "@@@@@@X@@",
+    "@@@@@@~@@",
+    "...~~~.@@",
+    "@.-~~~~@@",
+    "@.C....@@",
+    "@.@@.@@@@",
+    "@@@@@@@@@"
+  ],
+  "lands": [
+    "222222222",
+    "222222222",
+    "222222222",
+    "222222222",
+    "222222222",
+    "222222222",
+    "222222222"
+  ],
+  "lamps": [
+    { "at": [0, 2], "colour": "violet", "way": "east" }
+  ],
+  "ablations": ["violet", "silver"],
+  "allowed_dead_ends": 1,
+  "dead_end_note": "One optional corner state if the Silver Mirror is pushed down onto row 4 instead of north into the Violet launch lane.",
+  "star": { "col": 5, "row": 10, "land": 2, "sheet": 1 }
+}

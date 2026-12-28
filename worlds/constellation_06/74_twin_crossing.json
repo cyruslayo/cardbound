@@ -1,0 +1,45 @@
+{
+  "numeral": "LXXIV",
+  "slot": 73,
+  "sheet": 1,
+  "title": "The Twin Crossing",
+  "sanctuary": "The Thrown Glass",
+  "epiphany": "Board the Cedar Raft to clear the right landing zone, brake beside the Echo Mirror with the hovering Glass Wraith so Vesper steps off onto the south glass lane, fold the right hem mid-puzzle to uncover the back-face plate, and summon her Mirror-Echo to open the Gilded Gate for the Violet leap to the Exit.",
+  "front": [
+    "@@@@@@@@@@",
+    "@..I~~~RC@",
+    "@...w.@@@@",
+    "...__=X@@@",
+    "@@@@@@@@@@"
+  ],
+  "lands": [
+    "2222222222",
+    "2222222222",
+    "2222222222",
+    "2222222222",
+    "2222222222"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "@@",
+      "p.",
+      "@@",
+      "@@",
+      "@@"
+    ],
+    "lands": [
+      "22",
+      "22",
+      "22",
+      "22",
+      "22"
+    ]
+  },
+  "lamps": [
+    { "at": [0, 3], "colour": "violet", "way": "east" }
+  ],
+  "bolted": [[3, 1]],
+  "ablations": ["fold", "violet", "echo", "wraith", "rafts"],
+  "star": { "col": 5, "row": 10, "land": 2, "sheet": 1 }
+}

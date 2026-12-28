@@ -1,0 +1,58 @@
+{
+  "numeral": "LXXII",
+  "slot": 71,
+  "sheet": 1,
+  "title": "The Folded Arc",
+  "sanctuary": "The Thrown Glass",
+  "epiphany": "Slide the Horizontal Silver Mirror west off the right landing zone and north onto the Violet brink so light throws it across the channel, then fold the right hem mid-puzzle to drop the back-face stepping floor beneath the reflection line to the Exit.",
+  "front": [
+    "@@@@X@@@@",
+    "@@@@~@@@@",
+    "...~.@.@@",
+    "@.-~~@.@@",
+    "@.C@._@@@",
+    "@...@.@@@",
+    "@@...@@@@",
+    "@@@@@@@@@"
+  ],
+  "lands": [
+    "222222222",
+    "222222222",
+    "222222222",
+    "222222222",
+    "222222222",
+    "222222222",
+    "222222222",
+    "222222222"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "@@",
+      "@@",
+      "@@",
+      "@@",
+      ".@",
+      "..",
+      "..",
+      "@@"
+    ],
+    "lands": [
+      "22",
+      "22",
+      "22",
+      "22",
+      "22",
+      "22",
+      "22",
+      "22"
+    ]
+  },
+  "lamps": [
+    { "at": [0, 2], "colour": "violet", "way": "east" }
+  ],
+  "ablations": ["fold", "violet", "silver"],
+  "allowed_dead_ends": 2,
+  "dead_end_note": "Two corner states if the Silver Mirror is pushed down onto row 4 instead of north into the Violet launch lane.",
+  "star": { "col": 5, "row": 10, "land": 2, "sheet": 1 }
+}

@@ -159,9 +159,13 @@ test "Phase 11B: pre-11B Obverse and Reverse TP saves migrate losslessly" {
 }
 
 const HALL_2_ROOMS: u64 = 6
+const HALL_3_ROOMS: u64 = 6
+const HALL_23_ROOMS: u64 = 12
 const FIRST_OF_HALL_2: u32 = 63
 const HALL_2_PARS: [u32; 6] = [15, 15, 11, 8, 10, 12]
 const HALL_2_DEAD: [u64; 6] = [124, 91, 6, 0, 0, 0]
+const HALL_3_PARS: [u32; 6] = [7, 6, 12, 6, 16, 11]
+const HALL_3_DEAD: [u64; 6] = [1, 0, 2, 0, 0, 159]
 
 fn hall_2_file(i: u64) -> Vec<u8> {
     let data = constellation_06()
@@ -177,33 +181,44 @@ fn hall_2_room(i: u64) -> Room {
     room
 }
 
-test "Phase 11B: Constellation 06 (Reverse Hall 2) PACK v3 is intact and all six rooms match Par, dead ends, and ablations" {
+test "Phase 11B: Constellation 06 (Reverse Halls 2-3) PACK v3 is intact and all twelve rooms match Par, dead ends, and ablations" {
     let data = constellation_06()
     let pack = read_pack(data)
     assert data[4] == 3
-    assert pack.fault == FAULT_NONE && pack.title == "Reverse Hall 2: The Green Lock" && pack.rooms.len() == HALL_2_ROOMS && pack.stars.len() == HALL_2_ROOMS
+    assert pack.fault == FAULT_NONE && pack.title == "Reverse Halls 2–3: Lock & Glass" && pack.rooms.len() == HALL_23_ROOMS && pack.stars.len() == HALL_23_ROOMS
     let files: Vec<Vec<u8>> = []
     let slots: Vec<u32> = []
-    for i in 0..HALL_2_ROOMS {
+    for i in 0..HALL_23_ROOMS {
         assert pack.rooms[i].slot == FIRST_OF_HALL_2 + i.to_u32() && pack.stars[i].slot == pack.rooms[i].slot
         assert pack.stars[i].sheet == 1
         files.push(hall_2_file(i))
         slots.push(pack.rooms[i].slot)
         let report = hall_2_room(i).explore(true, 200000)
         assert report.solvable && !report.cut_short && report.unsteady == 0
-        assert report.min_moves == HALL_2_PARS[i]
-        assert report.dead_ends == HALL_2_DEAD[i]
+        if i < HALL_2_ROOMS {
+            assert report.min_moves == HALL_2_PARS[i]
+            assert report.dead_ends == HALL_2_DEAD[i]
+        } else {
+            assert report.min_moves == HALL_3_PARS[i - HALL_2_ROOMS]
+            assert report.dead_ends == HALL_3_DEAD[i - HALL_2_ROOMS]
+        }
     }
     assert write_pack(pack.title, slots, files, pack.stars) == data
 
-    // Mandatory ablation proofs (every required law on all 6 rooms proven UNSOLVABLE).
-    let masks: [(u64, [u32; 8]); 6] = [
+    // Mandatory ablation proofs (every required law on all 12 rooms proven UNSOLVABLE).
+    let masks: [(u64, [u32; 8]); 12] = [
         (0, [LAW_EMERALD, LAW_PRISMS, LAW_WRAITH, LAW_BRAKING, LAW_RAFTS, 0, 0, 0]),
         (1, [LAW_EMERALD, LAW_PRISMS, LAW_WRAITH, LAW_BRAKING, LAW_CURRENTS, LAW_RAFTS, 0, 0]),
         (2, [LAW_FOLD, LAW_EMERALD, LAW_PRISMS, LAW_RAFTS, 0, 0, 0, 0]),
         (3, [LAW_EMERALD, LAW_PRISMS, LAW_MASON, LAW_CHAIN, LAW_WRAITH, LAW_BRAKING, LAW_RAFTS, 0]),
         (4, [LAW_FOLD, LAW_EMERALD, LAW_PRISMS, LAW_WRAITH, LAW_BRAKING, LAW_RAFTS, 0, 0]),
         (5, [LAW_FOLD, LAW_EMERALD, LAW_PRISMS, LAW_MASON, LAW_CHAIN, LAW_WRAITH, LAW_BRAKING, LAW_RAFTS]),
+        (6, [LAW_VIOLET, LAW_SILVER, 0, 0, 0, 0, 0, 0]),
+        (7, [LAW_VIOLET, LAW_WRAITH, LAW_BRAKING, LAW_RAFTS, 0, 0, 0, 0]),
+        (8, [LAW_FOLD, LAW_VIOLET, LAW_SILVER, 0, 0, 0, 0, 0]),
+        (9, [LAW_VIOLET, LAW_ECHO, LAW_MASON, LAW_CHAIN, 0, 0, 0, 0]),
+        (10, [LAW_FOLD, LAW_VIOLET, LAW_ECHO, LAW_WRAITH, LAW_RAFTS, 0, 0, 0]),
+        (11, [LAW_FOLD, LAW_VIOLET, LAW_SILVER, LAW_MASON, LAW_CHAIN, LAW_WRAITH, LAW_BRAKING, LAW_RAFTS]),
     ]
     for entry in masks {
         let file = hall_2_file(entry.0)
@@ -214,14 +229,14 @@ test "Phase 11B: Constellation 06 (Reverse Hall 2) PACK v3 is intact and all six
     }
 }
 
-test "Phase 11B: all 6 constellations bind 69 total Shrines and freeing Hall 2 sets freed_halls bit 1" {
+test "Phase 11B: all 6 constellations bind 75 total Shrines and freeing Hall 2/3 sets freed_halls bits 1 and 2" {
     let h = torus_init(0)
     assert torus_bind_pack(h, constellation_01()) == 8
     assert torus_bind_pack(h, constellation_02()) == 10
     assert torus_bind_pack(h, constellation_03()) == 9
     assert torus_bind_pack(h, constellation_04()) == 12
     assert torus_bind_pack(h, constellation_05()) == 12
-    assert torus_bind_pack(h, constellation_06()) == 6
+    assert torus_bind_pack(h, constellation_06()) == 12
 
     // Awaken first 5 of Hall 2 (slots 63..67): freed_halls stays 0.
     let info: [f32; 8] = [0.0; 8]
@@ -231,6 +246,14 @@ test "Phase 11B: all 6 constellations bind 69 total Shrines and freeing Hall 2 s
     // Awaken 6th room LXIX (slot 68): freed_halls bit 1 flips to 2!
     assert torus_awaken(h, 68) == 1
     assert torus_sheet_info(h, mut info) == 8 && info[7] == 2.0
+
+    // Awaken first 5 of Hall 3 (slots 69..73): freed_halls stays 2.
+    for slot in 69..74u32 { assert torus_awaken(h, slot) == 1 }
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 2.0
+
+    // Awaken 6th room LXXV (slot 74): freed_halls bit 2 flips (2 + 4 = 6)!
+    assert torus_awaken(h, 74) == 1
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 6.0
 }
 
 test "Phase 11B-2: Hall 3 Option 2 causeway opens via Hall 2 freed or 6 Reverse stars; Light Eyelet gives early shortcut" {

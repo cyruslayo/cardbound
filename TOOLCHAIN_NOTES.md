@@ -1203,3 +1203,19 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 | Reverse Spire | `1280×800` | `3.85 ms` (`p10 3.51`) | `4.47 ms` (`p10 4.40`) | `61` / `74` |
 | Reverse Spire | `1920×1080` | `6.48 ms` (`p10 5.85`) | `7.79 ms` (`p10 7.03`) | `62` / `78` |
 | Open Map / Hall 2 | `1920×1080` | — | **`0` draws** (`max 0`) | `0` |
+
+## Phase 11B-2 — Reverse Hall 3 (*The Thrown Glass*, `LXX`–`LXXV`) & `rev6`–`rev11` (`?v=48`)
+
+- **WASM / Pack sizes:** `web/cardbound.wasm` **541,318 B**; `web/packs/constellation_06.foldpack` **1,515 B** (`12` rooms: `LXIV`–`LXIX` untouched + `LXX`–`LXXV` slots `69`–`74`, `sheet: 1`, PACK v3).
+- **Stage 1 (`f3ca61a`):** Hall 3 Option 2 Vesper-only causeway (`GRANT_HALL3_CAUSEWAY = 64`, `freed_halls & 2` or `>= 6` Reverse stars), Phase 11A Light Eyelet (`pin_flags & 1`) early shortcut, zero-draw-call Mirror Archipelago Landmark State 2 (`freed_halls & 4`), and 6 Reverse micro-moments (`rev6`–`rev11`) with strict per-room latch (`#roomSpoke`).
+- **Verification:** `node tools/build_pack.mjs --all --strict` exited **`0`** (**`75 clean / 0 quarantined`**); `node tools/enforcer_test.mjs` (**`14 of 14 hold`**); `blood check` & `blood lint` (**`0` findings**); serial uncached `BLOOD_NO_VERDICT_CACHE=1 blood test` passed **`572 / 572`** (`571` initial + `1` slow `survey(8000)` test passed in 38s with `--timeout=120`; `0` logic failures, `0` cached skips).
+- **Live isolated Edge D3D11 QA (`?v=48`):** Option 2 lock wording & unlock, pre-11B-2 save compatibility (zero retroactive `rev6`–`rev11` spam), `6/6` exact-Par solves (`winKind: 1`), `<= 1` micro-moment per room visit (`rev6`, `m4`, `rev8`, `rev9`, `rev7`, `m2`, then `rev11` on Obverse return), `freed_halls == 6`, `landmarkStates: [1,1,2,1,2,1]`, all 12+1 screenshots visually inspected, real Studio worker (`76` `#remixes` options, `#check-ablations` verified green `REQUIRED` badges on `LXX` 2/2 and `LXXV` 8/8 incl. `Fold REQUIRED`), Classic check, `0` console/page errors.
+- **Apples-to-Apples Intel UHD 620 WebGL2 `EXT_disjoint_timer_query_webgl2` A/B (`main` `2a45ec4` vs. `11B-2`, Crisp, 30-frame identical warm-up + `100` non-disjoint frames):**
+
+| Scene | Resolution | `main` (`2a45ec4`) | `11B-2` | Draws (`main` / `11B-2`) |
+| --- | --- | --- | --- | --- |
+| Obverse Dawn (+State 2) | `1280×800` | `8.67 ms` (`p10 7.49`) | `8.85 ms` (`p10 7.62`) | **`217` / `217`** (`max 335 / 335`) |
+| Obverse Dawn (+State 2) | `1920×1080` | `9.86 ms` (`p10 8.64`) | `10.97 ms` (`p10 9.86`) | **`234` / `234`** (`max 352 / 352`) |
+| Reverse Spire | `1280×800` | `7.42 ms` (`p10 6.29`) | `5.09 ms` (`p10 4.36`) | `72` / `74` |
+| Reverse Spire | `1920×1080` | `8.93 ms` (`p10 7.75`) | `8.96 ms` (`p10 7.64`) | `75` / `78` |
+| Open Map / Hall 3 | `1920×1080` | `0.00 ms` | `0.00 ms` | **`0` / `0`** (`max 0`) |
