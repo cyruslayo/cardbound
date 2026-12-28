@@ -1,31 +1,6 @@
 {
-  "status": "QUARANTINE_REBUILD",
+  "status": "CLEAN",
   "date": "2026-12-28",
-  "about": "The rooms that fail tools/enforcer.mjs, and wait for Recovery Pass 2-3. 'board' is the start of the SHA-256 of the room's bytes: an entry lets off that board and no other, with these defects and no others. Take a room out once it is mended; none may be added to get a new room through.",
-  "rooms": {
-    "V": { "title": "Sun, Shadow, Crimson", "board": "b0a7f28b5d507ba6", "defects": {"UNUSED_MECHANIC": ["gold"]} },
-    "VI": { "title": "The Stitched Border", "board": "2cd6ac82b55e45c5", "defects": {"UNUSED_MECHANIC": ["gold"]} },
-    "XVII": { "title": "Double Reflection", "board": "ebf83e55bcb00eb8", "defects": {"CLONE_GROUP": ["VII"]} },
-    "XXIII": { "title": "Sunken Heritage", "board": "c4716c8392ce650d", "defects": {"UNUSED_MECHANIC": ["rafts"]} },
-    "XXXIII": { "title": "Floating Refraction", "board": "6450bb5df8e0c310", "defects": {"UNUSED_MECHANIC": ["currents"]} },
-    "XXXVII": { "title": "Shoal Relay", "board": "0272e6689c407d79", "defects": {"UNUSED_MECHANIC": ["currents"]} },
-    "XLII": { "title": "Still Violet", "board": "d7c6072490da9099", "defects": {"DEAD_END_CAP": ["1129 of 1174"]} },
-    "XLVI": { "title": "Mid-Bay Catch", "board": "bb838ea59a9eb36c", "defects": {"DEAD_END_CAP": ["540 of 1043"]} },
-    "XLVII": { "title": "Dredge and Anchor", "board": "32cd89c0d83a3b38", "defects": {"DEAD_END_CAP": ["1248 of 2280"]} },
-    "XLVIII": { "title": "Weight of a Shadow", "board": "e9118449aaba6a7d", "defects": {"TRIVIAL": ["par 4, 701 states"]} },
-    "XLIX": { "title": "Twin Strength", "board": "329db215b426437a", "defects": {"TRIVIAL": ["par 5, 16 states"]} },
-    "L": { "title": "Sinking Shade", "board": "c0725617d259f290", "defects": {"DEAD_END_CAP": ["23 of 62"]} },
-    "LII": { "title": "Two Duties of Stone", "board": "5547d5d18ea71172", "defects": {"UNUSED_MECHANIC": ["fold", "gold"], "EXIT_ERASED_BY_FOLD": ["exit"]} },
-    "LIII": { "title": "Doubled Noon", "board": "7416b99048385b80", "defects": {"UNUSED_MECHANIC": ["gold"], "TRIVIAL": ["par 3, 4 states"]} },
-    "LIV": { "title": "The Far Hand", "board": "7f3da5dadcbb4718", "defects": {"UNUSED_MECHANIC": ["echo"], "TRIVIAL": ["par 4, 1765 states"], "DEAD_END_CAP": ["1280 of 1765"]} },
-    "LV": { "title": "Stillness on the Current", "board": "f9b405684a8083cc", "defects": {"UNUSED_MECHANIC": ["currents"], "TRIVIAL": ["par 5, 60 states"], "DEAD_END_CAP": ["29 of 60"]} },
-    "LVI": { "title": "Drifting Eclipse", "board": "883d128621294f0d", "defects": {"UNUSED_MECHANIC": ["gold", "currents"], "TRIVIAL": ["par 4, 8 states"]} },
-    "LVII": { "title": "Shoreline Echo", "board": "1adbcc6cf81b4699", "defects": {"UNUSED_MECHANIC": ["echo"]} },
-    "LVIII": { "title": "The Dry Dock", "board": "25e6e0fd6599fea9", "defects": {"UNUSED_MECHANIC": ["fold", "currents"], "EXIT_ERASED_BY_FOLD": ["exit"]} },
-    "LIX": { "title": "Against the Ink", "board": "e41b3a265b0b9aa8", "defects": {"UNUSED_MECHANIC": ["fold", "currents"], "CLONE_GROUP": ["LVIII"]} },
-    "LX": { "title": "Iron Mooring", "board": "cab011448fb72dad", "defects": {"UNUSED_MECHANIC": ["fold", "mason", "currents"], "EXIT_ERASED_BY_FOLD": ["exit"], "CLONE_GROUP": ["LVIII"]} },
-    "LXI": { "title": "The Dredge Footing", "board": "5c48a7c1c5a47f41", "defects": {"UNUSED_MECHANIC": ["fold", "boulders", "currents"]} },
-    "LXII": { "title": "The Quiet Mark", "board": "7c49f6535a4e97cc", "defects": {"UNUSED_MECHANIC": ["fold", "wraith", "currents"], "TRIVIAL": ["par 5, 2315 states"], "CLONE_GROUP": ["LVIII"]} },
-    "LXIII": { "title": "The Loosed River", "board": "f67ea436cb1d03cc", "defects": {"UNUSED_MECHANIC": ["fold", "wraith", "currents"], "EXIT_ERASED_BY_FOLD": ["exit"]} }
-  }
+  "about": "The rooms that fail tools/enforcer.mjs. All 63 rooms are clean as of Recovery Pass 3C; zero rooms remain quarantined. 'board' is the start of the SHA-256 of the room's bytes: an entry lets off that board and no other, with these defects and no others. None may be added to get a new room through.",
+  "rooms": {}
 }

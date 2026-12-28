@@ -46,7 +46,7 @@ test "Wave 1, XIII: par, no dead end, steady" { prove(0, "Counterweight", 21, 38
 test "Wave 1, XIV: par, no dead end, steady" { prove(1, "The Hidden Reverse", 23, 180, "C^^^>>>F>>v<^<<vF>>>>^^>") }
 test "Wave 1, XV: par, no dead end, steady" { prove(2, "Crossed Spectrum", 26, 131, "C>vv>><<^^^^>><<vv>>>>>>^^^") }
 test "Wave 1, XVI: par, no dead end, steady" { prove(3, "Shadow Relay", 25, 1854, "C^^^>>><<vvvv>>>W<<<C>>^^^^^") }
-test "Wave 1, XVII: par, no dead end, steady" { prove(4, "Double Reflection", 18, 77, "C>v>>><<v^<<<vvEE>>") }
+test "Wave 1, XVII: par, no dead end, steady" { prove(4, "Double Reflection", 19, 56, "C>>vvv^^<<<vvvE>vv>E") }
 test "Wave 1, XVIII: par, no dead end, steady" { prove(5, "Echo Across the Wall", 16, 266, "C^>>E^^<vv<EEv<>vv") }
 test "Wave 1, XIX: par, no dead end, steady" { prove(6, "The Iron Reef", 14, 186, "C>M>v>>>>^C><^<<<") }
 test "Wave 1, XX: par, no dead end, steady" { prove(7, "The Prism Crossing", 17, 157, "C<<vv^^>>>><vvv^^<") }
@@ -437,7 +437,7 @@ test "the referee tells a flawless room, one with dead ends, one that can not be
 }
 
 test "the referee stops when it was told to, and knows par if it came upon the Exit before that" {
-    // The largest room of the game, whose 69,326 states are too many.
+    // The largest room of the game, whose 68,600 states are too many.
     let large = verify(room_file(5), MAX_LIVE_STATES)
     assert large.status == CAP_REACHED && large.states.to_u64() == MAX_LIVE_STATES && large.dead_ends == 0
     let early = verify(room_file(5), 60000)
@@ -459,7 +459,7 @@ test "the referee's export writes seven numbers, and none into a short buffer" {
     wet.floor[0] = WATER
     assert folded_referee_verify(wet.encode(), mut out) == 7 && out == [INVALID, FAULT_GROUND, 0, 0, 0, 0, 0]
     // A deeper look settles what the live one could not, and one of nothing at all is no trap.
-    assert folded_referee_deepen(room_file(5), 4294967295, mut out) == 7 && out == [VERIFIED, 0, 27, 69326, 0, 0, 255]
+    assert folded_referee_deepen(room_file(5), 4294967295, mut out) == 7 && out == [VERIFIED, 0, 27, 68600, 0, 0, 255]
     assert folded_referee_deepen(room_file(5), 0, mut out) == 7 && out[0] == CAP_REACHED && out[2] == 0
     let small: [u32; 6] = [9; 6]
     assert folded_referee_verify(wave_file(0), mut small) == 0 && small == [9; 6]

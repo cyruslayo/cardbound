@@ -4,27 +4,27 @@
   "title": "Two Duties of Stone",
   "sanctuary": "The Paper Sanctuary",
   "sheet": 0,
-  "epiphany": "A pushable stone holds a plate or shades a Shadow Seal—folding the flap shifts which job it performs.",
+  "epiphany": "Cross the sunlit Mist to push the stone off the landing onto the plate, then fold the Citadel flap to bury the Shadow Seal in darkness.",
   "front": [
-    "_____.____",
-    ".C.B.p.=uX",
-    "....#.....",
-    "_____s____",
+    "__________",
+    "X=u.C#____",
+    ".___m..s._",
+    "_____pB.._",
     "__________"
   ],
   "lands": [
-    "0000010000",
     "0000000000",
-    "0000100000",
-    "0000010000",
+    "0000000000",
+    "1111111100",
+    "0000000000",
     "0000000000"
   ],
   "fold": {
     "side": "right",
     "back": [
       "__",
-      "..",
       "__",
+      "..",
       "__",
       "__"
     ],
@@ -37,10 +37,10 @@
     ]
   },
   "lamps": [
-    { "at": [5, 0], "colour": "gold", "way": "south" }
+    { "at": [0, 2], "colour": "gold", "way": "east" }
   ],
-  "ablations": [],
-  "allowed_dead_ends": 25,
-  "dead_end_note": "Pushing the stone past the plate into the corner requires Undo (immediately obvious).",
+  "ablations": ["fold", "gold"],
+  "allowed_dead_ends": 10,
+  "dead_end_note": "Pushing the stone off the plate lane into the eastern corner requires Undo (immediately obvious).",
   "star": { "col": 21, "row": 4, "land": 0, "sheet": 0 }
 }

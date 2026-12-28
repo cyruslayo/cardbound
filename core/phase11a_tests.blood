@@ -195,8 +195,8 @@ test "Phase 11A: torus_read_sheet_overlay and PACK v3 multi-sheet round-trip" {
 
 const WAVE_5: u64 = 12
 const FIRST_OF_WAVE_5: u32 = 51
-const WAVE_5_PARS: [u32; 12] = [10, 3, 4, 5, 4, 8, 6, 7, 7, 9, 5, 8]
-const WAVE_5_DEAD: [u64; 12] = [25, 0, 1280, 29, 0, 930, 0, 4, 25, 0, 90, 2275]
+const WAVE_5_PARS: [u32; 12] = [15, 10, 8, 13, 7, 11, 9, 9, 11, 19, 14, 16]
+const WAVE_5_DEAD: [u64; 12] = [10, 9, 0, 17, 1, 0, 0, 0, 32, 419, 0, 769]
 
 fn wave_5_file(i: u64) -> Vec<u8> {
     let data = constellation_05()
@@ -231,18 +231,20 @@ test "Phase 11A: Constellation Wave 5 PACK v3 is intact and all twelve rooms mat
     }
     assert write_pack(pack.title, slots, files, pack.stars) == data
 
-    // Mandatory ablation proofs (honest subset proven UNSOLVABLE).
-    let masks: [(u64, [u32; 3]); 10] = [
-        (1, [LAW_SILVER, 0, 0]),
-        (2, [LAW_PRISMS, LAW_CRIMSON, 0]),
-        (3, [LAW_WRAITH, LAW_SILVER, LAW_BRAKING]),
-        (4, [LAW_RAFTS, 0, 0]),
-        (5, [LAW_BOULDERS, 0, 0]),
-        (6, [LAW_RAFTS, 0, 0]),
-        (7, [LAW_RAFTS, 0, 0]),
-        (8, [LAW_RAFTS, 0, 0]),
-        (10, [LAW_RAFTS, 0, 0]),
-        (11, [LAW_RAFTS, 0, 0]),
+    // Mandatory ablation proofs (every required law on all 12 rooms proven UNSOLVABLE).
+    let masks: [(u64, [u32; 7]); 12] = [
+        (0, [LAW_FOLD, LAW_GOLD, 0, 0, 0, 0, 0]),
+        (1, [LAW_GOLD, LAW_SILVER, 0, 0, 0, 0, 0]),
+        (2, [LAW_PRISMS, LAW_CRIMSON, LAW_ECHO, 0, 0, 0, 0]),
+        (3, [LAW_WRAITH, LAW_SILVER, LAW_BRAKING, LAW_CURRENTS, LAW_RAFTS, 0, 0]),
+        (4, [LAW_GOLD, LAW_CURRENTS, LAW_RAFTS, 0, 0, 0, 0]),
+        (5, [LAW_ECHO, LAW_BOULDERS, 0, 0, 0, 0, 0]),
+        (6, [LAW_FOLD, LAW_CURRENTS, LAW_RAFTS, 0, 0, 0, 0]),
+        (7, [LAW_FOLD, LAW_CURRENTS, LAW_RAFTS, 0, 0, 0, 0]),
+        (8, [LAW_FOLD, LAW_MASON, LAW_CHAIN, LAW_CURRENTS, LAW_RAFTS, 0, 0]),
+        (9, [LAW_FOLD, LAW_MASON, LAW_DREDGING, LAW_BOULDERS, LAW_CURRENTS, LAW_RAFTS, 0]),
+        (10, [LAW_FOLD, LAW_WRAITH, LAW_BRAKING, LAW_CURRENTS, LAW_RAFTS, 0, 0]),
+        (11, [LAW_FOLD, LAW_MASON, LAW_CHAIN, LAW_WRAITH, LAW_BRAKING, LAW_CURRENTS, LAW_RAFTS]),
     ]
     for entry in masks {
         let file = wave_5_file(entry.0)
