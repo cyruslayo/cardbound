@@ -13,7 +13,7 @@ import { LETTERS, SIGHTS, fillJournal, onCompass } from "./journal_folded.js";
 import { AtlasMap } from "./atlas_map.js";
 import { LOCK, Overworld, WAYS } from "./overworld.js";
 import { OBELISK_ROOM_IDS, PACKS, roman } from "./packs/manifest.js";
-import { ASKING, CAST, CHOOSE, CYCLE, FOLD, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
+import { ASKING, CAST, CHOOSE, CYCLE, FOLD, FOLD_B, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
 import { PAGE, drawConstellation } from "./sanctuary.js";
 import { decodeTPToSheet, readSaveV2, writeSaveV2 } from "./save.js";
 import { SPEAKERS, StoryMachine } from "./story.js";
@@ -185,6 +185,8 @@ async function start() {
     setText(ui.biome, nameLands(lands));
     ui.shared.hidden = !shared;
     ui.fold.hidden = play.room.foldMode === 0;
+    ui.fold.classList.toggle("dual", play.room.foldBMode !== 0);
+    ui["fold-b"].hidden = play.room.foldBMode === 0;
     const here = CAST.map((_, who) => state[16 + who * 6] === 1);
     [...ui.cast.children].forEach((button, who) => { button.hidden = !here[who]; });
     ui.cast.hidden = here.filter(Boolean).length < 2;
@@ -200,7 +202,7 @@ async function start() {
 
   // ---- What stands round the island ----
 
-  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "toggle-lines", "lines-state", "act", "act-finale", "badges", "crest", "mist", "whisper", "words", "speaker", "hush", "book", "page", "book-footer", "full-sights", "shut", "shared", "remix", "onward", "notice", "notice-count", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder", "turn-page", "vellum-peek", "page-turn", "atlas-map", "atlas-title", "atlas-count", "atlas-turn", "atlas-shut", "chart", "plate", "chart-land", "chart-peek", "nodes", "you", "card", "card-name", "card-status"].map((id) => [id, $(`#${id}`)]));
+  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "fold-b", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "toggle-lines", "lines-state", "act", "act-finale", "badges", "crest", "mist", "whisper", "words", "speaker", "hush", "book", "page", "book-footer", "full-sights", "shut", "shared", "remix", "onward", "notice", "notice-count", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder", "turn-page", "vellum-peek", "page-turn", "atlas-map", "atlas-title", "atlas-count", "atlas-turn", "atlas-shut", "chart", "plate", "chart-land", "chart-peek", "nodes", "you", "card", "card-name", "card-status"].map((id) => [id, $(`#${id}`)]));
 
   /** Unboxed Land Crest + Serif Title flourish when crossing into a new Land or entering a Sanctuary. */
   let crestTimer = 0, lastLand = -1;
@@ -411,6 +413,7 @@ async function start() {
   });
   ui.again.addEventListener("click", () => { send(RESET); canvas.focus({ preventScroll: true }); });
   ui.fold.addEventListener("click", () => send(FOLD));
+  ui["fold-b"].addEventListener("click", () => send(FOLD_B));
   ui.reflect.addEventListener("click", (event) => { if (outside) world.reflect(); else send(REFLECT); if (event.detail > 0) canvas.focus({ preventScroll: true }); });
   ui.view.addEventListener("click", () => camera.look(!camera.overhead));
   ui.next.addEventListener("click", () => { leave(); canvas.focus({ preventScroll: true }); });
@@ -585,7 +588,10 @@ async function start() {
     margins();
     setText(ui.moves, `Moves: ${state[3]}`);
     ui.undo.disabled = state[4] !== 1;
-    setText(ui.fold.lastElementChild, state[1] ? "Unfold" : "Fold");
+    const fs = state[1] | 0, hasB = Boolean(play.room?.foldBMode);
+    const aFolded = fs === 1 || fs === 3 || fs === 4, bFolded = fs === 2 || fs === 3 || fs === 4;
+    setText(ui.fold.lastElementChild, hasB ? (aFolded ? "Unfold A" : "Fold A") : (aFolded ? "Unfold" : "Fold"));
+    setText(ui["fold-b"].lastElementChild, bFolded ? "Unfold B" : "Fold B");
     ui.view.setAttribute("aria-pressed", camera.overhead);
     setText(ui.view.lastElementChild, camera.overhead ? "Diorama" : "Overhead");
     [...ui.cast.children].forEach((button, who) => button.setAttribute("aria-pressed", who === state[2]));
@@ -697,7 +703,7 @@ async function start() {
     for (const id of ["leave", "view"]) ui[id].hidden = out;
     ui.charts.hidden = !out;
     if (out) {
-      for (const id of ["fold", "cast", "won", "hint", "reflect", "shared", "act-finale"]) ui[id].hidden = true;
+      for (const id of ["fold", "fold-b", "cast", "won", "hint", "reflect", "shared", "act-finale"]) ui[id].hidden = true;
       ui.undo.title = "Z or Backspace";
       document.title = "Cardbound: The Folded Atlas";
       place = "";

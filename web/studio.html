@@ -79,6 +79,9 @@
     #marks path { fill: none; }
     #empty { stroke: rgb(255 255 255 / 0.85); stroke-width: 1.2; fill: rgb(255 255 255 / 0.13) !important; }
     #flap-edge { stroke: #d6920f; stroke-width: 2.500; stroke-dasharray: 7 5; }
+    #flap-edge-b { stroke: #5f72c7; stroke-width: 2.500; stroke-dasharray: 7 5; }
+    #play-fold.dual { border-color: #c8922e; box-shadow: inset 0 -3px 0 #c8922e, 0 2px 8px rgb(35 52 79 / 0.14); }
+    #play-fold-b { border-color: #6b7ec9; box-shadow: inset 0 -3px 0 #6b7ec9, 0 2px 8px rgb(35 52 79 / 0.14); }
     #cursor { stroke: #fff; stroke-width: 2.500; stroke-linejoin: round; paint-order: stroke; filter: drop-shadow(0 0 1.500px #14233c) drop-shadow(0 0 1px #14233c); }
     #cursor.shut { stroke: #ffb3a4; stroke-dasharray: 4 4; }
     #wrong { stroke: #d8301f; stroke-width: 4; fill: rgb(230 60 40 / 0.25) !important; animation: throb 1.200s ease-in-out infinite; }
@@ -215,7 +218,7 @@
   </aside>
   <main id="stage">
     <canvas id="island" tabindex="0" aria-label="The room. Press a cell to draw there, or move with the arrow keys and press Enter."></canvas>
-    <svg id="marks" aria-hidden="true"><path id="empty"/><path id="flap-edge"/><path id="wrong"/><path id="cursor"/></svg>
+    <svg id="marks" aria-hidden="true"><path id="empty"/><path id="flap-edge"/><path id="flap-edge-b"/><path id="wrong"/><path id="cursor"/></svg>
     <header id="top">
       <div id="plaque"><h2 id="name">Untitled</h2><p id="facts"></p></div>
       <div id="settings">
@@ -240,6 +243,7 @@
         <button type="button" id="play-undo" title="Z">Undo</button>
         <button type="button" id="play-reset" title="R">Reset</button>
         <button type="button" id="play-fold" title="F">Fold</button>
+        <button type="button" id="play-fold-b" title="G" hidden>Fold B</button>
         <button type="button" id="play-reflect" title="E" hidden>Reflect</button>
       </div>
       <div id="cast" role="group" aria-label="Companions" hidden></div>
@@ -248,22 +252,22 @@
   <div id="trouble" hidden><div><h2>The Studio did not open</h2><p id="reason">One of its files did not arrive. Check that the local server is running, then reload the page.</p><p><a class="button" href="./">To the Atlas</a></p></div></div>
   <!-- The same number as in index.html, so that a browser never mixes old scripts with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=48",
-    "./draft.js": "./draft.js?v=48",
-    "./fold_file.js": "./fold_file.js?v=48",
-    "./gl_animator.js": "./gl_animator.js?v=48",
-    "./gl_camera.js": "./gl_camera.js?v=48",
-    "./gl_folded.js": "./gl_folded.js?v=48",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=48",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=48",
-    "./gl_gltf.js": "./gl_gltf.js?v=48",
-    "./gl_math.js": "./gl_math.js?v=48",
-    "./gl_meshes.js": "./gl_meshes.js?v=48",
-    "./gl_shaders.js": "./gl_shaders.js?v=48",
-    "./packs/manifest.js": "./packs/manifest.js?v=48",
-    "./room_play.js": "./room_play.js?v=48",
-    "./studio_icons.js": "./studio_icons.js?v=48"
+    "./audio.js": "./audio.js?v=49",
+    "./draft.js": "./draft.js?v=49",
+    "./fold_file.js": "./fold_file.js?v=49",
+    "./gl_animator.js": "./gl_animator.js?v=49",
+    "./gl_camera.js": "./gl_camera.js?v=49",
+    "./gl_folded.js": "./gl_folded.js?v=49",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=49",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=49",
+    "./gl_gltf.js": "./gl_gltf.js?v=49",
+    "./gl_math.js": "./gl_math.js?v=49",
+    "./gl_meshes.js": "./gl_meshes.js?v=49",
+    "./gl_shaders.js": "./gl_shaders.js?v=49",
+    "./packs/manifest.js": "./packs/manifest.js?v=49",
+    "./room_play.js": "./room_play.js?v=49",
+    "./studio_icons.js": "./studio_icons.js?v=49"
   } }</script>
-  <script type="module" src="./studio.js?v=48" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./studio.js?v=49" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

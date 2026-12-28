@@ -1,7 +1,7 @@
 # Cardbound Repository & Symbol Map
 
 ## 1. Repo Snapshot
-- **Branch / HEAD:** `folded-atlas-phase-11b-2` (branched from `main` @ `2a45ec4`; Commit 1 @ `f3ca61a` + Commit 2 Hall 3 `LXX`–`LXXV` & GPU A/B)
+- **Branch / HEAD:** `folded-atlas-phase-12-engine` (branched from `main` @ `43ea311`; Commit 1 @ `f152c2b` + Commit 2 Dual-Seam WebGL/Studio & GPU A/B)
 - **Top-Level Layout:** `core/` (Blood WASM engine & proof tests), `web/` (WebGL2 frontend, audio, UI, Studio, Classic, `cardbound.wasm`, `assets/*.glb`, `packs/*.foldpack`), `tools/` (pack builder & enforcer), `assets/baku/` (headless Blender 5.3 / Baku 0.7.5 procedural `.glb` sources), `worlds/` (63 room JSONs across 6 constellations; 75 total Shrines with `I`–`XII`), plus `REPO_MAP.md`, `DESIGN.md`, `EPIPHANY_LEDGER.md`, `cardbound.html`, `BAKU_NOTES.md`, `TOOLCHAIN_NOTES.md`.
 
 ## 2. `core/` (Blood Engine & Tests)
@@ -125,7 +125,7 @@
 | `web/gl_atlas.js` | 491 | Classic Sunken Atlas 3D sea chart | `Atlas`, `ISLES`, `CONFLUENCES`, `CALMED_BY`, `LIGHTHOUSE`, `NODES`, `openPlaces` |
 
 - **`web/assets/*.glb` (18 files):** `arch_kit.glb` (226,068 B), `archipelago_kit.glb` (132,180 B), `atlas_props.glb` (156,532 B), `canyon_kit.glb` (126,064 B), `cartographer.glb` (158,940 B), `citadel_kit.glb` (134,092 B), `key_prop.glb` (35,688 B), `lantern_prop.glb` (167,080 B), `mason.glb` (212,824 B), `mending_props.glb` (35,924 B), `moon_prop.glb` (186,264 B), `observatory_props.glb` (92,184 B), `sanctuary_pavilion.glb` (40,540 B), `secret_obelisk.glb` (23,480 B), `shoals_kit.glb` (117,504 B), `skiff.glb` (145,992 B), `torus_props.glb` (156,412 B), `wraith.glb` (202,432 B).
-- **`web/packs/*.foldpack` & WASM:** `constellation_01.foldpack` (898 B), `constellation_02.foldpack` (937 B), `constellation_03.foldpack` (1,188 B), `constellation_04.foldpack` (1,335 B), `constellation_05.foldpack` (1,418 B), `constellation_06.foldpack` (1,515 B); `web/cardbound.wasm` (541,318 B).
+- **`web/packs/*.foldpack` & WASM:** `constellation_01.foldpack` (898 B), `constellation_02.foldpack` (937 B), `constellation_03.foldpack` (1,188 B), `constellation_04.foldpack` (1,335 B), `constellation_05.foldpack` (1,418 B), `constellation_06.foldpack` (1,515 B); `web/cardbound.wasm` (552,216 B).
 
 ## 4. `tools/` & `assets/baku/`
 
@@ -133,7 +133,7 @@
 |---|---:|---|---|
 | `tools/build_pack.mjs` | 186 | `node tools/build_pack.mjs [name\|--all] [--check] [--audit] [--strict] [--ledger] [--no-tests]` -> `web/packs/<name>.foldpack`, `core/<name>_tests.blood`, `EPIPHANY_LEDGER.md` | Compiles `worlds/<name>/*.json`, runs enforcer & emits `EPIPHANY_LEDGER.md` |
 | `tools/enforcer.mjs` | 243 | Imported by `build_pack.mjs` (`judgeAll`, `settle`, `builtIn`, `retell`) | Uncheatable 63-room enforcer: auto-detected ablations, exit-erasure, dead-end cap, clone traces |
-| `tools/enforcer_test.mjs` | 67 | `node tools/enforcer_test.mjs` | 14 mutation self-tests (incl. `--all --strict` exit 0 & synthetic quarantine fixtures) proving every enforcer code bites |
+| `tools/enforcer_test.mjs` | 150 | `node tools/enforcer_test.mjs` | 17 mutation self-tests (incl. `--all --strict` exit 0, synthetic quarantine & 3 Second Hinge / Fold Order proofs) proving every enforcer code bites |
 | `tools/quarantine.json` | 6 | Read by `build_pack.mjs` | Empty SHA-256 quarantine ledger (`0` rooms quarantined; `63/63` clean) |
 | `assets/baku/build.mjs` | 66 | `node assets/baku/build.mjs [names...] [--sheet]` -> `web/assets/*.glb` | Orchestrates Baku 0.7.5 headless builds, triangle budgets & `verify.mjs` checks |
 | `assets/baku/verify.mjs` | 65 | Imported by `build.mjs` (`inspect(path)`) | Standalone binary `.glb` validator (triangles, bounds, faults) |
@@ -184,4 +184,4 @@
 | Story Machine micro-moments, Journal & Conches | `web/story.js` (`StoryMachine`, `SPEAKERS`), `web/journal_folded.js` (`LETTERS`, `SIGHTS`, `fillJournal`), `web/folded.js` (`story` wiring), `core/torus_api.blood` (`torus_hear`) |
 | Web Audio mix & foley | `web/audio.js` (`Foley`, `Soundscape`, `Meadow`, `playFolded`, `playEvents`, `playPageTurn`, `playBeamStrike`, `playSpeakerChime`) |
 | Studio (`studio.html`) & Classic (`classic.html`) | Studio: `web/studio.html`, `web/studio.js`, `web/draft.js`, `web/studio_icons.js`, `web/referee.js`; Classic: `web/classic.html`, `web/main.js`, `web/gl_renderer.js`, `web/gl_scene.js`, `web/gl_atlas.js`, `core/api.blood` |
-| Cache-bust query versions (`?v=...`) | `web/index.html` & `web/studio.html` (importmap + entry script `?v=48`, propagated via `new URL(import.meta.url).search` to `.glb`, `.foldpack`, `referee.js`); `web/classic.html` (`?v=29`, propagated to `.glb`); `cardbound.wasm` uses `{ cache: "no-store" }` |
+| Cache-bust query versions (`?v=...`) | `web/index.html` & `web/studio.html` (importmap + entry script `?v=49`, propagated via `new URL(import.meta.url).search` to `.glb`, `.foldpack`, `referee.js`); `web/classic.html` (`?v=29`, propagated to `.glb`); `cardbound.wasm` uses `{ cache: "no-store" }` |

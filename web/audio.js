@@ -612,12 +612,13 @@ export function playFolded(ctx, out, events, now = ctx.currentTime, opts = {}) {
     tone(ctx, out, at + 0.36, { from: 130, to: 70, gain: 0.2, attack: 0.003, length: 0.1 });
   }
   if (events & E.FOLD) {
-    // A whole quarter of an island turns over and lands.
-    rustle(ctx, out, now, { sweep: [160, 420, 200], q: 0.6, gain: 0.5, attack: 0.15, length: 0.6 });
-    rustle(ctx, out, now + 0.05, { sweep: [900, 2400, 700], q: 0.8, gain: 0.09, attack: 0.2, length: 0.5 });
-    tone(ctx, out, now + 0.57, { from: 96, to: 44, gain: 0.5, attack: 0.004, length: 0.3 });
-    rustle(ctx, out, now + 0.57, { sweep: [900, 300], filter: "lowpass", gain: 0.34, attack: 0.003, length: 0.16 });
-    ring(now + 0.6, [[523.3, 0.03, 0.9], [784, 0.022, 0.8]]);
+    // A whole quarter of an island turns over and lands. Flap B uses a subtle lower pitch (~0.88x).
+    const pitch = opts && opts.foldB ? 0.88 : 1.0;
+    rustle(ctx, out, now, { sweep: [160 * pitch, 420 * pitch, 200 * pitch], q: 0.6, gain: 0.5, attack: 0.15, length: 0.6 });
+    rustle(ctx, out, now + 0.05, { sweep: [900 * pitch, 2100 * pitch, 700 * pitch], q: 0.8, gain: 0.09, attack: 0.2, length: 0.5 });
+    tone(ctx, out, now + 0.57, { from: 96 * pitch, to: 44 * pitch, gain: 0.5, attack: 0.004, length: 0.3 });
+    rustle(ctx, out, now + 0.57, { sweep: [900 * pitch, 300 * pitch], filter: "lowpass", gain: 0.34, attack: 0.003, length: 0.16 });
+    ring(now + 0.6, [[523.3 * pitch, 0.03, 0.9], [784 * pitch, 0.022, 0.8]]);
   }
   if (events & E.PINNED) {
     playPageSnap(ctx, out, now);

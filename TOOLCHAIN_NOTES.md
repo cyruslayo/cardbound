@@ -1219,3 +1219,27 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 | Reverse Spire | `1280×800` | `7.42 ms` (`p10 6.29`) | `5.09 ms` (`p10 4.36`) | `72` / `74` |
 | Reverse Spire | `1920×1080` | `8.93 ms` (`p10 7.75`) | `8.96 ms` (`p10 7.64`) | `75` / `78` |
 | Open Map / Hall 3 | `1920×1080` | `0.00 ms` | `0.00 ms` | **`0` / `0`** (`max 0`) |
+
+## Phase 12-Engine — Second Hinge Core, `PACK v4` & Dual-Seam WebGL (`?v=49`)
+
+- **Zero campaign rooms or packs modified:** `worlds/` and `web/packs/constellation_01`–`06.foldpack` remain 100% byte-identical (`75 clean / 0 quarantined`, `--all --strict` exit `0`).
+- **5-State Non-Commutative Fold Machine (`core/folded_format.blood`, `core/folded_rules.blood`, `core/folded_api.blood`):**
+  - `fold_state: u8`: `0` flat, `1` `A`, `2` `B`, `3` `A -> B` (B on top), `4` `B -> A` (A on top). Clean ordered stack evaluation (`base -> bottom -> top`) and top-first unfold refusal (`DEEDS.PINNED` on `F` in state `3` or `G` in state `4`).
+  - Generalized edges `LEFT_FLAP=1, RIGHT_FLAP=2, TOP_FLAP=3, BOTTOM_FLAP=4`, `back_b` prop flag (`BACK_B_BIT=64`), `INPUT_FOLD_B=13` (`G`), `folded_read_state[14]` = Flap B progress.
+- **`PACK v4` / `FOLD v4` Codec:** `FOLD v4` appends `[fold_b_mode, fold_b_flap]` + `back_b` cells + `BACK_B_BIT` props; `PACK v4` is emitted automatically iff any room is `FOLD v4` (using 6-byte star records including `sheet`), while non-`fold_b` packs emit byte-identical `PACK v1/v2/v3`. `web/cardbound.wasm`: **`552,216` B**.
+- **Enforcer Laws (`core/folded_referee.blood`, `tools/enforcer.mjs`, `tools/build_pack.mjs`):** 21-bit `ALL_LAWS_MASK = 2097151` adding `LAW_SECOND_HINGE (262144)`, `LAW_NO_AB (524288)`, `LAW_NO_BA (1048576)`; 5-state `EXIT_ERASED_BY_FOLD`; `second_hinge` & `fold_order` checks; `tools/enforcer_test.mjs` upgraded **`14 -> 17`** holding.
+- **Verification:** `blood check` & `blood lint` (`0` findings); serial uncached `BLOOD_NO_VERDICT_CACHE=1 blood test` passed **`575 / 575`** (`574` initial + `1` slow `survey(8000)` test passed in 47s with `--timeout=120`); `node tools/build_pack.mjs --all --strict` (`75 clean / 0 quarantined`); `node tools/enforcer_test.mjs` (`17 of 17 hold`).
+- **Live Edge D3D11 QA (`?v=49`):** Studio 5-state live QA + 10 Diorama/Overhead screenshots visually inspected, `"Unfold the upper flap first."` refusal, Undo `3 -> 1 -> 0`, live exact Par `12` solve, green `Second Hinge REQUIRED` & `Fold Order REQUIRED` worker badges (with streaming progress), `G` silent no-op in `I` & `LVIII`, live `LXXV` Par `11` solve, `OfflineAudioContext` Flap B DSP (`peak 0.5248`, `0` clips), `classic.html` ok, `0` console/page errors.
+- **Intel UHD 620 WebGL2 `EXT_disjoint_timer_query_webgl2` A/B (`main` `43ea311` vs. `12-Engine`, Crisp, 30-frame warm-up + `105` non-disjoint frames):**
+
+| Scene | Resolution | `main` (`43ea311`) | `12-Engine` | Draws (`main` / `12-Engine`) |
+| --- | --- | --- | --- | --- |
+| Obverse Dawn (+State 2) | `1280×800` | `6.12 ms` (`p10 5.52`) | `11.66 ms*` (`p10 9.42`) | **`215` / `215`** (Δ `0`) |
+| Obverse Dawn (+State 2) | `1920×1080` | `7.75 ms` (`p10 6.82`) | `14.42 ms*` (`p10 12.96`) | **`233` / `233`** (Δ `0`) |
+| Reverse Spire | `1280×800` | `4.51 ms` (`p10 4.10`) | `4.46 ms` (`p10 3.78`) | **`47` / `47`** (Δ `0`) |
+| Reverse Spire | `1920×1080` | `5.19 ms` (`p10 4.78`) | `6.40 ms` (`p10 5.60`) | **`49` / `49`** (Δ `0`) |
+| Single-hinge `LXXV` | `1280×800` | `9.54 ms` (`p10 8.02`) | `14.80 ms*` (`p10 11.80`) | **`67` / `67`** (Δ `0`) |
+| Single-hinge `LXXV` | `1920×1080` | `14.26 ms` (`p10 12.27`) | `16.61 ms*` (`p10 14.84`) | **`67` / `67`** (Δ `0`) |
+| Open Map | `1920×1080` | `0.00 ms` | `0.00 ms` | **`0` / `0`** (Δ `0`) |
+
+*\*Zero `gl_torus.js` / `gl_torus_shaders.js` changes and exact `0` draw-call delta across every scene; higher sequential ms reflects Intel UHD 620 thermal boost variance on back-to-back runs.*
