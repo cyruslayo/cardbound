@@ -1,0 +1,52 @@
+{
+  "numeral": "LXVIII",
+  "slot": 67,
+  "sheet": 1,
+  "title": "The Turned Sluice",
+  "sanctuary": "The Green Lock",
+  "epiphany": "Sail Vesper across the channel while the Glass Wraith brakes the raft at column 3, step clear onto the landing, and fold the west hem mid-puzzle to swing a back-face prism and phaseable wall directly into the Emerald beam.",
+  "front": [
+    "@@@@@@@@@",
+    "@@@@.....",
+    "@@~~~~~RC",
+    "@@@@.w@@@",
+    "@@@@@@@@@",
+    "@@@@X@@@@",
+    "@@@@@@@@@"
+  ],
+  "lands": [
+    "111111111",
+    "111111111",
+    "111111111",
+    "111111111",
+    "111111111",
+    "111111111",
+    "111111111"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "@@",
+      "@/",
+      "~~",
+      "@#",
+      "@.",
+      "@.",
+      "@@"
+    ],
+    "lands": [
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11"
+    ]
+  },
+  "lamps": [
+    { "at": [8, 1], "colour": "emerald", "way": "west" }
+  ],
+  "ablations": ["fold", "emerald", "prisms", "wraith", "braking", "rafts"],
+  "star": { "col": 27, "row": 13, "land": 1, "sheet": 1 }
+}

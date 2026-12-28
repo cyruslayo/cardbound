@@ -797,17 +797,34 @@ class TorusStage {
       if (clear > 0.5) this.glints.push({ at: [conch.col, y + 0.52, conch.row - 0.24], size: heard ? 0.42 : 0.7, look: [0.78, 0.95, 1.1, (heard ? 0.28 : 0.62) * clear], seed: i + 20 });
     });
 
-    // Brass Light Eyelets piercing through the paper (active on both Obverse and Reverse).
+    // Brass Eyelets piercing through the paper: Light Eyelet (bit 0) and Boulder Pin Eyelet (bit 1).
     const eyeletLit = (this.pinFlags & 1) !== 0;
+    const boulderPinSet = (this.pinFlags & 2) !== 0;
     const eyeletBeat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 3.1);
     for (let cell = 0; cell < world.ground.length; cell++) {
       if (world.ground[cell] !== EYELET) continue;
       const ex = cell % width, ez = Math.floor(cell / width), ey = globe.high[cell];
-      if (eyeletLit) {
+      const isBoulderEyelet = this.activeSheet === 0 && ex === 10 && ez === 15;
+      if (isBoulderEyelet) {
+        if (boulderPinSet) {
+          this.glints.push({ at: [ex, ey + 0.28, ez], size: 0.72 + 0.12 * eyeletBeat, look: [0.58, 1.32, 0.78, 0.92], seed: 142 });
+        } else {
+          this.glints.push({ at: [ex, ey + 0.16, ez], size: 0.36, look: [0.76, 0.88, 0.42, 0.48], seed: 143 });
+        }
+      } else if (eyeletLit) {
         this.beams.push({ from: [ex, ey + 0.02, ez], to: [ex, ey + 2.2, ez], wide: 0.24, kind: 3, bright: 0.85, start: 0 });
         this.glints.push({ at: [ex, ey + 0.25, ez], size: 0.85 + 0.14 * eyeletBeat, look: [1.35, 0.18, 0.22, 0.95], seed: 140 });
       } else {
         this.glints.push({ at: [ex, ey + 0.16, ez], size: 0.36, look: [0.95, 0.72, 0.28, 0.45], seed: 141 });
+      }
+    }
+    // Reverse Boulder Counterweight Pin at (22, 15) — reuses existing pedestal mesh when pin_flags & 2 is set.
+    if (this.activeSheet === 1) {
+      if (boulderPinSet) {
+        add(parts.pedestal, multiply(translate(22, LEVEL - 0.14, 15), scale(0.95, 0.42, 0.95)), { tint: [0.95, 0.88, 0.68], glow: 0.25 });
+        this.glints.push({ at: [22, LEVEL + 0.36, 15], size: 0.68 + 0.10 * eyeletBeat, look: [0.58, 1.32, 0.78, 0.90], seed: 144 });
+      } else {
+        this.glints.push({ at: [22, LEVEL + 0.10, 15], size: 0.30, look: [0.46, 0.68, 0.56, 0.42], seed: 145 });
       }
     }
 
@@ -818,11 +835,11 @@ class TorusStage {
     const realmsLit = landAwake[0] + landAwake[1] + landAwake[2] + landAwake[3];
     const freed = this.freedHalls;
     this.landmarkStates = [
-      (freed & 2) ? 2 : landAwake[0], // 0: Mason's Post (future Hall 2/4 hook)
+      (freed & 16) ? 2 : landAwake[0], // 0: Mason's Post
       (freed & 4) ? 2 : landAwake[0], // 1: Citadel Belfry
       (freed & 8) ? 2 : landAwake[2], // 2: Archipelago Sea Frames
       (freed & 1) ? 2 : landAwake[3], // 3: Shoals Lighthouse + shore_skiff (Hall 1 The Loosed River!)
-      (freed & 16) ? 2 : landAwake[1], // 4: Canyon Sewn Bridge
+      (freed & 2) ? 2 : landAwake[1], // 4: Canyon Sewn Bridge (Hall 2 The Green Lock!)
       (freed & 32) ? 2 : (realmsLit > 0 ? 1 : 0), // 5: Antipode Confluence Cairn
     ];
     const [lmMason, lmBelfry, lmFrames, lmLight, lmBridge, lmCairn] = MENDING_LANDMARKS;
@@ -890,13 +907,14 @@ class TorusStage {
       }
     }
 
-    // 5. Prism Canyons — Sewn Bridge: broken sandstone arch bound by taut golden thread.
+    // 5. Prism Canyons — Sewn Bridge: broken sandstone arch bound by taut golden thread (State 2: Hall 2 freed, emerald-gold sunlit lift).
     if (parts.sewn_bridge && parts.bridge_thread) {
-      const sM = translate(lmBridge.col, 0.0, lmBridge.row);
+      const bridgeFreed = this.landmarkStates[4] === 2;
+      const sM = translate(lmBridge.col, bridgeFreed ? 0.04 : 0.0, lmBridge.row);
       add(parts.sewn_bridge, sM, { big: 1.2 });
-      add(parts.bridge_thread, sM, { glow: landAwake[1] ? 1.05 : 0.06, big: 0.9, shadow: false });
-      if (landAwake[1] && this.parted[world.at(lmBridge.col, lmBridge.row)] > 0.2) {
-        this.glints.push({ at: [lmBridge.col, 0.44, lmBridge.row], size: 0.56 + 0.06 * lmBeat, look: [1.38, 0.92, 0.34, 0.76], seed: 115 });
+      add(parts.bridge_thread, sM, { tint: bridgeFreed ? [0.68, 1.32, 0.84] : WHITE, glow: bridgeFreed ? 1.38 : (landAwake[1] ? 1.05 : 0.06), big: 0.9, shadow: false });
+      if ((landAwake[1] || bridgeFreed) && this.parted[world.at(lmBridge.col, lmBridge.row)] > 0.2) {
+        this.glints.push({ at: [lmBridge.col, bridgeFreed ? 0.50 : 0.44, lmBridge.row], size: (bridgeFreed ? 0.88 : 0.56) + (bridgeFreed ? 0.08 : 0.06) * lmBeat, look: bridgeFreed ? [0.62, 1.36, 0.82, 0.92] : [1.38, 0.92, 0.34, 0.76], seed: 115 });
       }
     }
 

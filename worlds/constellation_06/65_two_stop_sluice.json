@@ -1,0 +1,29 @@
+{
+  "numeral": "LXV",
+  "slot": 64,
+  "sheet": 1,
+  "title": "Two-Stop Sluice",
+  "sanctuary": "The Green Lock",
+  "epiphany": "Park the hovering Glass Wraith to brake a current-borne prism-raft at Stop A so Vesper phases through the first seawall, then step clear so the current carries it to Stop B.",
+  "front": [
+    "@@@@@@@@@@",
+    "..NR>>>~@@",
+    "@C@@@~w~@@",
+    "@....#.#X@",
+    "@@@@@@@@@@"
+  ],
+  "lands": [
+    "1111111111",
+    "1111111111",
+    "1111111111",
+    "1111111111",
+    "1111111111"
+  ],
+  "lamps": [
+    { "at": [0, 1], "colour": "emerald", "way": "east" }
+  ],
+  "ablations": ["emerald", "prisms", "wraith", "braking", "currents", "rafts"],
+  "allowed_dead_ends": 91,
+  "dead_end_note": "Releasing the prism-raft into the east current before Vesper phases through Stop A strands it at Stop B.",
+  "star": { "col": 27, "row": 13, "land": 1, "sheet": 1 }
+}

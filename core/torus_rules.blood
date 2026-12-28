@@ -91,11 +91,10 @@ pub fn World.glow(w: World, s: Place) -> Shine {
     if w.laws.colours / bit(CRIMSON) % 2 == 1 {
         for i in 0..w.things.len() { if w.things[i].kind == EMITTER { w.trace(s, mut light, i) } }
         if s.pin_flags % 2 == 1 {
-            for i in 0..area {
-                if w.ground[i] == EYELET {
-                    light.lit[i] = true
-                    w.trace_from(s, mut light, i, EAST)
-                }
+            let rev_eyelet = w.cell(REVERSE_EYELET.0, REVERSE_EYELET.1)
+            if rev_eyelet < area && w.ground[rev_eyelet] == EYELET {
+                light.lit[rev_eyelet] = true
+                w.trace_from(s, mut light, rev_eyelet, EAST)
             }
         }
     }
@@ -150,10 +149,11 @@ pub fn World.allows(w: World, s: Place, light: Shine, kind: u8, cell: u64) -> bo
     match w.ground_at(s, cell) {
         FLOOR | PLATE => true
         EXIT => kind == CARTOGRAPHER && (s.unsealed || !w.is_sealed(cell))
-        GLYPH | SANCTUARY | OBELISK | EYELET => kind == CARTOGRAPHER
+        GLYPH | SANCTUARY | OBELISK => kind == CARTOGRAPHER
+        EYELET => kind == CARTOGRAPHER || kind == BOULDER || kind == PUSH_BLOCK
         GILDED_GATE => light.gilded[w.biome[cell].to_u64()] || held
         CRIMSON_GATE => light.lit[cell] || held || kind == CARTOGRAPHER && has(s.granted, GRANT_GATE)
-        WATER => kind == CARTOGRAPHER && light.deck[cell] != NONE && w.laws.stepping
+        WATER => kind == CARTOGRAPHER && (light.deck[cell] != NONE && w.laws.stepping || s.pin_flags / 2 % 2 == 1 && cell == w.cell(REVERSE_BOULDER_PIN.0, REVERSE_BOULDER_PIN.1))
         _ => false
     }
 }

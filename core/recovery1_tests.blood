@@ -135,7 +135,7 @@ test "Recovery 1: nothing is lost by what the stars open" {
         let w = obverse_world()
         let begin = w.start()
         begin.granted = granted
-        let found = w.survey(begin, 4000)
+        let found = w.survey(begin, 8000)
         assert !found.cut_short && found.dead_ends == 0
         // Everything but the arch can be come to, with or without the stars' help.
         for i in 0..w.stars.len() { assert found.stars[i] != w.stars[i].sealed }
@@ -148,7 +148,7 @@ test "Recovery 1: nothing is lost with the causeways up, and the seals off" {
         let begin = w.start()
         begin.granted = GRANT_GATE + GRANT_CAUSEWAYS
         begin.unsealed = unsealed
-        let found = w.survey(begin, 4000)
+        let found = w.survey(begin, 8000)
         assert !found.cut_short && found.dead_ends == 0
         for i in 0..w.stars.len() { assert found.stars[i] || !unsealed && w.stars[i].sealed }
     }
@@ -180,7 +180,8 @@ test "Recovery 1: the Reverse has none of these locks, however many of its stars
     let hall = j.world.cell(REVERSE_HALL1_CELL.0, REVERSE_HALL1_CELL.1)
     for room in 100..108u32 { assert j.bind(Star { at: hall, room, land: SHOALS }) }
     for room in 100..108u32 { assert j.awaken(room) }
-    assert j.place.granted == 0
+    // Phase 11B-1: Reverse Hall 2 uses Option 2 GRANT_CAUSEWAYS (32) once 3 stars wake; West Island gate stays shut.
+    assert j.place.granted == GRANT_CAUSEWAYS
     assert !j.can_walk(4, 8)
 }
 
@@ -197,7 +198,8 @@ test "Recovery 1: a play from Phase 11A goes on where it was" {
     let data = old.write()
     let j = full_obverse()
     assert j.read(data)
-    assert j.place.at == old.place.at && j.place.things == old.place.things && j.heard == old.heard && j.claimed == old.claimed && j.visited[3]
+    assert j.place.at == old.place.at && j.heard == old.heard && j.claimed == old.claimed && j.visited[3]
+    for i in 0..old.place.things.len() { assert j.place.things[i] == old.place.things[i] }
     assert j.place.granted == 0 && j.events == 0
     // Its own plays too, and standing on a causeway if there still is one.
     let k = full_obverse()

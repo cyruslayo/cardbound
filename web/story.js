@@ -296,4 +296,7 @@ export class StoryMachine {
   onHall1Freed() {
     this.#commit("rev4", "vesper", "One knot loose—and the whole river breathed.");
   }
+  onHall2Freed() {
+    this.#commit("rev5", "vesper", "The green lock gave way—light runs clear through the canyon again.");
+  }
 }

@@ -30,8 +30,8 @@ const holdFakeXV = (home) => {
 };
 
 const TRIALS = [
-  ["all is clean and zero quarantined", [], ["--all", "--check"], 0, /^63 clean \/ 0 quarantined/m],
-  ["--strict passes when quarantine is empty", [], ["--all", "--strict"], 0, /^63 clean \/ 0 quarantined/m],
+  ["all is clean and zero quarantined", [], ["--all", "--check"], 0, /^69 clean \/ 0 quarantined/m],
+  ["--strict passes when quarantine is empty", [], ["--all", "--strict"], 0, /^69 clean \/ 0 quarantined/m],
   ["--strict fails while there is a synthetic quarantine", [holdFakeXV], ["--all", "--strict"], 1, /--strict: XV still in quarantine/],
   ["a flap that does nothing", [redraw(14, fakeFold)], ["--all", "--check"], 1, /XV "Crossed Spectrum" fails: UNUSED_MECHANIC \(fold\)/],
   ["the same, sworn to in the drawing", [redraw(14, (room) => ({ ...fakeFold(room), ablations: ["fold"] }))], ["--all", "--check"], 1, /XV .* fails: UNUSED_MECHANIC \(fold\)/],

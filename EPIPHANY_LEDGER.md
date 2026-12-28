@@ -2,7 +2,7 @@
 
 # Cardbound: The Folded Atlas — Epiphany Ledger
 
-- **Total Rooms:** 63 (63 clean / 0 quarantined)
+- **Total Rooms:** 69 (69 clean / 0 quarantined)
 
 | Numeral | Title | Sheet/Sanctuary | Companions | Mechanics | Par | States | Dead Ends | Epiphany / Core Idea | Status |
 | --- | --- | --- | --- | --- | --- | ---: | ---: | --- | --- |
@@ -69,3 +69,9 @@
 | LXI | The Dredge Footing | Reverse / The Loosed River | Vesper, Mason | fold, mason, boulders, currents, rafts | 19 | 1631 | 419 (25.7%) | Folding paper lets the Iron Mason dredge a sunken boulder across the river so it catches the current-borne raft directly beside the exit pier. | CLEAN |
 | LXII | The Quiet Mark | Reverse / The Loosed River | Vesper, Wraith | fold, wraith, currents, rafts | 14 | 174 | 0 (0.0%) | The east current stops the first raft at the mid-river pier, and the hovering Glass Wraith brakes the second raft directly above the exit. | CLEAN |
 | LXIII | The Loosed River | Reverse / The Loosed River | Vesper, Mason, Wraith | fold, mason, wraith, currents, rafts | 16 | 17170 | 769 (4.5%) | Mason clears the landing, paper folds into a quay, the east current stops the first raft at the mid-pier, and the Glass Wraith brakes the second raft above the exit. | CLEAN |
+| LXIV | The Living Buoy | Reverse / The Green Lock | Vesper, Wraith | wraith, emerald, prisms, rafts | 15 | 435 | 124 (28.5%) | Shove the prism-loaded raft across the bay while the hovering Glass Wraith brakes it at the exact Emerald alignment column, phasing the seawall open. | CLEAN |
+| LXV | Two-Stop Sluice | Reverse / The Green Lock | Vesper, Wraith | wraith, emerald, prisms, currents, rafts | 15 | 274 | 91 (33.2%) | Park the hovering Glass Wraith to brake a current-borne prism-raft at Stop A so Vesper phases through the first seawall, then step clear so the current carries it to Stop B. | CLEAN |
+| LXVI | The Borrowed Pier | Reverse / The Green Lock | Vesper | fold, emerald, prisms, rafts | 11 | 46 | 6 (13.0%) | Fold the paper hem to stop the prism-raft on column 4 and lay a floor pier beneath the Emerald phase seam. | CLEAN |
+| LXVII | The Weightless Lock | Reverse / The Green Lock | Vesper, Mason, Wraith | mason, wraith, emerald, prisms, rafts | 8 | 711 | 0 (0.0%) | The Glass Wraith weighs nothing on the plate, so the Iron Mason chain-pushes twin stones to open the Emerald throat while Wraith brakes Vesper's passenger raft directly beneath the bent phase seam. | CLEAN |
+| LXVIII | The Turned Sluice | Reverse / The Green Lock | Vesper, Wraith | fold, wraith, emerald, prisms, rafts | 10 | 846 | 0 (0.0%) | Sail Vesper across the channel while the Glass Wraith brakes the raft at column 3, step clear onto the landing, and fold the west hem mid-puzzle to swing a back-face prism and phaseable wall directly into the Emerald beam. | CLEAN |
+| LXIX | The Green Lock | Reverse / The Green Lock | Vesper, Mason, Wraith | fold, mason, wraith, emerald, prisms, rafts | 12 | 4656 | 0 (0.0%) | Board the Cedar Raft, send the Iron Mason to chain-push twin stones opening the Emerald throat, brake Vesper at column 3 with the Glass Wraith, then fold the west hem mid-puzzle to align the back-face prism and phase through the unlocked Green Lock. | CLEAN |

@@ -128,6 +128,8 @@ async function start() {
   };
   let wasEyeletLit = (world.pinFlags & 1) !== 0;
   let wasHall1Freed = (world.freedHalls & 1) !== 0;
+  let wasHall2Freed = (world.freedHalls & 2) !== 0;
+  let pendingHall2Story = false;
   let wasReverseUnlocked = world.reverseUnlocked;
   let flipping = false;
   let spireSteps = 0;
@@ -931,11 +933,20 @@ async function start() {
     const settled = !passage && !chart, star = settled ? world.star : -1, hinge = settled && state[9] === 2, inside = settled && !vault ? world.vault : null, land = LANDS[world.here];
     const atAntipode = star >= 0 && world.world.stars[star].room === 11;
     const obelisks = world.obelisksClaimed, finaleOpen = world.zeroSeamUnlocked && Boolean(titles[ZERO_SEAM_SLOT]);
-    const revUnlocked = world.reverseUnlocked, eyeletLit = (world.pinFlags & 1) !== 0, hall1Freed = (world.freedHalls & 1) !== 0;
+    const revUnlocked = world.reverseUnlocked, eyeletLit = (world.pinFlags & 1) !== 0, hall1Freed = (world.freedHalls & 1) !== 0, hall2Freed = (world.freedHalls & 2) !== 0;
     if (revUnlocked && !wasReverseUnlocked) { wasReverseUnlocked = true; story.onReverseUnlock(); }
     if (eyeletLit && !wasEyeletLit) { wasEyeletLit = true; story.onFirstEyeletPierced(); }
     if (settled) tellOpenings();
     if (hall1Freed && !wasHall1Freed) { wasHall1Freed = true; story.onHall1Freed(); }
+    if (hall2Freed && !wasHall2Freed) {
+      wasHall2Freed = true;
+      pendingHall2Story = true;
+      notify("✦ The Green Lock is freed — the Prism Canyons bridge answers on the Obverse.");
+    }
+    if (pendingHall2Story && world.activeSheet === 0 && settled) {
+      pendingHall2Story = false;
+      story.onHall2Freed();
+    }
     ui["turn-page"].hidden = !settled || !revUnlocked;
     ui["turn-page"].dataset.sheet = String(world.activeSheet);
     setText(ui["turn-page"].lastElementChild, world.activeSheet === 1 ? "Obverse" : "Turn Page");
