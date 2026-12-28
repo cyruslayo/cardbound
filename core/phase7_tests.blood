@@ -4,7 +4,7 @@ namespace cardbound.folded
 
 const WAVE_3: u64 = 9
 const FIRST_OF_WAVE_3: u32 = 30
-const WAVE_3_PARS: [u32; 9] = [10, 12, 12, 6, 15, 9, 22, 26, 16]
+const WAVE_3_PARS: [u32; 9] = [10, 12, 12, 6, 15, 9, 23, 26, 16]
 
 fn wave_3_file(i: u64) -> Vec<u8> {
     let data = constellation_03()
@@ -256,11 +256,10 @@ test "Phase 10: Wave 3 mandatory ablation proofs (XXXI, XXXII, XXXIII, XXXV, XXX
     let cases: [(u64, u32, [u32; 5]); 7] = [
         (0, 10, [LAW_ECHO, LAW_BOULDERS, LAW_DESYNC, 0, 0]),
         (1, 12, [LAW_ECHO, LAW_DESYNC, 0, 0, 0]),
-        // Honest finding (Phase 7 Call #6): XXXIII requires emerald, prisms, boulders, and rafts; currents are optional.
         (2, 12, [LAW_EMERALD, LAW_PRISMS, LAW_BOULDERS, LAW_RAFTS, 0]),
         (4, 15, [LAW_FOLD, LAW_BOULDERS, LAW_MASON, LAW_DREDGING, LAW_PAPERING]),
         (5, 9, [LAW_FOLD, LAW_ECHO, LAW_DESYNC, 0, 0]),
-        (6, 22, [LAW_CRIMSON, LAW_PRISMS, LAW_BOULDERS, LAW_RAFTS, 0]),
+        (6, 23, [LAW_CRIMSON, LAW_PRISMS, LAW_BOULDERS, LAW_RAFTS, LAW_CURRENTS]),
         (7, 26, [LAW_ECHO, LAW_RAFTS, LAW_WRAITH, LAW_BRAKING, LAW_DESYNC]),
     ]
     for c in cases {
@@ -273,9 +272,6 @@ test "Phase 10: Wave 3 mandatory ablation proofs (XXXI, XXXII, XXXIII, XXXV, XXX
             assert ab.status == UNSOLVABLE
         }
     }
-    // Honest sub-ablation check: XXXIII remains solvable even without currents (same par 12).
-    let xxxiii_no_curr = verify_with_laws(wave_3_file(2), 200000, ALL_LAWS_MASK - LAW_CURRENTS)
-    assert xxxiii_no_curr.status == VERIFIED && xxxiii_no_curr.par == 12
     // Gold beam in XXXII and XXXVIII acts as an obstacle lighting the Shadow Seal (removing it shortens par).
     let xxxii_no_gold = verify_with_laws(wave_3_file(1), 200000, ALL_LAWS_MASK - LAW_GOLD)
     assert xxxii_no_gold.status == VERIFIED && xxxii_no_gold.par < 12

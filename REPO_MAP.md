@@ -1,7 +1,7 @@
 # Cardbound Repository & Symbol Map
 
 ## 1. Repo Snapshot
-- **Branch / HEAD:** `folded-atlas-recovery-3b` (branched from `folded-atlas-recovery-3a` @ `fe35748`)
+- **Branch / HEAD:** `folded-atlas-recovery-3c` (branched from `folded-atlas-recovery-3b` @ `8e0eef1`; Stage 1 @ `0d305a9`)
 - **Top-Level Layout:** `core/` (Blood WASM engine & proof tests), `web/` (WebGL2 frontend, audio, UI, Studio, Classic, `cardbound.wasm`, `assets/*.glb`, `packs/*.foldpack`), `tools/` (pack builder & enforcer), `assets/baku/` (headless Blender 5.3 / Baku 0.7.5 procedural `.glb` sources), `worlds/` (51 room JSONs across 5 constellations), plus `REPO_MAP.md`, `DESIGN.md`, `EPIPHANY_LEDGER.md`, `cardbound.html`, `BAKU_NOTES.md`, `TOOLCHAIN_NOTES.md`.
 
 ## 2. `core/` (Blood Engine & Tests)
@@ -18,7 +18,7 @@
 | `core/folded_motion.blood` | 246 | Staged in-room animation timeline | `StageKind`, `Stage`, `Motion`, `Seen`, `Motion.at/push/hurry/apparent/is_turning/tick/companion/prop/echo/flash/lean/fold` |
 | `core/folded_game.blood` | 235 | Single-room play session, undo, events | `Game` (wraps `Room` + `State` + undo history + `Motion`) |
 | `core/folded_pathfind.blood` | 78 | Tap-to-walk BFS using `Room.stride` | `Route`, `Room` pathfinder |
-| `core/folded_rooms.blood` | 203 | Phase 1 showcase rooms & ASCII parser | `Lamp`, `draw`, `drawn`, `room_file` |
+| `core/folded_rooms.blood` | 202 | Phase 1 showcase rooms & ASCII parser | `Lamp`, `draw`, `drawn`, `room_file` |
 | `core/folded_shores.blood` | 129 | Phase 2 shore showcase rooms | `drawn_shore` |
 | `core/folded_solver.blood` | 284 | Exhaustive BFS room referee/solver | `Key`, `Report`, `Played` |
 | `core/folded_referee.blood` | 170 | Studio/CLI referee + law-mask ablations | `Verdict`, `apply_laws_mask`, `verify`, `verify_with_laws`; `@export`: `folded_referee_verify`, `folded_referee_deepen`, `folded_referee_verify_laws`, `folded_referee_way` |
@@ -69,7 +69,7 @@
 | `core/constellation_03_tests.blood` | 35 | Auto-generated embedded byte proof of `constellation_03.foldpack` |
 | `core/constellation_04_tests.blood` | 37 | Auto-generated embedded byte proof of `constellation_04.foldpack` |
 | `core/constellation_05_tests.blood` | 35 | Auto-generated embedded byte proof of `constellation_05.foldpack` |
-| `core/phase7_tests.blood` | 284 | Raft-carried 90-degree mirror optics, Wave 3 (XXXI–XXXIX), 39-star sanctuaries |
+| `core/phase7_tests.blood` | 280 | Raft-carried 90-degree mirror optics, Wave 3 (XXXI–XXXIX), 39-star sanctuaries |
 | `core/phase10_tests.blood` | 104 | Wave 4 (XL–LI), 51-star Torus Sanctuaries (5 rooms each), law-switch ablations |
 | `core/phase11a_tests.blood` | 273 | Multi-sheet `Atlas` (Obverse + Reverse), Reverse unlock, Book-Turn, Wave 5 & Hall 1 ablations |
 | `core/recovery1_tests.blood` | 269 | Recovery Pass 1 overworld access rules, locks & map proofs |
@@ -87,7 +87,7 @@
 
 | Relative Path | Lines | Role | Key Classes / Exports / Global Hooks / Major DOM IDs |
 |---|---:|---|---|
-| `web/index.html` | 476 | Main Folded Atlas entry & inline CSS | Importmap `?v=43`, `./folded.js?v=43`; IDs: `island`, `peek-overlay`, `page-turn`, `pins`, `badges`, `crest`, `mist`, `plaque`, `settings`, `menu`, `act`, `act-finale`, `hint` |
+| `web/index.html` | 476 | Main Folded Atlas entry & inline CSS | Importmap `?v=44`, `./folded.js?v=44`; IDs: `island`, `peek-overlay`, `page-turn`, `pins`, `badges`, `crest`, `mist`, `plaque`, `settings`, `menu`, `act`, `act-finale`, `hint` |
 | `web/atlas_map.js` | 397 | Fixed non-looping 2D Tapestry Map dialog | `AtlasMap`, star/Sanctuary buttons, label `spread` & thread lines |
 | `web/folded.js` | 1223 | Main Folded Atlas app shell, map & overlays | `glimpse` (`play`, `world`, `story`, `save`, `openMap`, `openVault`, `turnPage`, `setPeek`); `VAULTS`, `isVaultUnlocked`, `openMap`, `openVault` |
 | `web/room_play.js` | 335 | Shared in-room Blood/WebGL/input controller | `RoomPlay`, `Pace`, `wakeBlood`, `fetchModels`, `codes`, `nameLands`, `UNDO`, `KEYS`, `CAST` |
@@ -108,8 +108,8 @@
 | `web/gl_gltf.js` | 170 | Binary glTF 2.0 (`.glb`) parser/loader | `parseGlb`, `toCorners`, `loadGlb` |
 | `web/gl_camera.js` | 110 | Orbit/diorama camera framing & tilt | `DIORAMA`, `Camera` |
 | `web/gl_math.js` | 115 | Column-major 4x4 WebGL math utilities | `identity`, `multiply`, `translate`, `scale`, `turn`, `roll`, `nod`, `spin`, `perspective`, `orthographic`, `lookAt`, `invert`, `clamp`, `mix`, `smooth` |
-| `web/studio.html` | 266 | Room Studio editor page & inline CSS | Importmap `?v=43`, `./studio.js?v=43`; IDs: `desk`, `begin`, `remixes`, `tab-terrain`, `tab-lands`, `tab-things`, `tab-room`, `folds`, `flap` |
-| `web/studio.js` | 777 | Interactive room editor, ablation check, export | `glimpse` (`play`, `exportRepoJson`, `importRepoJson`, `checkAblations`, `draft`, `verdict`); spawns `./referee.js?v=43` |
+| `web/studio.html` | 266 | Room Studio editor page & inline CSS | Importmap `?v=44`, `./studio.js?v=44`; IDs: `desk`, `begin`, `remixes`, `tab-terrain`, `tab-lands`, `tab-things`, `tab-room`, `folds`, `flap` |
+| `web/studio.js` | 777 | Interactive room editor, ablation check, export | `glimpse` (`play`, `exportRepoJson`, `importRepoJson`, `checkAblations`, `draft`, `verdict`); spawns `./referee.js?v=44` |
 | `web/draft.js` | 113 | Pure room draft mutators for Studio | `canStand`, `lay`, `tint`, `canBolt`, `put`, `lift`, `spin`, `reshape`, `turnedOver`, `trimTitle` |
 | `web/studio_icons.js` | 28 | Studio tool palette definitions & SVG icons | `FLOORS`, `LANDS`, `THINGS` |
 | `web/referee.js` | 41 | Web Worker running Blood WASM referee | Loads `./cardbound.wasm` (`no-store`), calls `folded_referee_verify` / `folded_referee_deepen` / `folded_referee_verify_laws` |
@@ -123,7 +123,7 @@
 | `web/gl_atlas.js` | 491 | Classic Sunken Atlas 3D sea chart | `Atlas`, `ISLES`, `CONFLUENCES`, `CALMED_BY`, `LIGHTHOUSE`, `NODES`, `openPlaces` |
 
 - **`web/assets/*.glb` (18 files):** `arch_kit.glb` (226,068 B), `archipelago_kit.glb` (132,180 B), `atlas_props.glb` (156,532 B), `canyon_kit.glb` (126,064 B), `cartographer.glb` (158,940 B), `citadel_kit.glb` (134,092 B), `key_prop.glb` (35,688 B), `lantern_prop.glb` (167,080 B), `mason.glb` (212,824 B), `mending_props.glb` (35,924 B), `moon_prop.glb` (186,264 B), `observatory_props.glb` (92,184 B), `sanctuary_pavilion.glb` (40,540 B), `secret_obelisk.glb` (23,480 B), `shoals_kit.glb` (117,504 B), `skiff.glb` (145,992 B), `torus_props.glb` (156,412 B), `wraith.glb` (202,432 B).
-- **`web/packs/*.foldpack` & WASM:** `constellation_01.foldpack` (889 B), `constellation_02.foldpack` (937 B), `constellation_03.foldpack` (1,190 B), `constellation_04.foldpack` (1,335 B), `constellation_05.foldpack` (1,418 B); `web/cardbound.wasm` (533,430 B).
+- **`web/packs/*.foldpack` & WASM:** `constellation_01.foldpack` (898 B), `constellation_02.foldpack` (937 B), `constellation_03.foldpack` (1,188 B), `constellation_04.foldpack` (1,335 B), `constellation_05.foldpack` (1,418 B); `web/cardbound.wasm` (533,358 B).
 
 ## 4. `tools/` & `assets/baku/`
 
@@ -131,8 +131,8 @@
 |---|---:|---|---|
 | `tools/build_pack.mjs` | 186 | `node tools/build_pack.mjs [name\|--all] [--check] [--audit] [--strict] [--ledger] [--no-tests]` -> `web/packs/<name>.foldpack`, `core/<name>_tests.blood`, `EPIPHANY_LEDGER.md` | Compiles `worlds/<name>/*.json`, runs enforcer & emits `EPIPHANY_LEDGER.md` |
 | `tools/enforcer.mjs` | 243 | Imported by `build_pack.mjs` (`judgeAll`, `settle`, `builtIn`, `retell`) | Uncheatable 63-room enforcer: auto-detected ablations, exit-erasure, dead-end cap, clone traces |
-| `tools/enforcer_test.mjs` | 56 | `node tools/enforcer_test.mjs` | 13 mutation self-tests proving every enforcer code bites |
-| `tools/quarantine.json` | 13 | Read by `build_pack.mjs` | Dated SHA-256 quarantine ledger of failing rooms (6 remaining for Recovery Pass 3C) |
+| `tools/enforcer_test.mjs` | 67 | `node tools/enforcer_test.mjs` | 14 mutation self-tests (incl. `--all --strict` exit 0 & synthetic quarantine fixtures) proving every enforcer code bites |
+| `tools/quarantine.json` | 6 | Read by `build_pack.mjs` | Empty SHA-256 quarantine ledger (`0` rooms quarantined; `63/63` clean) |
 | `assets/baku/build.mjs` | 66 | `node assets/baku/build.mjs [names...] [--sheet]` -> `web/assets/*.glb` | Orchestrates Baku 0.7.5 headless builds, triangle budgets & `verify.mjs` checks |
 | `assets/baku/verify.mjs` | 65 | Imported by `build.mjs` (`inspect(path)`) | Standalone binary `.glb` validator (triangles, bounds, faults) |
 | `assets/baku/lib/kit.js` | 357 | Imported by Baku asset scripts (`lathe`, `loft`, `tube`, `finish`, `deliver`, etc.) | Shared Psychoscript/Blender 5.3 procedural modelling primitives |
@@ -181,4 +181,4 @@
 | Story Machine micro-moments, Journal & Conches | `web/story.js` (`StoryMachine`, `SPEAKERS`), `web/journal_folded.js` (`LETTERS`, `SIGHTS`, `fillJournal`), `web/folded.js` (`story` wiring), `core/torus_api.blood` (`torus_hear`) |
 | Web Audio mix & foley | `web/audio.js` (`Foley`, `Soundscape`, `Meadow`, `playFolded`, `playEvents`, `playPageTurn`, `playBeamStrike`, `playSpeakerChime`) |
 | Studio (`studio.html`) & Classic (`classic.html`) | Studio: `web/studio.html`, `web/studio.js`, `web/draft.js`, `web/studio_icons.js`, `web/referee.js`; Classic: `web/classic.html`, `web/main.js`, `web/gl_renderer.js`, `web/gl_scene.js`, `web/gl_atlas.js`, `core/api.blood` |
-| Cache-bust query versions (`?v=...`) | `web/index.html` & `web/studio.html` (importmap + entry script `?v=43`, propagated via `new URL(import.meta.url).search` to `.glb`, `.foldpack`, `referee.js`); `web/classic.html` (`?v=29`, propagated to `.glb`); `cardbound.wasm` uses `{ cache: "no-store" }` |
+| Cache-bust query versions (`?v=...`) | `web/index.html` & `web/studio.html` (importmap + entry script `?v=44`, propagated via `new URL(import.meta.url).search` to `.glb`, `.foldpack`, `referee.js`); `web/classic.html` (`?v=29`, propagated to `.glb`); `cardbound.wasm` uses `{ cache: "no-store" }` |

@@ -46,7 +46,7 @@ test "Wave 1, XIII: par, no dead end, steady" { prove(0, "Counterweight", 21, 38
 test "Wave 1, XIV: par, no dead end, steady" { prove(1, "The Hidden Reverse", 23, 180, "C^^^>>>F>>v<^<<vF>>>>^^>") }
 test "Wave 1, XV: par, no dead end, steady" { prove(2, "Crossed Spectrum", 26, 131, "C>vv>><<^^^^>><<vv>>>>>>^^^") }
 test "Wave 1, XVI: par, no dead end, steady" { prove(3, "Shadow Relay", 25, 1854, "C^^^>>><<vvvv>>>W<<<C>>^^^^^") }
-test "Wave 1, XVII: par, no dead end, steady" { prove(4, "Double Reflection", 18, 77, "C>v>>><<v^<<<vvEE>>") }
+test "Wave 1, XVII: par, no dead end, steady" { prove(4, "Double Reflection", 19, 56, "C>>vvv^^<<<vvvE>vv>E") }
 test "Wave 1, XVIII: par, no dead end, steady" { prove(5, "Echo Across the Wall", 16, 266, "C^>>E^^<vv<EEv<>vv") }
 test "Wave 1, XIX: par, no dead end, steady" { prove(6, "The Iron Reef", 14, 186, "C>M>v>>>>^C><^<<<") }
 test "Wave 1, XX: par, no dead end, steady" { prove(7, "The Prism Crossing", 17, 157, "C<<vv^^>>>><vvv^^<") }

@@ -3,33 +3,33 @@
   "slot": 36,
   "title": "Shoal Relay",
   "sanctuary": "tidal",
-  "idea": "Skip the Gold Boulder into the sea lane to form a mid-channel reef, stopping the prism-loaded Cedar Drift-Raft at the exact column needed to bounce crimson light into the locked sea gate.",
+  "idea": "Skip the Gold Boulder north into the sea lane to form a mid-channel reef, then shove the prism-loaded Cedar Drift-Raft into the east current so it catches at the exact column to bend crimson light through the locked sea gate.",
   "front": [
-    "__oo@X@___",
-    "_.o/o!@o..",
-    "..oR~~~~~o",
-    "__.^<<<<<.",
-    "__.o.@O@..",
-    "__...C..._",
-    "__________"
+    "_ooo@X@___",
+    "_o~/o!@___",
+    "_o>R@~@___",
+    ".o^>>>>>v_",
+    "_.^<<<<<<_",
+    "_...C@O@__",
+    "____...___"
   ],
   "lands": [
     "1111111111",
-    "1131311311",
+    "1131311111",
+    "3333333333",
     "3333333333",
     "3333333333",
     "3333311133",
-    "3333333333",
     "3333333333"
   ],
   "lamps": [
     {
-      "at": [0, 2],
+      "at": [0, 3],
       "colour": "crimson",
       "way": "east"
     }
   ],
-  "ablations": ["crimson", "prisms", "boulders", "rafts"],
+  "ablations": ["crimson", "prisms", "boulders", "currents", "rafts"],
   "star": {
     "col": 19,
     "row": 18,

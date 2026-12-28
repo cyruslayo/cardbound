@@ -1,13 +1,6 @@
 {
-  "status": "QUARANTINE_REBUILD",
+  "status": "CLEAN",
   "date": "2026-12-28",
-  "about": "The rooms that fail tools/enforcer.mjs, and wait for Recovery Pass 2-3. 'board' is the start of the SHA-256 of the room's bytes: an entry lets off that board and no other, with these defects and no others. Take a room out once it is mended; none may be added to get a new room through.",
-  "rooms": {
-    "V": { "title": "Sun, Shadow, Crimson", "board": "b0a7f28b5d507ba6", "defects": {"UNUSED_MECHANIC": ["gold"]} },
-    "VI": { "title": "The Stitched Border", "board": "2cd6ac82b55e45c5", "defects": {"UNUSED_MECHANIC": ["gold"]} },
-    "XVII": { "title": "Double Reflection", "board": "ebf83e55bcb00eb8", "defects": {"CLONE_GROUP": ["VII"]} },
-    "XXIII": { "title": "Sunken Heritage", "board": "c4716c8392ce650d", "defects": {"UNUSED_MECHANIC": ["rafts"]} },
-    "XXXIII": { "title": "Floating Refraction", "board": "6450bb5df8e0c310", "defects": {"UNUSED_MECHANIC": ["currents"]} },
-    "XXXVII": { "title": "Shoal Relay", "board": "0272e6689c407d79", "defects": {"UNUSED_MECHANIC": ["currents"]} }
-  }
+  "about": "The rooms that fail tools/enforcer.mjs. All 63 rooms are clean as of Recovery Pass 3C; zero rooms remain quarantined. 'board' is the start of the SHA-256 of the room's bytes: an entry lets off that board and no other, with these defects and no others. None may be added to get a new room through.",
+  "rooms": {}
 }

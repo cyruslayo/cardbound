@@ -4,14 +4,14 @@
   "title": "Sunken Heritage",
   "gate": "dredging",
   "sanctuary": "shoals",
-  "idea": "The Mason holds the gate open with two stones. The old boulder in the canal looks like a step, but the Mason can still send it on, and it knocks the raft to where it is a bridge.",
+  "idea": "The Mason holds the gate open with two stones. Dredging the old boulder forward nudges the raft to the eastern quay and leaves a reef to brake the sail straight beside the Secret Obelisk.",
   "front": [
     "MBB.p@X__",
     ".@@@@@=__",
     ".C.......",
-    ".._____..",
-    "..q~~R~~@",
-    "_______Z_"
+    "..______.",
+    "..q~~R~~.",
+    "_____Z___"
   ],
   "lands": [
     "000000000",

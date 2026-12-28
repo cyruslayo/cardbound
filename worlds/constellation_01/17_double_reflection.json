@@ -2,14 +2,15 @@
   "numeral": "XVII",
   "slot": 16,
   "title": "Double Reflection",
-  "idea": "The far side of the first mirror is the near side of the second.",
+  "idea": "Slide the first Silver Mirror down to line up across the channel, reflect onto the eastern shoal, then slide the second mirror against the wall to reflect straight to the Exit.",
   "front": [
-    "~~~~~~..X",
-    ".C.~~~~~~",
-    "...-...~~",
-    ".~~|~~~~~",
-    ".~~.~~.~~",
-    "~~~~~~~~~"
+    ".C..~~~~~",
+    "....~~~~~",
+    ".~~|~~~~X",
+    ".~~.~~~~~",
+    ".~~.~~.-.",
+    "~~~~~~~.~",
+    "~~~~~~~.."
   ],
   "lands": 2,
   "star": {"col": 26, "row": 8, "land": 2}

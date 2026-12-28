@@ -1109,6 +1109,22 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 - **Enforcer & Blood proof:** `node tools/build_pack.mjs --all --check` passes (`57 clean / 6 quarantined`), `node tools/enforcer_test.mjs` passes (`13/13`), `blood check` & `blood lint` (`0` findings), uncached `BLOOD_NO_VERDICT_CACHE=1 blood test` passes `566/566` (`559` initial + `7/7` heavy `VI`/`Recovery 1`/referee tests at `90s` timeout, `0` logic failures, `0` cached skips).
 - **Browser QA:** Bumped `?v=42` -> `?v=43` in `web/index.html` and `web/studio.html`. Isolated headless Edge E2E (port `8143`, D3D11, temp profile) solved all 6 rooms live at exact Par (`8, 12, 10, 7, 6, 11`, `winKind: 1`), visually verified all 12 Diorama + Overhead (`V`) screenshots, verified `studio.html?v=43` (`64` select options) and `classic.html`, with `0` console/page/WebGL errors.
 
+### Recovery Pass 3C — 63/63 Strict-Green Milestone (Zero Quarantine)
+
+- **Stage 1 (Commit `0d305a9`, built-in `V` & `VI` + `cardbound.wasm`):**
+  - `V` (*Sun, Shadow, Crimson*): added Mist `m` at `(5,1)` and void `_` at `(4,2)` so Vesper must step into sunlit Mist, making `gold` strictly `REQUIRED` alongside `wraith`, `violet`, `crimson`, and `prisms` (Par `16`, `1,442` states, `0` dead ends, `111` B).
+  - `VI` (*The Stitched Border*): removed redundant Gold lamp `(9,5)` and Shadow Seal `(7,5)`, replaced Umbral Door `u` at `(7,1)` with Gilded Gate `=` so `W` remains strictly `REQUIRED` (Par `27`, `68,600` states, `0` dead ends, `137` B; removed obsolete `VI needs the Mason's shadow` test).
+  - Rebuilt `web/cardbound.wasm` (`533,430` -> `533,358` B).
+- **Stage 2 (Pack rooms `XVII`, `XXIII`, `XXXIII`, `XXXVII`, `0` quarantine, `--all --strict` green):**
+  - `XVII` (*Double Reflection*, `constellation_01`): rebuilt as a chained two-mirror reflection across open turquoise water (`PUSH_SILVER > REFLECT > PUSH_SILVER > REFLECT`), breaking `CLONE_GROUP: VII` (Par `18` -> `19`, `56` states, `0` dead ends, `silver` required).
+  - `XXIII` (*Sunken Heritage*, `constellation_02`): made `rafts` strictly `REQUIRED` for the Secret Obelisk `Z` (dredged boulder nudges raft east to quay and acts as a mid-channel reef brake) while keeping primary Star `X` at Par `9` (Par `9`, Obelisk `15` -> `18`, `9,045` states, `0` dead ends, `mason`, `boulders`, `rafts` all required).
+  - `XXXIII` (*Floating Refraction*, `constellation_03`): stripped decorative unused currents back to calm water `~` (Par `12`, `75` states, `0` dead ends, `emerald`, `prisms`, `boulders`, `rafts` all required).
+  - `XXXVII` (*Shoal Relay*, `constellation_03`): rebuilt with a self-returning current loop (`(2,2)=>`, `(3,2)=~`) so all 5 mechanics (`crimson`, `prisms`, `boulders`, `currents`, `rafts`) are strictly `REQUIRED` (Par `22` -> `23`, `81` states, `0` dead ends).
+  - Emptied `tools/quarantine.json` to **`0` rooms** (`"status": "CLEAN"`). Upgraded `tools/enforcer_test.mjs` to `14/14` trials (incl. `--all --strict` exit `0` + synthetic temp quarantine fixtures).
+  - `constellation_04.foldpack` (`1,335` B) and `constellation_05.foldpack` (`1,418` B) untouched.
+- **Verification:** `node tools/build_pack.mjs --all --strict` exits **`0`** (**`63 clean / 0 quarantined`**); `node tools/enforcer_test.mjs` passes **`14 of 14 hold`**; `blood check` & `blood lint` (`0` findings); serial uncached `BLOOD_NO_VERDICT_CACHE=1 blood test` passes **`565/565`** (`0` cached skips, `0` timeouts, `0` failures).
+- **Browser QA:** Bumped `?v=43` -> `?v=44` in `web/index.html` and `web/studio.html`. Isolated headless Edge QA (ports `8144`/`8145`, D3D11, temp profile) verified real `M` Tapestry Map open (`<section id="atlas-map">`, `31` buttons), exact-Par live solves for all 6 rooms (`winKind: 1`) + `XXIII` Secret Obelisk (`18`, `winKind: 2`), visually inspected all 12 Diorama + Overhead (`V`) screenshots, ran real Studio `#check-ablations` worker checks on `XVII` & `XXXVII` (`REQUIRED` badges), verified `v2` save (`version: 2`, `438` B) & `classic.html`, with `0` console/page errors.
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.
