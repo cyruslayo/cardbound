@@ -20,8 +20,10 @@ pub const SPIRE: u8 = 18
 pub const SANCTUARY: u8 = 19
 /// An Ancient Obelisk, out in the world.
 pub const OBELISK: u8 = 20
+/// A recessed Brass Light Eyelet that passes Crimson light straight through the paper to the opposite sheet.
+pub const EYELET: u8 = 21
 priv const LAST_GROUND_V1: u8 = 18
-priv const LAST_GROUND: u8 = 20
+priv const LAST_GROUND: u8 = 21
 
 /// The land of a star that lies where lands meet, and counts for none of them.
 pub const NO_LAND: u8 = 4
@@ -196,7 +198,7 @@ pub fn World.is_behind_gate(w: World, cell: u64) -> bool {
             let to = w.next(queue[next], dir)
             if w.ground[to] == CRIMSON_GATE { gate = true }
             let open = match w.ground[to] {
-                FLOOR | PLATE | EXIT | GLYPH | SANCTUARY | OBELISK => true
+                FLOOR | PLATE | EXIT | GLYPH | SANCTUARY | OBELISK | EYELET => true
                 _ => false
             }
             if !open || met[to] { continue }

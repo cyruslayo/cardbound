@@ -129,3 +129,241 @@ pub fn folded_world() -> World {
 
 /// The overworld as its file, which is what a play is dealt from.
 pub fn world_file() -> Vec<u8> { folded_world().encode() }
+
+// ---- Grand Phase 11A: Multi-Sheet Atlas, Obverse Light Eyelet & Reverse Sheet ----
+
+/// Event bit emitted when Vesper executes a Book-Turn across sheets (bit 30, disjoint from SECRET_WIN = 29 and shell bits 27, 28).
+pub const FLIP_SHEET: u32 = 1073741824
+
+/// Unlock requirement for turning the page onto the Reverse: Room XII (slot 11) awake AND at least 24 awake Obverse stars.
+pub const REVERSE_UNLOCK_STARS: u32 = 24
+/// Reverse Hall 1 (The Loosed River) Sanctuary coordinate.
+pub const REVERSE_HALL1_CELL: (u64, u64) = (16, 15)
+/// Obverse Pushable Prism & Light Eyelet coordinates (mirrors via x' = (32 - col) % 32 onto Reverse (2, 8)).
+pub const OBVERSE_EYELET: (u64, u64) = (30, 8)
+pub const OBVERSE_PRISM_SLOT: (u64, u64) = (30, 10)
+pub const REVERSE_EYELET: (u64, u64) = (2, 8)
+pub const REVERSE_CONCH_10: (u64, u64) = (5, 7)
+pub const REVERSE_HALL2_CELL: (u64, u64) = (27, 13)
+pub const REVERSE_HALL3_CELL: (u64, u64) = (5, 10)
+
+/// Shared deterministic cross-sheet state carried by `Atlas`.
+@derive(Copy, Eq)
+pub struct ThroughState {
+    /// Bit 0 = Light Eyelet pierced (Obverse Crimson beam hits (30, 8) -> Reverse (2, 8) emits EAST).
+    /// Bits 1..15 reserved for Phase 11B+.
+    pin_flags: u32 = 0
+    /// 8-bit mask for the 8 Reverse Halls (Bit 0 = Hall 1 The Loosed River).
+    freed_halls: u32 = 0
+}
+
+/// The Obverse overworld since Phase 11A: `atlas_world()` plus the reversible 2-cell Prism + Light Eyelet slot on col 30.
+/// Preserves the exact counts of stars (12), conches (8), and obelisks (1) so older proofs and saves stay intact.
+pub fn obverse_world() -> World {
+    let w = atlas_world()
+    w.ground[w.cell(30, 8)] = EYELET
+    w.biome[w.cell(30, 8)] = ARCHIPELAGO
+    w.ground[w.cell(30, 9)] = FLOOR
+    w.biome[w.cell(30, 9)] = ARCHIPELAGO
+    w.ground[w.cell(30, 10)] = FLOOR
+    w.biome[w.cell(30, 10)] = ARCHIPELAGO
+    w.things.push(Thing { kind: MIRROR_BACK, at: w.cell(30, 10) })
+    // Stepping-stone stops: Vesper can walk across (30, 11) and loop around (29, 8), while the prism stays strictly in (30, 9..10).
+    w.ground[w.cell(30, 11)] = WATER
+    w.biome[w.cell(30, 11)] = ARCHIPELAGO
+    w.things.push(Thing { kind: BOULDER, at: w.cell(30, 11), fixed: true })
+    w.ground[w.cell(29, 8)] = WATER
+    w.biome[w.cell(29, 8)] = ARCHIPELAGO
+    w.things.push(Thing { kind: BOULDER, at: w.cell(29, 8), fixed: true })
+    w.index()
+    w
+}
+
+/// The 32x24 Reverse sheet, drawn by hand.
+/// Compass Spire (16, 11) / home (16, 12) and Antipode (0, 0) sit on the vertical Book-Turn crease x' = (32 - col) % 32.
+//           0         1         2         3
+//           01234567890123456789012345678901
+priv const REV_LAND: [str; 24] = [
+    ".._____________________________.",
+    ".._____________________________.",
+    "________________________________",
+    "________________________________",
+    "________________________________",
+    "________________________________",
+    "________________________________",
+    "____#&__________________________",
+    "__e!...#________________________",
+    "__..#.#_________________________",
+    "__..#O#______..S.._______...____",
+    "___.__#______..C.._______...____",
+    "_____________....._______...____",
+    "_____________....._______..O____",
+    "______________..._______________",
+    "_______________#O_______________",
+    "________________________________",
+    "________________________________",
+    "________________________________",
+    "________________________________",
+    "________________________________",
+    "________________________________",
+    "________________________________",
+    ".._____________________________.",
+]
+
+priv const REV_LANDS: [str; 24] = [
+    "33333333333333330000000000000003",
+    "33333333333333330000000000000003",
+    "33333333333333330000000000000003",
+    "33333333333333330000000000000003",
+    "33333333333333330000000000000003",
+    "33333333333333330000000000000003",
+    "33333333333333330000000000000003",
+    "11111111111111133333333300000000",
+    "11111111111111133333333300000000",
+    "11111111111111133333333300000000",
+    "11111111111111133333333300000000",
+    "11111111111111133333333300000000",
+    "11111111111111133333333300000000",
+    "11111111111111133333333300000000",
+    "11111111111111133333333300000000",
+    "11111111111111133333333300000000",
+    "33333333333333333333333333333333",
+    "33333333333333333333333333333333",
+    "33333333333333333333333333333333",
+    "33333333333333333333333333333333",
+    "33333333333333333333333333333333",
+    "33333333333333333333333333333333",
+    "33333333333333333333333333333333",
+    "33333333333333333333333333333333",
+]
+
+pub fn reverse_world() -> World {
+    let w = World { width: 32, height: 24, guarded: true }
+    for row in 0..w.height {
+        for col in 0..w.width {
+            let letter = REV_LAND[row].byte(col)
+            w.biome.push(REV_LANDS[row].byte(col) - 48)
+            let g = match letter {
+                46 => FLOOR
+                35 => WALL
+                38 => CONCH
+                83 => SPIRE
+                67 => FLOOR
+                101 => EYELET
+                33 => CRIMSON_GATE
+                79 => SANCTUARY
+                _ => VOID
+            }
+            w.ground.push(g)
+            if letter == 67 { w.home = w.cell(col, row) }
+        }
+    }
+    // Clear placeholder wall at (15, 15) and place Hall 1 Sanctuary at (16, 15) on a clean walkable spur.
+    w.ground[w.cell(15, 15)] = VOID
+    w.ground[w.cell(16, 14)] = FLOOR
+    w.ground[w.cell(16, 15)] = SANCTUARY
+    // Reverse West Island: ensure (3, 8) Crimson Gate is the sole entry to (4, 8), (5, 8), Conch #10 at (5, 7), and Hall 3 plinth at (5, 10).
+    w.ground[w.cell(4, 7)] = WALL
+    w.ground[w.cell(5, 7)] = CONCH
+    w.ground[w.cell(4, 8)] = FLOOR
+    w.ground[w.cell(5, 8)] = FLOOR
+    w.ground[w.cell(6, 8)] = FLOOR
+    w.ground[w.cell(7, 8)] = WALL
+    w.ground[w.cell(4, 9)] = WALL
+    w.ground[w.cell(5, 9)] = FLOOR
+    w.ground[w.cell(6, 9)] = WALL
+    w.ground[w.cell(4, 10)] = WALL
+    w.ground[w.cell(5, 10)] = SANCTUARY
+    w.ground[w.cell(6, 10)] = WALL
+    // Conch #10 (voice 9) sits on Reverse West Island behind the Crimson Eyelet Gate.
+    w.conches.push(Conch { at: w.cell(REVERSE_CONCH_10.0, REVERSE_CONCH_10.1), voice: 9 })
+    w.index()
+    w
+}
+
+/// Multi-sheet Atlas engine owning Obverse (0) and Reverse (1) plus shared cross-sheet `ThroughState`.
+pub struct Atlas {
+    sheets: Vec<Journey>
+    active_sheet: u32 = 0
+    through: ThroughState = ThroughState {}
+}
+
+pub fn Atlas.begin() -> Atlas {
+    let a = Atlas { sheets: [Journey.begin(obverse_world()), Journey.begin(reverse_world())] }
+    a.sync_through()
+    a
+}
+
+pub fn Atlas.active(a: Atlas) -> Journey { a.sheets[a.active_sheet.to_u64()].clone() }
+
+/// Synchronizes `ThroughState.pin_flags` (Bit 0: Obverse Light Eyelet lit) and `freed_halls` (Bit 0: Reverse Hall 1 cleared).
+pub fn Atlas.sync_through(mut a: Atlas) {
+    let ob_light = a.sheets[0].world.glow(a.sheets[0].place)
+    let eyelet_lit = false
+    for i in 0..a.sheets[0].world.area() {
+        if a.sheets[0].world.ground[i] == EYELET && ob_light.lit[i] { eyelet_lit = true }
+    }
+    let pin: u32 = if eyelet_lit { 1 } else { 0 }
+    let hall1_cell = a.sheets[1].world.cell(REVERSE_HALL1_CELL.0, REVERSE_HALL1_CELL.1)
+    let hall1_total: u32 = 0
+    let hall1_awake: u32 = 0
+    for i in 0..a.sheets[1].world.stars.len() {
+        if a.sheets[1].world.stars[i].at == hall1_cell {
+            hall1_total += 1
+            if a.sheets[1].awake[i] { hall1_awake += 1 }
+        }
+    }
+    let freed: u32 = if hall1_total > 0 && hall1_awake == hall1_total { 1 } else { 0 }
+    a.through = ThroughState { pin_flags: pin, freed_halls: freed }
+    a.sheets[1].place.pin_flags = pin
+    a.sheets[1].shown.pin_flags = pin
+    for scene in mut a.sheets[1].scenes { scene.place.pin_flags = pin }
+}
+
+/// Whether turning the page to the Reverse is unlocked: Room XII (slot 11) awake AND total awake Obverse stars >= 24.
+pub fn Atlas.reverse_unlocked(a: Atlas) -> bool {
+    let awake_count: u32 = 0
+    for is in a.sheets[0].awake { if is { awake_count += 1 } }
+    a.sheets[0].room_twelve_awake() && awake_count >= REVERSE_UNLOCK_STARS
+}
+
+/// Exact Book-Turn vertical-crease mirror coordinate: `x' = (width - col) % width, y' = row`.
+pub fn Atlas.mirror_coord(a: Atlas, col: u64, row: u64) -> (u64, u64) {
+    let w = a.sheets[a.active_sheet.to_u64()].world.width
+    ((w - col % w) % w, row)
+}
+
+/// Checks whether flipping from the active sheet's current position lands on valid walkable ground on the opposite sheet.
+pub fn Atlas.can_flip(a: Atlas) -> (bool, u64, u64) {
+    let cur_idx = a.active_sheet.to_u64()
+    let dst_idx = 1 - cur_idx
+    let col = a.sheets[cur_idx].world.col(a.sheets[cur_idx].place.at)
+    let row = a.sheets[cur_idx].world.row(a.sheets[cur_idx].place.at)
+    let target = a.mirror_coord(col, row)
+    let dst_cell = a.sheets[dst_idx].world.cell(target.0, target.1)
+    let dst_light = a.sheets[dst_idx].world.glow(a.sheets[dst_idx].place)
+    let ok = a.sheets[dst_idx].world.allows(a.sheets[dst_idx].place, dst_light, CARTOGRAPHER, dst_cell) && dst_light.who[dst_cell] == NONE
+    (ok, target.0, target.1)
+}
+
+/// Executes a Book-Turn onto the opposite sheet if unlocked and landing ground is walkable.
+pub fn Atlas.flip(mut a: Atlas) -> bool {
+    a.sync_through()
+    if !a.reverse_unlocked() { return false }
+    let check = a.can_flip()
+    if !check.0 { return false }
+    let cur_idx = a.active_sheet.to_u64()
+    let dst_idx = 1 - cur_idx
+    a.sheets[cur_idx].hurry()
+    a.active_sheet = dst_idx.to_u32()
+    let dst_cell = a.sheets[dst_idx].world.cell(check.1, check.2)
+    a.sheets[dst_idx].place.at = dst_cell
+    a.sheets[dst_idx].shown = a.sheets[dst_idx].place.clone()
+    a.sheets[dst_idx].lifted = Hop { x: check.1.to_i32(), y: check.2.to_i32() }
+    a.sheets[dst_idx].scenes = []
+    a.sheets[dst_idx].elapsed = 0.0
+    a.sheets[dst_idx].look_round()
+    a.sheets[dst_idx].events |= FLIP_SHEET
+    a.sync_through()
+    true
+}

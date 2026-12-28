@@ -63,20 +63,24 @@ export function readRoom(bytes) {
   return draft;
 }
 
-/** A pack: `rooms` are { slot, file }, and `stars` { col, row, slot, land }. */
+/** A pack: `rooms` are { slot, file }, and `stars` { col, row, slot, land, sheet? }. */
 export function writePack(title, rooms, stars = []) {
   const name = words.encode(title), two = (n) => [n & 255, n >> 8];
-  // Stars that share a cell are the rooms of one Sanctuary, which only version 2 knows.
-  const clusters = new Set(stars.map(({ col, row }) => row * 256 + col)).size < stars.length;
-  const bytes = [80, 65, 67, 75, clusters ? 2 : 1, name.length, ...two(rooms.length), ...two(stars.length), ...name];
+  // Stars that share a cell use version 2; packs with any star on sheet > 0 use version 3 (6 bytes per star).
+  const multisheet = stars.some(({ sheet = 0 }) => sheet > 0);
+  const clusters = new Set(stars.map(({ col, row, sheet = 0 }) => `${sheet}:${row}:${col}`)).size < stars.length;
+  const bytes = [80, 65, 67, 75, multisheet ? 3 : clusters ? 2 : 1, name.length, ...two(rooms.length), ...two(stars.length), ...name];
   for (const { slot, file } of rooms) bytes.push(...two(slot), ...two(file.length), ...file);
-  for (const { col, row, slot, land } of stars) bytes.push(col, row, ...two(slot), land);
+  for (const { col, row, slot, land, sheet = 0 } of stars) {
+    bytes.push(col, row, ...two(slot), land);
+    if (multisheet) bytes.push(sheet);
+  }
   return Uint8Array.from([...bytes, ...seal(bytes)]);
 }
 
-/** The title of a pack that Blood has found to be good, its rooms as { slot, file }, and its stars as { col, row, slot, land }. */
+/** The title of a pack that Blood has found to be good, its rooms as { slot, file }, and its stars as { col, row, slot, land, sheet }. */
 export function readPack(bytes) {
-  const two = (at) => bytes[at] + bytes[at + 1] * 256, rooms = [];
+  const two = (at) => bytes[at] + bytes[at + 1] * 256, rooms = [], multisheet = bytes[4] === 3, starSize = multisheet ? 6 : 5;
   let at = 10 + bytes[5];
   const title = text.decode(bytes.subarray(10, at));
   for (let i = 0; i < two(6); i++) {
@@ -85,7 +89,7 @@ export function readPack(bytes) {
     at += 4 + long;
   }
   const stars = [];
-  for (let i = 0; i < two(8); i++, at += 5) stars.push({ col: bytes[at], row: bytes[at + 1], slot: two(at + 2), land: bytes[at + 4] });
+  for (let i = 0; i < two(8); i++, at += starSize) stars.push({ col: bytes[at], row: bytes[at + 1], slot: two(at + 2), land: bytes[at + 4], sheet: multisheet ? bytes[at + 5] : 0 });
   return { title, rooms, stars };
 }
 

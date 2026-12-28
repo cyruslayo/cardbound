@@ -74,7 +74,7 @@ for (const name of targetsNames) {
     return { ...source, file, code, par, secret, states, dead, ablationResults };
   });
 
-  const pack = writePack(PACK_TITLES[name] ?? name, rooms, rooms.filter(({ star }) => star).map(({ star, slot }) => ({ ...star, slot })));
+  const pack = writePack(PACK_TITLES[name] ?? name, rooms, rooms.filter(({ star }) => star).map(({ star, slot, sheet = 0 }) => ({ ...star, slot, sheet: star.sheet ?? sheet })));
   const fault = blood.folded_pack_fault(...give(pack));
   if (fault) fail(`Blood refuses the pack: fault ${fault & 255}, in room or star ${fault >> 8}`);
 

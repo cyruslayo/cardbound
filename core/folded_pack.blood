@@ -23,10 +23,10 @@ pub const FAULT_CODE: u32 = 40
 
 // ---- The pack ----
 //
-//   "PACK", version (2 if stars share a cell, and else 1), length of the title, how many rooms, how many stars             4 + 1 + 1 + 2 + 2 bytes
+//   "PACK", version (1 plain, 2 if stars share a cell, 3 if any star targets another sheet), length of the title, how many rooms, how many stars   4 + 1 + 1 + 2 + 2 bytes
 //   the title in UTF-8
 //   each room: its slot, the length of its file, the file as in `folded_format.blood`  2 + 2 + length
-//   each star: col, row, the slot of its room, its land (4 where lands meet)           1 + 1 + 2 + 1
+//   each star: col, row, the slot of its room, its land (4 where lands meet), [sheet in v3]  1 + 1 + 2 + 1 (+ 1 in v3)
 //   Fletcher's checksum of all that                                                    2 bytes
 //
 // Stars that share a cell are the rooms of one Sanctuary.
@@ -42,7 +42,7 @@ pub struct Entry { slot: u32 = 0, from: u64 = 0, long: u64 = 0 }
 
 /// A star that a pack would like to have on the overworld.
 @derive(Copy, Eq)
-pub struct Binding { col: u8 = 0, row: u8 = 0, slot: u32 = 0, land: u8 = NO_LAND }
+pub struct Binding { col: u8 = 0, row: u8 = 0, slot: u32 = 0, land: u8 = NO_LAND, sheet: u8 = 0 }
 
 pub struct Pack {
     title: str = ""
@@ -59,8 +59,10 @@ priv fn bad_pack(fault: u32, which: u64) -> Pack { Pack { fault, which: which.to
 pub fn read_pack(data: [u8]) -> Pack {
     if data.len() < PACK_HEAD + 2 { return bad_pack(FAULT_PACK_SHORT, 0) }
     for i in 0..4u64 { if data[i] != PACK_MAGIC[i] { return bad_pack(FAULT_PACK_MAGIC, 0) } }
-    let clusters = data[4] == 2
-    if data[4] != 1 && !clusters { return bad_pack(FAULT_PACK_VERSION, 0) }
+    let version = data[4]
+    let clusters = version == 2 || version == 3
+    let multisheet = version == 3
+    if version < 1 || version > 3 { return bad_pack(FAULT_PACK_VERSION, 0) }
     let body = data.len() - 2
     if checksum(data, body).to_u64() != take(data, body) { return bad_pack(FAULT_PACK_CHECKSUM, 0) }
     let title_length = data[5].to_u64()
@@ -92,20 +94,26 @@ pub fn read_pack(data: [u8]) -> Pack {
         at += long
     }
     let shared = false
-    if at + stars * 5 != body { return bad_pack(FAULT_PACK_LENGTH, 0) }
+    let any_reverse = false
+    let star_bytes: u64 = if multisheet { 6 } else { 5 }
+    if at + stars * star_bytes != body { return bad_pack(FAULT_PACK_LENGTH, 0) }
     for i in 0..stars {
-        let star = Binding { col: data[at], row: data[at + 1], slot: take(data, at + 2).to_u32(), land: data[at + 4] }
+        let sheet: u8 = if multisheet { data[at + 5] } else { 0 }
+        if sheet > 1 { return bad_pack(FAULT_PACK_STAR, i) }
+        if sheet > 0 { any_reverse = true }
+        let star = Binding { col: data[at], row: data[at + 1], slot: take(data, at + 2).to_u32(), land: data[at + 4], sheet }
         if star.slot >= SLOTS || !taken[star.slot.to_u64()] || star.land > NO_LAND { return bad_pack(FAULT_PACK_STAR, i) }
         for other in pack.stars {
-            let same = other.col == star.col && other.row == star.row
+            let same = other.sheet == star.sheet && other.col == star.col && other.row == star.row
             if other.slot == star.slot || (same && !clusters) { return bad_pack(FAULT_PACK_STAR, i) }
             if same { shared = true }
         }
         pack.stars.push(star)
-        at += 5
+        at += star_bytes
     }
-    // A pack has only one file.
-    if clusters != shared { return bad_pack(FAULT_PACK_VERSION, 0) }
+    // A pack has only one canonical version.
+    if multisheet && !any_reverse { return bad_pack(FAULT_PACK_VERSION, 0) }
+    if !multisheet && (version == 2) != shared { return bad_pack(FAULT_PACK_VERSION, 0) }
     pack
 }
 
@@ -114,8 +122,12 @@ pub fn write_pack(title: str, slots: [u32], files: Vec<Vec<u8>>, stars: [Binding
     let out: Vec<u8> = []
     for byte in PACK_MAGIC { out.push(byte) }
     let shared = false
-    for i in 0..stars.len() { for k in 0..i { if stars[i].col == stars[k].col && stars[i].row == stars[k].row { shared = true } } }
-    out.push(if shared { 2 } else { 1 })
+    let any_reverse = false
+    for i in 0..stars.len() {
+        if stars[i].sheet > 0 { any_reverse = true }
+        for k in 0..i { if stars[i].sheet == stars[k].sheet && stars[i].col == stars[k].col && stars[i].row == stars[k].row { shared = true } }
+    }
+    out.push(if any_reverse { 3 } else if shared { 2 } else { 1 })
     out.push(title.len().to_u8())
     put(mut out, files.len())
     put(mut out, stars.len())
@@ -130,6 +142,7 @@ pub fn write_pack(title: str, slots: [u32], files: Vec<Vec<u8>>, stars: [Binding
         out.push(star.row)
         put(mut out, star.slot.to_u64())
         out.push(star.land)
+        if any_reverse { out.push(star.sheet) }
     }
     let sum = checksum(out, out.len()).to_u64()
     put(mut out, sum)
