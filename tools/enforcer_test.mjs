@@ -20,18 +20,18 @@ const reledger = (change) => (home) => { const path = join(home, "tools/quaranti
 const fakeFold = (room) => ({ ...room, front: room.front.map((row) => `${row}__`), lands: Array.isArray(room.lands) ? room.lands.map((row) => `${row}11`) : room.lands, fold: { side: "right", back: room.front.map(() => "_"), lands: 1 } });
 
 const TRIALS = [
-  ["all is as it is written down", [], ["--all", "--check"], 0, /^51 clean \/ 12 quarantined for Recovery Pass 2-3$/m],
+  ["all is as it is written down", [], ["--all", "--check"], 0, /^57 clean \/ 6 quarantined for Recovery Pass 2-3$/m],
   ["--strict, while there is a quarantine", [], ["--all", "--strict"], 1, /--strict: V, VI, /],
   ["a flap that does nothing", [redraw(14, fakeFold)], ["--all", "--check"], 1, /XV "Crossed Spectrum" fails: UNUSED_MECHANIC \(fold\)/],
   ["the same, sworn to in the drawing", [redraw(14, (room) => ({ ...fakeFold(room), ablations: ["fold"] }))], ["--all", "--check"], 1, /XV .* fails: UNUSED_MECHANIC \(fold\)/],
   ["the same, when it is built and not only checked", [redraw(14, fakeFold)], ["constellation_01", "--no-tests"], 1, /XV .* fails: UNUSED_MECHANIC \(fold\)[^]*Nothing was written/],
-  ["ablations dropped from a drawing, out of quarantine", [redraw(41, ({ ablations, ...room }) => room), reledger((rooms) => delete rooms.XLII)], ["--all", "--check"], 1, /XLII .* fails: DEAD_END_CAP/],
+  ["ablations dropped from a drawing, out of quarantine", [redraw(32, ({ ablations, ...room }) => room), reledger((rooms) => delete rooms.XXXIII)], ["--all", "--check"], 1, /XXXIII .* fails: UNUSED_MECHANIC/],
   ["an ablation that is not true", [redraw(14, (room) => ({ ...room, ablations: ["silver"] }))], ["--all", "--check"], 1, /claimed ablation "silver" is NOT strictly required/],
   ["a flap that erases the exit", [redraw(14, (room) => ({ ...room, front: room.front.map((r) => `${r}__`), lands: Array.isArray(room.lands) ? room.lands.map((r) => `${r}11`) : room.lands, fold: { side: "right", back: room.front.map(() => "____"), lands: 1 } }))], ["--all", "--check"], 1, /XV .* fails: .*EXIT_ERASED_BY_FOLD/],
   ["a copy of an earlier room", [(home) => redraw(28, (room) => ({ ...read(find(home, 14)), numeral: room.numeral, slot: room.slot, title: "Quite New", star: room.star }))(home)], ["--all", "--check"], 1, /XXIX "Quite New" fails: CLONE_GROUP \(XV\)/],
   ["a sound room in quarantine", [reledger((rooms) => { rooms.XV = { ...rooms.V }; })], ["--all", "--check"], 1, /XV .* is mended: take it out of tools\/quarantine\.json/],
-  ["another bad board in a quarantined slot", [redraw(45, (room) => ({ ...room, title: "Swapped" }))], ["--all", "--check"], 1, /XLVI "Swapped" is not the board that was put in quarantine/],
-  ["a defect left out of the ledger", [reledger((rooms) => { delete rooms.XLVI.defects.DEAD_END_CAP; })], ["--all", "--check"], 1, /XLVI .* has other defects than the ledger says/],
+  ["another bad board in a quarantined slot", [redraw(16, (room) => ({ ...room, title: "Swapped" }))], ["--all", "--check"], 1, /XVII "Swapped" is not the board that was put in quarantine/],
+  ["a defect left out of the ledger", [reledger((rooms) => { delete rooms.XXXIII.defects.UNUSED_MECHANIC; })], ["--all", "--check"], 1, /XXXIII .* has other defects than the ledger says/],
   ["dead ends without a word as to why", [redraw(44, ({ dead_end_note, ...room }) => room)], ["--all", "--check"], 1, /XLV .* fails: DEAD_END_CAP \(\d+ and only 0 signed for\)/],
 ];
 

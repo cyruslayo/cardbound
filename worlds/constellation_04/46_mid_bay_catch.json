@@ -4,25 +4,21 @@
   "title": "Mid-Bay Catch",
   "sanctuary": "tidal",
   "epiphany": "Hover the Glass Wraith over open turquoise sea to catch a skipping Gold Boulder mid-bay as a new stepping stone.",
-  "allowed_dead_ends": 2000,
-  "dead_end_note": "If the Gold Boulder is skipped across open sea before the Glass Wraith hovers in mid-bay to brake it, it sinks out of reach with no Mason to dredge it; the miss is immediately visible and undoable with Z.",
+  "allowed_dead_ends": 80,
+  "dead_end_note": "If the Gold Boulder is skipped into the bay before the Glass Wraith hovers at the far tile to brake it, it sinks one tile past the pier with no Mason to dredge it; immediately visible and undoable with Z.",
   "front": [
-    "___@X@____",
-    "___@.@____",
-    "__~~.~~~~~",
-    ".CO.~~~~o_",
-    ".w~.~~~~__",
-    "__~~~~~___",
-    "__________"
+    "____@X@_",
+    "____@.@_",
+    ".CO..~~@",
+    "_w.~~~~@",
+    "________"
   ],
   "lands": [
-    "0000000000",
-    "0000000000",
-    "3333333333",
-    "0000333333",
-    "0330333333",
-    "3333333333",
-    "3333333333"
+    "00000000",
+    "00000000",
+    "00000330",
+    "00033330",
+    "33333333"
   ],
   "ablations": ["wraith", "boulders", "braking"],
   "star": {

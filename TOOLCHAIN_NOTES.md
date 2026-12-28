@@ -1096,6 +1096,19 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 - **Enforcer & Blood proof:** `node tools/build_pack.mjs --all --check` passes (`45 clean / 18 quarantined`), `node tools/enforcer_test.mjs` passes (`13/13`), `blood check` & `blood lint` (`0` findings), uncached `BLOOD_NO_VERDICT_CACHE=1 blood test` passes `566/566` (`0` cached skips, `0` failures; 3 `VI` tests needed isolated rerun at `60s` timeout due to parallel CPU load). `constellation_05.foldpack` is `1,376` bytes; `constellation_01`–`04` and `web/cardbound.wasm` are untouched.
 - **Browser QA:** Bumped `?v=40` -> `?v=41` in `web/index.html` and `web/studio.html`. Isolated headless Edge E2E (port `8142`, temp profile) solved all 6 rooms live at exact Par (`9, 9, 11, 19, 14, 16`), captured and inspected all 12 Diorama + Overhead (`V`) screenshots, and verified `0` console/page errors across `index.html`, `studio.html`, and `classic.html`.
 
+### Recovery Pass 3A (`fe35748`) & Recovery Pass 3B (Wave 4 Quarantine Cleanup)
+
+- **Pass 3A (`fe35748`):** Cleared 6 quarantined rooms (Obverse Sanctuary/seam rooms) and brought `tools/quarantine.json` from `18` down to `12` (`51 clean / 12 quarantined`), bumping cache queries to `?v=42`.
+- **Pass 3B (Wave 4 `XLII`, `XLVI`–`L`, slots `41, 45, 46, 47, 48, 49`):** Hand-rebuilt/tightened all 6 remaining quarantined Wave 4 rooms to clear `constellation_04.foldpack` to **12/12 clean** (`1,388` -> `1,335` bytes) and cut `tools/quarantine.json` from `12` down to `6` (`57 clean / 6 quarantined`):
+  - `XLII` (*Still Violet*): Par `9` -> `8`, States `1174` -> `23`, Dead Ends `96.2%` -> `0.0%` (`violet`, `silver`).
+  - `XLVI` (*Mid-Bay Catch*): Par `11` -> `12`, States `1043` -> `326`, Dead Ends `51.8%` -> `23.9%` (`wraith`, `boulders`, `braking`).
+  - `XLVII` (*Dredge and Anchor*): Par `13` -> `10`, States `2280` -> `1286`, Dead Ends `54.7%` -> `15.5%` (`mason`, `wraith`, `boulders`, `dredging`, `braking`).
+  - `XLVIII` (*Weight of a Shadow*): Par `4` -> `7`, States `701` -> `1330`, Dead Ends `0.0%` (`wraith`, `echo`, `violet`).
+  - `XLIX` (*Twin Strength*): Par `5` -> `6`, States `16` -> `41`, Dead Ends `0.0%` (`mason`, `echo`, `chain`).
+  - `L` (*Sinking Shade*): Par `16` -> `11`, States `62` -> `27`, Dead Ends `37.1%` -> `0.0%` (`gold`, `boulders`).
+- **Enforcer & Blood proof:** `node tools/build_pack.mjs --all --check` passes (`57 clean / 6 quarantined`), `node tools/enforcer_test.mjs` passes (`13/13`), `blood check` & `blood lint` (`0` findings), uncached `BLOOD_NO_VERDICT_CACHE=1 blood test` passes `566/566` (`559` initial + `7/7` heavy `VI`/`Recovery 1`/referee tests at `90s` timeout, `0` logic failures, `0` cached skips).
+- **Browser QA:** Bumped `?v=42` -> `?v=43` in `web/index.html` and `web/studio.html`. Isolated headless Edge E2E (port `8143`, D3D11, temp profile) solved all 6 rooms live at exact Par (`8, 12, 10, 7, 6, 11`, `winKind: 1`), visually verified all 12 Diorama + Overhead (`V`) screenshots, verified `studio.html?v=43` (`64` select options) and `classic.html`, with `0` console/page/WebGL errors.
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.

@@ -8,12 +8,6 @@
     "XVII": { "title": "Double Reflection", "board": "ebf83e55bcb00eb8", "defects": {"CLONE_GROUP": ["VII"]} },
     "XXIII": { "title": "Sunken Heritage", "board": "c4716c8392ce650d", "defects": {"UNUSED_MECHANIC": ["rafts"]} },
     "XXXIII": { "title": "Floating Refraction", "board": "6450bb5df8e0c310", "defects": {"UNUSED_MECHANIC": ["currents"]} },
-    "XXXVII": { "title": "Shoal Relay", "board": "0272e6689c407d79", "defects": {"UNUSED_MECHANIC": ["currents"]} },
-    "XLII": { "title": "Still Violet", "board": "d7c6072490da9099", "defects": {"DEAD_END_CAP": ["1129 of 1174"]} },
-    "XLVI": { "title": "Mid-Bay Catch", "board": "bb838ea59a9eb36c", "defects": {"DEAD_END_CAP": ["540 of 1043"]} },
-    "XLVII": { "title": "Dredge and Anchor", "board": "32cd89c0d83a3b38", "defects": {"DEAD_END_CAP": ["1248 of 2280"]} },
-    "XLVIII": { "title": "Weight of a Shadow", "board": "e9118449aaba6a7d", "defects": {"TRIVIAL": ["par 4, 701 states"]} },
-    "XLIX": { "title": "Twin Strength", "board": "329db215b426437a", "defects": {"TRIVIAL": ["par 5, 16 states"]} },
-    "L": { "title": "Sinking Shade", "board": "c0725617d259f290", "defects": {"DEAD_END_CAP": ["23 of 62"]} }
+    "XXXVII": { "title": "Shoal Relay", "board": "0272e6689c407d79", "defects": {"UNUSED_MECHANIC": ["currents"]} }
   }
 }

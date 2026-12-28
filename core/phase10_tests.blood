@@ -4,8 +4,8 @@ namespace cardbound.folded
 
 const WAVE_4: u64 = 12
 const FIRST_OF_WAVE_4: u32 = 39
-const WAVE_4_PARS: [u32; 12] = [11, 6, 9, 7, 11, 15, 11, 13, 4, 5, 16, 11]
-const WAVE_4_DEAD: [u64; 12] = [0, 0, 1129, 0, 0, 16, 540, 1248, 0, 0, 23, 0]
+const WAVE_4_PARS: [u32; 12] = [11, 6, 8, 7, 11, 15, 12, 10, 7, 6, 11, 11]
+const WAVE_4_DEAD: [u64; 12] = [0, 0, 0, 0, 0, 16, 78, 199, 0, 0, 0, 0]
 
 fn wave_4_file(i: u64) -> Vec<u8> {
     let data = constellation_04()

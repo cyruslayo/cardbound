@@ -2,7 +2,7 @@
 
 # Cardbound: The Folded Atlas — Epiphany Ledger
 
-- **Total Rooms:** 63 (51 clean / 12 quarantined)
+- **Total Rooms:** 63 (57 clean / 6 quarantined)
 
 | Numeral | Title | Sheet/Sanctuary | Companions | Mechanics | Par | States | Dead Ends | Epiphany / Core Idea | Status |
 | --- | --- | --- | --- | --- | --- | ---: | ---: | --- | --- |
@@ -47,15 +47,15 @@
 | XXXIX | The Zero Seam | Obverse / antipode | Vesper, Mason, Wraith | fold, mason, wraith, emerald, prisms, echo, rafts | 16 | 557 | 0 (0.0%) | Where all four realms converge into one crossroads: fold the Paper Citadel seam to link your island, dispatch the Iron Mason to weigh the Citadel plate, awaken your Mirror-Echo to press the Archipelago plate across the bolted glass, glide the Glass Wraith over open water to anchor the prism-loaded Drift-Raft beneath the Emerald beam, and step through the vaulted seam into the Unfolded Dawn. | CLEAN |
 | XL | Erased by Paper | Obverse / paper | Vesper | fold, emerald | 11 | 42 | 0 (0.0%) | I need the wall here for the green beam's phase lane before the fold, and erased by paper afterward. | CLEAN |
 | XLI | Iron Through Green | Obverse / paper | Vesper, Mason | mason, emerald | 6 | 25 | 0 (0.0%) | The Iron Mason's 4-block chain-push slides right through an Emerald-bathed wall. | CLEAN |
-| XLII | Still Violet | Obverse / prism | Vesper | violet, silver | 9 | 1174 | 1129 (96.2%) | Bouncing a Violet beam straight back onto itself cancels the throw and turns a launch lane into safe floor — until silver carries me past it. | QUARANTINED (DEAD_END_CAP) |
+| XLII | Still Violet | Obverse / prism | Vesper | violet, silver | 8 | 23 | 0 (0.0%) | Bouncing a Violet beam straight back onto itself cancels the throw and turns a launch lane into safe floor — until silver carries me past it. | CLEAN |
 | XLIII | Heavy Sky | Obverse / prism | Vesper, Mason | mason, violet | 7 | 24 | 0 (0.0%) | Launch the heavy Iron Mason across a sky chasm straight onto an isolated plate and push lane. | CLEAN |
 | XLIV | Parted Reflections | Obverse / mirror | Vesper | silver, echo | 11 | 28 | 0 (0.0%) | Both silver and amethyst glass in one court — I must let my Echo go before silver will carry me across. | CLEAN |
 | XLV | Thrown Shadow | Obverse / mirror | Vesper | violet, echo | 15 | 117 | 16 (13.7%) | Violet light throws only my reflection across the brink while I stay put, locking us out of step for good. | CLEAN |
-| XLVI | Mid-Bay Catch | Obverse / tidal | Vesper, Wraith | wraith, boulders | 11 | 1043 | 540 (51.8%) | Hover the Glass Wraith over open turquoise sea to catch a skipping Gold Boulder mid-bay as a new stepping stone. | QUARANTINED (DEAD_END_CAP) |
-| XLVII | Dredge and Anchor | Obverse / tidal | Vesper, Mason, Wraith | mason, wraith, boulders | 13 | 2280 | 1248 (54.7%) | The Iron Mason fires a sunken boulder onward underwater while the hovering Glass Wraith picks the exact open-water tile where it stops. | QUARANTINED (DEAD_END_CAP) |
-| XLVIII | Weight of a Shadow | Obverse / seam_east | Vesper, Wraith | wraith, violet, echo | 4 | 701 | 0 (0.0%) | The Glass Wraith weighs nothing on a plate — yet its own Mirror-Echo holds the Gilded Gate open. | QUARANTINED (TRIVIAL) |
-| XLIX | Twin Strength | Obverse / seam_east | Vesper, Mason | mason, echo | 5 | 16 | 0 (0.0%) | The Iron Mason's Mirror-Echo inherits his 4-stone chain push across an unreachable island. | QUARANTINED (TRIVIAL) |
-| L | Sinking Shade | Obverse / seam_north | Vesper | gold, boulders | 16 | 62 | 23 (37.1%) | A dry Gold Boulder shades a Shadow Seal to hold the Umbral Door open — until it skips into water and lets the sunlight through. | QUARANTINED (DEAD_END_CAP) |
+| XLVI | Mid-Bay Catch | Obverse / tidal | Vesper, Wraith | wraith, boulders | 12 | 326 | 78 (23.9%) | Hover the Glass Wraith over open turquoise sea to catch a skipping Gold Boulder mid-bay as a new stepping stone. | CLEAN |
+| XLVII | Dredge and Anchor | Obverse / tidal | Vesper, Mason, Wraith | mason, wraith, boulders | 10 | 1286 | 199 (15.5%) | The Iron Mason fires a sunken boulder onward underwater while the hovering Glass Wraith picks the exact open-water tile where it stops. | CLEAN |
+| XLVIII | Weight of a Shadow | Obverse / seam_east | Vesper, Wraith | wraith, violet, echo | 7 | 1330 | 0 (0.0%) | The Glass Wraith weighs nothing on a plate — yet its own Mirror-Echo holds the Gilded Gate open. | CLEAN |
+| XLIX | Twin Strength | Obverse / seam_east | Vesper, Mason | mason, echo | 6 | 41 | 0 (0.0%) | The Iron Mason's Mirror-Echo inherits his 4-stone chain push across an unreachable island. | CLEAN |
+| L | Sinking Shade | Obverse / seam_north | Vesper | gold, boulders | 11 | 27 | 0 (0.0%) | A dry Gold Boulder shades a Shadow Seal to hold the Umbral Door open — until it skips into water and lets the sunlight through. | CLEAN |
 | LI | The Threefold Hem | Obverse / seam_north | Vesper, Mason, Wraith | fold, mason, wraith, emerald, violet, echo | 11 | 940 | 0 (0.0%) | Fold the hem to erase the gatehouse wall, push iron through green light with the Mason onto one plate, and summon the Wraith's silver Echo onto the other so Violet light launches Vesper into the Exit. | CLEAN |
 | LII | Two Duties of Stone | Obverse / The Paper Sanctuary | Vesper | fold, gold | 15 | 52 | 10 (19.2%) | Cross the sunlit Mist to push the stone off the landing onto the plate, then fold the Citadel flap to bury the Shadow Seal in darkness. | CLEAN |
 | LIII | Doubled Noon | Obverse / The Prism Sanctuary | Vesper | gold, silver | 10 | 30 | 9 (30.0%) | Push the Silver Standing Mirror into the Gold beam to double its noon light across the Mist while shading the Shadow Seal behind it, then reflect across the water through the open Umbral Door. | CLEAN |
