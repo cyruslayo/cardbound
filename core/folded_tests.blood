@@ -79,8 +79,8 @@ test "I: par, no dead end, steady light" { judge(0, 21, 1518) }
 test "II: par, no dead end, steady light" { judge(1, 22, 4195) }
 test "III: par, no dead end, steady light" { judge(2, 23, 107) }
 test "IV: par, no dead end, steady light" { judge(3, 21, 106) }
-test "V: par, no dead end, steady light" { judge(4, 16, 1527) }
-test "VI: par, no dead end, steady light" { judge(5, 27, 69326) }
+test "V: par, no dead end, steady light" { judge(4, 16, 1442) }
+test "VI: par, no dead end, steady light" { judge(5, 27, 68600) }
 
 test "the author's own way through each room works" {
     author(0, "M> ^^^^ >> vv > C> ^^ >> vvv > vv", 21)
@@ -118,8 +118,9 @@ test "IV needs both kinds of flight, and emerald across violet" {
     assert !without(3, Laws { colours: all_but(VIOLET) })
 }
 
-test "V needs crimson, the mirror, the Cartographer's shadow and the Wraith" {
+test "V needs crimson, gold, the mirror, the Cartographer's shadow and the Wraith" {
     assert !without(4, Laws { colours: all_but(CRIMSON) })
+    assert !without(4, Laws { colours: all_but(GOLD) })
     assert !without(4, Laws { cartographer_shades: false })
     assert !without(4, Laws { colours: all_but(VIOLET) })
     assert !with_stuck(4, MIRROR_SLASH, MIRROR_BACK)
@@ -129,7 +130,6 @@ test "V needs crimson, the mirror, the Cartographer's shadow and the Wraith" {
 // Each of these visits every state of its own, so they are apart, and run side by side.
 test "VI needs the fold" { assert !without(5, Laws { folding: false }) }
 test "VI needs the Mason's weight" { assert !without(5, Laws { mason_weighs: false }) }
-test "VI needs the Mason's shadow" { assert !without(5, Laws { mason_shades: false }) }
 test "VI needs the Wraith" { assert !without_companion(5, WRAITH) }
 test "VI needs emerald" { assert !without(5, Laws { colours: all_but(EMERALD) }) }
 test "VI needs violet" { assert !without(5, Laws { colours: all_but(VIOLET) }) }
@@ -152,7 +152,7 @@ fn same_room(a: Room, b: Room) -> bool {
 }
 
 test "every room comes back from its file as it was, at its known size" {
-    let sizes: [u64; 6] = [78, 100, 89, 93, 111, 140]
+    let sizes: [u64; 6] = [78, 100, 89, 93, 111, 137]
     for id in 0..ROOMS {
         let file = room_file(id)
         assert file.len() == sizes[id.to_u64()]

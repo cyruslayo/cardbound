@@ -159,8 +159,8 @@ pub fn drawn(id: u32) -> Room {
         4 => {
             let room = draw("Sun, Shadow, Crimson", 0, [
                 "___Xu....",
-                "_@s_....W",
-                "____..__m",
+                "_@s_.m..W",
+                "_____.__m",
                 "._.__.~~.",
                 "_@!..@...",
                 "____.C...",
@@ -174,11 +174,11 @@ pub fn drawn(id: u32) -> Room {
         5 => {
             let room = draw("The Stitched Border", 5, [
                 "__..___.=X",
-                "....._@u__",
+                "....._@=__",
                 ".#..#__.~.",
                 "..C.M___w.",
                 "..........",
-                ".#..#__sp.",
+                ".#..#___p.",
                 "__.._____.",
             ])
             room.hinge(LEFT_FLAP, CITADEL, [
@@ -191,7 +191,6 @@ pub fn drawn(id: u32) -> Room {
                 ".N.",
             ])
             room.light_up(Lamp { col: 3, row: 2, colour: VIOLET, dir: EAST, back: true })
-            room.light_up(Lamp { col: 9, row: 5, colour: GOLD, dir: WEST })
             room.light_up(Lamp { col: 9, row: 6, colour: EMERALD, dir: WEST })
             room
         }
