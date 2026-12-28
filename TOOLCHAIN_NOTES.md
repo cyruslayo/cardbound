@@ -1125,6 +1125,16 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 - **Verification:** `node tools/build_pack.mjs --all --strict` exits **`0`** (**`63 clean / 0 quarantined`**); `node tools/enforcer_test.mjs` passes **`14 of 14 hold`**; `blood check` & `blood lint` (`0` findings); serial uncached `BLOOD_NO_VERDICT_CACHE=1 blood test` passes **`565/565`** (`0` cached skips, `0` timeouts, `0` failures).
 - **Browser QA:** Bumped `?v=43` -> `?v=44` in `web/index.html` and `web/studio.html`. Isolated headless Edge QA (ports `8144`/`8145`, D3D11, temp profile) verified real `M` Tapestry Map open (`<section id="atlas-map">`, `31` buttons), exact-Par live solves for all 6 rooms (`winKind: 1`) + `XXIII` Secret Obelisk (`18`, `winKind: 2`), visually inspected all 12 Diorama + Overhead (`V`) screenshots, ran real Studio `#check-ablations` worker checks on `XVII` & `XXXVII` (`REQUIRED` badges), verified `v2` save (`version: 2`, `438` B) & `classic.html`, with `0` console/page errors.
 
+### UX Polish Pass (`folded-atlas-ux-polish`, `?v=45`) — Toast Queue & Blocked-Fold Feedback
+
+- **Zero WASM/rule churn:** `core/`, `worlds/`, `web/packs/`, `tools/`, `web/cardbound.wasm`, and `classic.html` untouched; `node tools/build_pack.mjs --all --strict` remains **`63 clean / 0 quarantined`** (`exit 0`), `node tools/enforcer_test.mjs` passes **`14 of 14 hold`**.
+- **Single-Banner FIFO Unlock Toast Queue (`web/index.html`, `web/folded.js`):** Replaced vertical stacking (`fresh.join(" ")`) with a strictly single-banner FIFO queue featuring deduplication, `#notice-count` pill (`+N more`), hover/focus pause, `5.5s` idle / `3.8s` queued auto-advance, and `glimpse.notify` / `glimpse.notices`. Verified visually at `1280×800`, `390×844`, and `360×740` (`0` clipping, `0` overlap).
+- **Blocked-Fold Feedback (`web/audio.js`, `web/gl_folded.js`, `web/room_play.js`, `web/folded.js`, `web/studio.html`, `web/studio.js`):**
+  - Audio: `DEEDS.PINNED` reuses `playPageSnap` (`OfflineAudioContext`: peak `0.1111` / `-19.08 dBFS`, `0` clips, `<= 2200 Hz`).
+  - Visual: `Stage.pulseCrease()` applies a `180 ms` resisted-flap tug and hinge-seam glow patches (`this.patches`, zero extra render passes).
+  - Reason cue: `foldBlockReason(room, state)` emits exact self-clearing `2.2s` `#hint` cues (companion on hinge vs. prop blocking vs. generic fallback), debounced at `250 ms` across both `index.html` and `studio.html`.
+- **QA:** Isolated headless Edge D3D11 (ports `8147`/`8148`, temp profile): toast queue dedup & advance passed, `LXIII` blocked fold (`moves: 0, folded: 0`, `"Step clear of the hinged paper to fold."`) + valid fold in `LVIII` + non-fold silence in `I` passed, `classic.html` loaded cleanly, `0` console/page errors.
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.

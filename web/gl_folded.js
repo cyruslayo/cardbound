@@ -381,6 +381,7 @@ class Stage {
   #prevProps = [];
   #pushHold = [0, 0, 0];
   #launchFlashes = [];
+  #creasePulse = 0;
   /** The light in each cell, as the shader reads it, eased so that nothing blinks. */
   cells = new Uint8Array(16 * 12 * 4);
   #light = new Float32Array(16 * 12 * 4);
@@ -405,6 +406,7 @@ class Stage {
     this.#prevProps = [];
     this.#pushHold = [0, 0, 0];
     this.#launchFlashes = [];
+    this.#creasePulse = 0;
     const dom = island.biome ?? 0;
     this.waterMood = [...BIOME_WATER[dom]];
     this.skyMood = island.hasObelisk && !this.obeliskClaimed ? [...OBELISK_SKY] : [...BIOME_SKY[dom]];
@@ -442,9 +444,16 @@ class Stage {
     return state[at] ? [state[at + 1] - half[0], 0.36 + state[at + 3], state[at + 2] - half[1]] : null;
   }
 
+  /** Triggers a brief (~180 ms) resisted-crease shudder and seam glow when a fold is blocked. */
+  pulseCrease() { this.#creasePulse = 180; }
+
   /** `state` and `shores` are what Blood writes with `folded_read_state` and `folded_read_shores`. */
   pose(state, ms, time, shores) {
-    const { island, parts } = this, { half, width, height } = island, fold = state[0], folded = state[13] === 1, groups = island.place(fold);
+    const { island, parts } = this, { half, width, height } = island, fold = state[0], folded = state[13] === 1;
+    if (this.#creasePulse > 0) this.#creasePulse = Math.max(0, this.#creasePulse - ms);
+    const pulse = this.#creasePulse > 0 && island.foldMode ? Math.sin((this.#creasePulse / 180) * Math.PI) : 0;
+    const tug = pulse && !this.still ? pulse * 0.028 * (folded ? -1 : 1) : 0;
+    const groups = island.place(Math.min(Math.max(fold + tug, 0), 1));
     const ease = (speed) => (this.still ? 1 : 1 - Math.exp(-ms / speed));
     const items = (this.items = []), ghosts = (this.ghosts = []);
     this.beams = [];
@@ -636,6 +645,11 @@ class Stage {
 
     for (const [cell, strength] of [[this.hover, 0.55], [this.target, 1]]) {
       if (cell) this.patches.push({ at: [cell.col - half[0], Math.max(this.level(cell.col, cell.row, folded), this.#footing(cell.col, cell.row, folded) - (isWet(island.floorAt(cell.col, cell.row, folded)) && this.#footing(cell.col, cell.row, folded) === this.ground(cell.col, folded) ? 9 : 0)) + (island.floorAt(cell.col, cell.row, folded) === WALL ? 0.62 : 0.035), cell.row - half[1]], size: 0.5, kind: 1, look: [1.3, 1.05, 0.55, strength] });
+    }
+    if (pulse > 0) {
+      for (let row = 0; row < height; row++) {
+        this.patches.push({ at: [island.hinge, 0.045, row - half[1]], size: 0.42 + pulse * 0.14, kind: 6, seed: row * 1.1, look: [1.25, 0.85, 0.25, 0.72 * pulse] });
+      }
     }
     for (const { col, row, group, secret } of island.columns) {
       const own = groups[group];

@@ -68,6 +68,24 @@ export function codes({ blood, alloc, give }) {
 /** The name of the lands that a room lies in. */
 export const nameLands = (lands) => (lands.length > 3 ? "Four Lands" : lands.length > 1 ? lands.map((land) => LANDS[land]?.split(" ")[1]).join(" × ") : LANDS[lands[0]] ?? "Uncharted");
 
+/** Explains why a hinged room refused to fold, matching core/folded_rules.blood Room.turn_flap & Room.pins. */
+export function foldBlockReason(room, state) {
+  if (!room?.foldMode) return null;
+  const folded = state[1] === 1, left = room.foldMode === 1;
+  const onFlap = (col) => (left ? col < room.flap : col >= room.width - room.flap);
+  const onLanding = (col) => !onFlap(col) && (left ? col < room.flap * 2 : col >= room.width - room.flap * 2);
+  const pins = (col) => onLanding(col) || (!folded && onFlap(col));
+  for (let i = 0; i < 3; i++) {
+    if (state[16 + i * 6] === 1 && pins(Math.round(state[17 + i * 6]))) return "Step clear of the hinged paper to fold.";
+  }
+  const count = Math.min(16, state[11] | 0);
+  for (let i = 0; i < count; i++) {
+    const at = 34 + i * 6, flags = state[at + 4] | 0;
+    if ((flags & 3) === 0 && pins(Math.round(state[at + 1]))) return "Something blocks the paper from folding.";
+  }
+  return "The crease cannot turn right now.";
+}
+
 export class RoomPlay {
   route = [];
   room = null;
@@ -78,12 +96,15 @@ export class RoomPlay {
   mirrored = false;
   /** Optional callback fired on non-zero room turn events (disabled in Studio). */
   onTurn = null;
+  /** Optional callback fired with a reason string when a fold is refused by Room.turn_flap. */
+  onBlockedFold = null;
   renderer = null;
   #floats;
   #tides;
   #bytes;
   #before = null;
   #litSnap = null;
+  #lastBlockedFold = 0;
 
   constructor({ blood, alloc, give, foley, camera, canvas }) {
     Object.assign(this, { blood, give, foley, camera, canvas, game: blood.folded_init(0n) });
@@ -130,6 +151,7 @@ export class RoomPlay {
     this.camera.reach = [room.width / 2 + (this.lands.includes(2) ? 0.35 : 0), room.height / 2];
     this.#before = null;
     this.#litSnap = this.#snapshotLit(state, room);
+    this.#lastBlockedFold = 0;
     this.halt();
   }
 
@@ -260,6 +282,14 @@ export class RoomPlay {
       this.foley.play(events, { wraith: state[2] === 2 });
       const litChange = this.#newlyIlluminated(state);
       if (litChange && !(events & (DEEDS.UNDO | DEEDS.RESET | DEEDS.WIN))) this.foley.beamStrike();
+      if ((events & DEEDS.PINNED) && this.room?.foldMode) {
+        this.renderer?.stage?.pulseCrease?.();
+        const now = performance.now();
+        if (now - this.#lastBlockedFold >= 250) {
+          this.#lastBlockedFold = now;
+          this.onBlockedFold?.(foldBlockReason(this.room, state));
+        }
+      }
       if (this.onTurn) {
         const shores = this.readShores();
         this.onTurn({ events, before: this.#before, after: state, shores });

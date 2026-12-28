@@ -117,7 +117,9 @@ async function start() {
   story.snapshotBoulders(world.view.things, world.state[22] | 0);
   play.onTurn = (turn) => {
     if (!outside && !shared) story.onRoomTurn({ ...turn, room: play.room });
+    if (turn.events & DEEDS.FOLD) { clearFoldCue(); ui.hint.hidden = true; }
   };
+  play.onBlockedFold = (reason) => { if (!outside && reason) showFoldCue(reason); };
   const syncMusic = () => {
     const awakeCount = world.world.stars.filter((_, i) => world.isAwake(i)).length;
     foley.setSpirit(spiritOf(awakeCount, world.unfoldedDawn));
@@ -143,7 +145,7 @@ async function start() {
   const opened = OPENINGS.map(([is]) => is());
   function tellOpenings() {
     const fresh = OPENINGS.filter(([is], i) => !opened[i] && (opened[i] = is())).map(([, says]) => says());
-    if (fresh.length) notify(fresh.join(" "));
+    for (const line of fresh) notify(line);
   }
   /** Says why a Sanctuary is shut. */
   const tellSeal = (v) => { foley.play(DEEDS.DULL); showLine("Compass Spire", world.why(world.activeSheet, v.stars.find((star) => world.locks()[star])), "orin", 5200); };
@@ -161,6 +163,7 @@ async function start() {
   /** Puts whatever room Blood holds on the screen. */
   function show() {
     play.show();
+    clearFoldCue();
     shared = null;
     shown = "";
     won = false;
@@ -193,7 +196,7 @@ async function start() {
 
   // ---- What stands round the island ----
 
-  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "toggle-lines", "lines-state", "act", "act-finale", "badges", "crest", "mist", "whisper", "words", "speaker", "hush", "book", "page", "book-footer", "full-sights", "shut", "shared", "remix", "onward", "notice", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder", "turn-page", "vellum-peek", "page-turn", "atlas-map", "atlas-title", "atlas-count", "atlas-turn", "atlas-shut", "chart", "plate", "chart-land", "chart-peek", "nodes", "you", "card", "card-name", "card-status"].map((id) => [id, $(`#${id}`)]));
+  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "toggle-lines", "lines-state", "act", "act-finale", "badges", "crest", "mist", "whisper", "words", "speaker", "hush", "book", "page", "book-footer", "full-sights", "shut", "shared", "remix", "onward", "notice", "notice-count", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder", "turn-page", "vellum-peek", "page-turn", "atlas-map", "atlas-title", "atlas-count", "atlas-turn", "atlas-shut", "chart", "plate", "chart-land", "chart-peek", "nodes", "you", "card", "card-name", "card-status"].map((id) => [id, $(`#${id}`)]));
 
   /** Unboxed Land Crest + Serif Title flourish when crossing into a new Land or entering a Sanctuary. */
   let crestTimer = 0, lastLand = -1;
@@ -419,13 +422,70 @@ async function start() {
 
   // ---- Rooms from outside ----
 
-  /** Says something in passing, over whatever is on screen. */
-  function notify(text, bad = false) {
-    setText(ui.news, text);
-    ui.notice.classList.toggle("bad", bad);
-    ui.notice.hidden = false;
+  // ---- Unlock toast queue & transient fold-refusal cue ----
+
+  const NOTICE_IDLE_MS = 5500, NOTICE_QUEUED_MS = 3800;
+  const noticeQueue = [];
+  let noticeCurrent = null, noticeTimer = 0, noticePaused = false, foldCueTimer = 0;
+
+  function renderNoticeCount() {
+    const waiting = noticeQueue.length;
+    ui["notice-count"].hidden = waiting === 0;
+    if (waiting > 0) setText(ui["notice-count"], `+${waiting} more`);
   }
-  ui.dismiss.addEventListener("click", () => { ui.notice.hidden = true; canvas.focus({ preventScroll: true }); });
+  function scheduleNotice() {
+    clearTimeout(noticeTimer);
+    noticeTimer = 0;
+    if (!noticeCurrent || noticePaused) return;
+    noticeTimer = setTimeout(() => advanceNotice(false), noticeQueue.length ? NOTICE_QUEUED_MS : NOTICE_IDLE_MS);
+  }
+  function advanceNotice(fromUser = false) {
+    clearTimeout(noticeTimer);
+    noticeTimer = 0;
+    if (!noticeQueue.length) {
+      noticeCurrent = null;
+      ui.notice.hidden = true;
+      ui["notice-count"].hidden = true;
+      if (fromUser) canvas.focus({ preventScroll: true });
+      return;
+    }
+    noticeCurrent = noticeQueue.shift();
+    setText(ui.news, noticeCurrent.text);
+    ui.notice.classList.toggle("bad", Boolean(noticeCurrent.bad));
+    ui.notice.hidden = false;
+    renderNoticeCount();
+    scheduleNotice();
+  }
+  function clearNotices() {
+    clearTimeout(noticeTimer);
+    noticeTimer = 0;
+    noticeQueue.length = 0;
+    noticeCurrent = null;
+    ui.notice.hidden = true;
+    ui["notice-count"].hidden = true;
+  }
+  /** Says something in passing, strictly one banner at a time (FIFO queue with deduplication). */
+  function notify(text, bad = false) {
+    const msg = String(text ?? "").trim();
+    if (!msg) return;
+    if (noticeCurrent?.text === msg || noticeQueue.some((item) => item.text === msg)) return;
+    noticeQueue.push({ text: msg, bad: Boolean(bad) });
+    if (!noticeCurrent) advanceNotice(false);
+    else { renderNoticeCount(); scheduleNotice(); }
+  }
+  function clearFoldCue() { clearTimeout(foldCueTimer); foldCueTimer = 0; }
+  function showFoldCue(text) {
+    clearFoldCue();
+    setText(ui.hint, text);
+    ui.hint.hidden = false;
+    setText(ui.aloud, text);
+    foldCueTimer = setTimeout(() => { if (!outside && ui.hint.textContent === text) ui.hint.hidden = true; }, 2200);
+  }
+  ui.dismiss.addEventListener("click", () => advanceNotice(true));
+  ui.notice.addEventListener("pointerenter", () => { noticePaused = true; clearTimeout(noticeTimer); noticeTimer = 0; });
+  ui.notice.addEventListener("pointerleave", () => { noticePaused = false; scheduleNotice(); });
+  ui.notice.addEventListener("focusin", () => { noticePaused = true; clearTimeout(noticeTimer); noticeTimer = 0; });
+  ui.notice.addEventListener("focusout", () => { noticePaused = false; scheduleNotice(); });
   const tidyAddress = () => { if (location.hash) history.replaceState(null, "", location.pathname + location.search); };
   const toStudio = () => { location.href = `./studio.html#room=${shared}`; };
   ui.remix.addEventListener("click", toStudio);
@@ -440,7 +500,8 @@ async function start() {
       tidyAddress();
       return notify("That link does not hold a whole room. A letter may have been lost on the way: ask for it again. Your own Atlas is untouched.", true);
     }
-    ui.notice.hidden = ui.whisper.hidden = true;
+    clearNotices();
+    ui.whisper.hidden = true;
     openBook(false);
     openDrawer(false);
     openVault(null);
@@ -626,6 +687,7 @@ async function start() {
 
   function cross(out) {
     outside = out;
+    clearFoldCue();
     pace.fresh();
     document.body.classList.toggle("roomy", !out);
     for (const id of ["leave", "view"]) ui[id].hidden = out;
@@ -1196,7 +1258,7 @@ async function start() {
     requestAnimationFrame(frame);
   }
 
-  Object.assign(glimpse, { blood, game, camera, readState, play, story, roman, isVaultUnlocked, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, turnPage, openVault, vault: () => vault, sightlines, save, links, outside: () => outside, busy: () => Boolean(passage), atlasMap, launch, sealedCount: () => world.access.sealed,
+  Object.assign(glimpse, { blood, game, camera, readState, play, story, roman, isVaultUnlocked, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, turnPage, openVault, vault: () => vault, sightlines, save, links, outside: () => outside, busy: () => Boolean(passage), atlasMap, launch, sealedCount: () => world.access.sealed, notify, notices: () => ({ visible: !ui.notice.hidden, current: noticeCurrent?.text ?? null, queued: noticeQueue.length }),
     deal: (id) => { if (outside) { deal(id); passage = null; world.camera.dive = null; cross(false); } else deal(id); }, draw: () => play.renderer.draw(camera, clock), size: () => [canvas.width, canvas.height], stage: () => play.renderer.stage,
     /** Deals a room from the bytes of any FOLD file. */
     deck(file) { const ok = play.deal(file); if (ok) show(); return ok; } });

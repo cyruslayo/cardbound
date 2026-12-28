@@ -126,9 +126,10 @@
     #shared button { min-height: 40px; }
     #onward { border-color: #23344f; background: #23344f; color: #ffe7ae; }
     #onward:hover { background: #2d4467 !important; }
-    #notice { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; width: max-content; max-width: min(560px, calc(100% - 24px)); padding: 6px 6px 6px 18px; border: 1px solid var(--line); border-left: 4px solid #5aa89c; border-radius: 4px 14px 14px 4px; background: rgb(255 250 238 / 0.97); box-shadow: 0 8px 30px rgb(35 52 79 / 0.3); animation: arrive 0.25s ease-out; }
+    #notice { position: absolute; left: 50%; top: clamp(68px, 11vh, 114px); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: max-content; max-width: min(560px, calc(100% - 24px)); padding: 6px 6px 6px 16px; border: 1px solid var(--line); border-left: 4px solid #5aa89c; border-radius: 4px 14px 14px 4px; background: rgb(255 250 238 / 0.97); box-shadow: 0 8px 30px rgb(35 52 79 / 0.3); animation: arrive 0.25s ease-out; z-index: 4; }
     #notice.bad { border-left-color: #d08a1c; }
     #notice p { margin: 0; text-wrap: pretty; }
+    #notice-count { flex: none; padding: 2px 7px; border-radius: 999px; background: rgb(35 52 79 / 0.08); color: var(--soft); font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
     #notice button { flex: none; border: 0; background: none; box-shadow: none; }
     #charts { justify-content: flex-end; }
     #journal { position: relative; }
@@ -325,6 +326,8 @@
       #cast button { flex: 0 1 auto; min-width: 0; padding-inline: 9px; font-size: 14px; }
       #tools button { flex: 1 1 auto; gap: 5px; padding-inline: 7px; font-size: 14px; }
       #hint { font-size: 14px; }
+      #notice { top: calc(var(--head, 56px) + 20px); max-width: calc(100% - 20px); padding: 6px 6px 6px 13px; gap: 6px; font-size: 14px; }
+      #notice-count { font-size: 11.5px; padding: 2px 6px; }
       /* The letter needs that place, and matters more. */
       body:has(#whisper:not([hidden])) #hint { visibility: hidden; }
       #act { font-size: 16px; padding-inline: 13px 17px; }
@@ -401,7 +404,7 @@
       <button type="button" id="map" title="M" aria-expanded="false" aria-controls="atlas-map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.500l6-2 6 2 6-2v13l-6 2-6-2-6 2zM9 4.500v13M15 6.500v13"/></svg><span>Map</span></button>
     </div>
   </footer>
-  <div id="notice" role="status" hidden><p id="news"></p><button type="button" id="dismiss" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div id="notice" role="status" hidden><p id="news"></p><span id="notice-count" hidden></span><button type="button" id="dismiss" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <aside id="whisper" role="status" hidden><p id="words"></p><footer><span id="speaker">Master Orin, to Vesper</span><button type="button" id="hush" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></footer></aside>
   <aside id="drawer" aria-label="Rooms and the Classic Atlas" hidden>
     <h2>Rooms</h2>
@@ -449,28 +452,28 @@
   <p id="aloud" class="aloud" role="status"></p>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./atlas_map.js": "./atlas_map.js?v=44",
-    "./audio.js": "./audio.js?v=44",
-    "./fold_file.js": "./fold_file.js?v=44",
-    "./gl_animator.js": "./gl_animator.js?v=44",
-    "./gl_camera.js": "./gl_camera.js?v=44",
-    "./gl_folded.js": "./gl_folded.js?v=44",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=44",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=44",
-    "./gl_gltf.js": "./gl_gltf.js?v=44",
-    "./gl_math.js": "./gl_math.js?v=44",
-    "./gl_meshes.js": "./gl_meshes.js?v=44",
-    "./gl_shaders.js": "./gl_shaders.js?v=44",
-    "./gl_torus.js": "./gl_torus.js?v=44",
-    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=44",
-    "./journal_folded.js": "./journal_folded.js?v=44",
-    "./overworld.js": "./overworld.js?v=44",
-    "./packs/manifest.js": "./packs/manifest.js?v=44",
-    "./room_play.js": "./room_play.js?v=44",
-    "./sanctuary.js": "./sanctuary.js?v=44",
-    "./save.js": "./save.js?v=44",
-    "./story.js": "./story.js?v=44"
+    "./atlas_map.js": "./atlas_map.js?v=45",
+    "./audio.js": "./audio.js?v=45",
+    "./fold_file.js": "./fold_file.js?v=45",
+    "./gl_animator.js": "./gl_animator.js?v=45",
+    "./gl_camera.js": "./gl_camera.js?v=45",
+    "./gl_folded.js": "./gl_folded.js?v=45",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=45",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=45",
+    "./gl_gltf.js": "./gl_gltf.js?v=45",
+    "./gl_math.js": "./gl_math.js?v=45",
+    "./gl_meshes.js": "./gl_meshes.js?v=45",
+    "./gl_shaders.js": "./gl_shaders.js?v=45",
+    "./gl_torus.js": "./gl_torus.js?v=45",
+    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=45",
+    "./journal_folded.js": "./journal_folded.js?v=45",
+    "./overworld.js": "./overworld.js?v=45",
+    "./packs/manifest.js": "./packs/manifest.js?v=45",
+    "./room_play.js": "./room_play.js?v=45",
+    "./sanctuary.js": "./sanctuary.js?v=45",
+    "./save.js": "./save.js?v=45",
+    "./story.js": "./story.js?v=45"
   } }</script>
-  <script type="module" src="./folded.js?v=44" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./folded.js?v=45" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

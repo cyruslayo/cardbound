@@ -1,7 +1,7 @@
 // The Studio: rooms drawn by hand on the very island that they are played on. What a room may be and whether it can be won is for Blood to say; what a stroke
 // does to a drawing is in draft.js; how a room is played is in room_play.js. This holds them together.
 
-import { Foley, Meadow, playFolded } from "./audio.js";
+import { DEEDS, Foley, Meadow, playFolded } from "./audio.js";
 import { LEFT_FLAP, canBolt, floorOf, landing, lay, lift, put, reshape, sideOf, spin, thingAt, tint, trimTitle, turnedOver } from "./draft.js";
 import { ALL_LAWS_MASK, LAW_BITS, LAW_LABELS, SECRET_EXIT, blank, detectMechanics, fromDrawing, readPack, readRoom, toDrawing, writePack, writeRoom } from "./fold_file.js";
 import { Camera } from "./gl_camera.js";
@@ -425,6 +425,18 @@ async function start() {
 
   // ---- Playing it ----
 
+  let foldCueTimer = 0;
+  function clearFoldCue() { clearTimeout(foldCueTimer); foldCueTimer = 0; if (ui.hint) ui.hint.hidden = true; }
+  function showFoldCue(text) {
+    if (!ui.hint) return;
+    clearTimeout(foldCueTimer);
+    setText(ui.hint, text);
+    ui.hint.hidden = false;
+    foldCueTimer = setTimeout(() => { if (testing && ui.hint.textContent === text) ui.hint.hidden = true; }, 2200);
+  }
+  play.onBlockedFold = (reason) => { if (testing && reason) showFoldCue(reason); };
+  play.onTurn = ({ events }) => { if (events & DEEDS.FOLD) clearFoldCue(); };
+
   function playtest() {
     const file = whole();
     if (!file || !play.deal(file)) return;
@@ -432,6 +444,7 @@ async function start() {
     won = false;
     shown = "";
     cursor = wrong = null;
+    clearFoldCue();
     ui.sharing.hidden = ui.notice.hidden = true;
     document.body.classList.add("playing");
     ui.verdict.hidden = ui.making.hidden = ui.visuals.hidden = ui.flip.hidden = true;
@@ -448,6 +461,7 @@ async function start() {
   function stop() {
     if (!testing) return;
     testing = false;
+    clearFoldCue();
     document.body.classList.remove("playing");
     ui.verdict.hidden = ui.making.hidden = ui.visuals.hidden = false;
     ui.playing.hidden = ui.cast.hidden = ui.won.hidden = true;

@@ -151,7 +151,9 @@
       #bottom button { padding-inline: 10px; font-size: 14px; gap: 5px; }
       #verdict { min-height: 36px; padding: 5px 12px 5px 10px; font-size: 13px; }
       #notice { top: 70px; }
+      #hint { font-size: 13.5px; }
     }
+    #hint { position: absolute; left: 50%; bottom: calc(var(--bottom, 76px) + 12px); transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); margin: 0; padding: 7px 16px; border-radius: 18px; background: rgb(35 52 79 / 0.86); color: #fff6df; text-align: center; text-wrap: balance; pointer-events: none; z-index: 3; }
     @media (max-width: 400px) { #bottom .icon { display: none; } }
     @media (prefers-reduced-motion: reduce) { #won, #sharing, #notice, #wrong, #verdict.busy::before { animation: none; } }
   </style>
@@ -223,6 +225,7 @@
       </div>
     </header>
     <div id="notice" role="status" hidden><p id="news"></p><button type="button" id="dismiss" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p id="hint" hidden></p>
     <section id="won" aria-labelledby="won-title" hidden><h2 id="won-title">The way is open</h2><p id="tally"></p><div><button type="button" id="done" class="main">Back to drawing</button><button type="button" id="again">Play again</button></div></section>
     <section id="sharing" aria-labelledby="sharing-title" hidden><h2 id="sharing-title">Link copied</h2><p id="sharing-note"></p><input id="link" readonly aria-label="The link to this room"><div><button type="button" id="shared-done" class="main">Done</button><a class="button" id="open-link" target="_blank" rel="noopener">Open it</a></div></section>
     <footer id="bottom">
@@ -245,22 +248,22 @@
   <div id="trouble" hidden><div><h2>The Studio did not open</h2><p id="reason">One of its files did not arrive. Check that the local server is running, then reload the page.</p><p><a class="button" href="./">To the Atlas</a></p></div></div>
   <!-- The same number as in index.html, so that a browser never mixes old scripts with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=44",
-    "./draft.js": "./draft.js?v=44",
-    "./fold_file.js": "./fold_file.js?v=44",
-    "./gl_animator.js": "./gl_animator.js?v=44",
-    "./gl_camera.js": "./gl_camera.js?v=44",
-    "./gl_folded.js": "./gl_folded.js?v=44",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=44",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=44",
-    "./gl_gltf.js": "./gl_gltf.js?v=44",
-    "./gl_math.js": "./gl_math.js?v=44",
-    "./gl_meshes.js": "./gl_meshes.js?v=44",
-    "./gl_shaders.js": "./gl_shaders.js?v=44",
-    "./packs/manifest.js": "./packs/manifest.js?v=44",
-    "./room_play.js": "./room_play.js?v=44",
-    "./studio_icons.js": "./studio_icons.js?v=44"
+    "./audio.js": "./audio.js?v=45",
+    "./draft.js": "./draft.js?v=45",
+    "./fold_file.js": "./fold_file.js?v=45",
+    "./gl_animator.js": "./gl_animator.js?v=45",
+    "./gl_camera.js": "./gl_camera.js?v=45",
+    "./gl_folded.js": "./gl_folded.js?v=45",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=45",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=45",
+    "./gl_gltf.js": "./gl_gltf.js?v=45",
+    "./gl_math.js": "./gl_math.js?v=45",
+    "./gl_meshes.js": "./gl_meshes.js?v=45",
+    "./gl_shaders.js": "./gl_shaders.js?v=45",
+    "./packs/manifest.js": "./packs/manifest.js?v=45",
+    "./room_play.js": "./room_play.js?v=45",
+    "./studio_icons.js": "./studio_icons.js?v=45"
   } }</script>
-  <script type="module" src="./studio.js?v=44" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script type="module" src="./studio.js?v=45" onerror="document.querySelector('#trouble').hidden = false"></script>
 </body>
 </html>

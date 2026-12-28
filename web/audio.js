@@ -620,8 +620,7 @@ export function playFolded(ctx, out, events, now = ctx.currentTime, opts = {}) {
     ring(now + 0.6, [[523.3, 0.03, 0.9], [784, 0.022, 0.8]]);
   }
   if (events & E.PINNED) {
-    tone(ctx, out, now, { from: 88, to: 70, type: "triangle", gain: 0.3, attack: 0.02, length: 0.22 });
-    rustle(ctx, out, now, { sweep: [500, 380], q: 2, gain: 0.16, attack: 0.03, length: 0.2 });
+    playPageSnap(ctx, out, now);
   }
   if (events & E.SWAP) ring(now, [[1046.5, 0.05, 0.4], [1568, 0.03, 0.34], [2093, 0.012, 0.2]]);
   if (events & E.UNDO) tone(ctx, out, now, { from: 520 * vary, to: 330 * fvary, type: "triangle", gain: 0.075, attack: 0.005, length: 0.08 });
