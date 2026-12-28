@@ -1,0 +1,58 @@
+{
+  "numeral": "LXXV",
+  "slot": 74,
+  "sheet": 1,
+  "title": "The Thrown Glass",
+  "sanctuary": "The Thrown Glass",
+  "epiphany": "Board the Cedar Raft to clear the right landing zone, brake at the west pier with the Glass Wraith, hurl the Silver Mirror across the water onto the far pocket, fold the right hem mid-puzzle to lay the back-face plate for the Iron Mason's twin-stone heave opening the moat gate, and reflect over the moat to the Exit.",
+  "front": [
+    "@@@@@X@@@@",
+    "@@@@@~@@@@",
+    "...~~.@@@@",
+    "@@-@@=@@@@",
+    "@~~~~R.C@@",
+    "@w@@@@@@@@",
+    "@@MBB._@@@",
+    "@@@@@@@@@@"
+  ],
+  "lands": [
+    "2222222222",
+    "2222222222",
+    "2222222222",
+    "2222222222",
+    "2222222222",
+    "2222222222",
+    "2222222222",
+    "2222222222"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "@@",
+      "@@",
+      "@@",
+      "@@",
+      "..",
+      "@@",
+      "p@",
+      "@@"
+    ],
+    "lands": [
+      "22",
+      "22",
+      "22",
+      "22",
+      "22",
+      "22",
+      "22",
+      "22"
+    ]
+  },
+  "lamps": [
+    { "at": [0, 2], "colour": "violet", "way": "east" }
+  ],
+  "ablations": ["fold", "violet", "silver", "mason", "chain", "wraith", "braking", "rafts"],
+  "allowed_dead_ends": 159,
+  "dead_end_note": "Optional states where the Silver Mirror is pushed down or the raft is left stalled before clearing the moat gate.",
+  "star": { "col": 5, "row": 10, "land": 2, "sheet": 1 }
+}

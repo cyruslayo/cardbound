@@ -1,0 +1,30 @@
+{
+  "numeral": "LXXIII",
+  "slot": 72,
+  "sheet": 1,
+  "title": "The Unmoved Anchor",
+  "sanctuary": "The Thrown Glass",
+  "epiphany": "Have the Iron Mason chain-push twin stones onto the isolated south plate while Vesper summons her Mirror-Echo across the bolted Amethyst glass onto the east plate, opening the Gilded Gate so Violet light carries Vesper across the chasm to the Exit.",
+  "front": [
+    "@@@@@@@@@",
+    "@@..I.p@@",
+    "...__=X@@",
+    "@@.C@@@@@",
+    "@@pBBM@@@",
+    "@@@@@@@@@"
+  ],
+  "lands": [
+    "222222222",
+    "222222222",
+    "222222222",
+    "222222222",
+    "222222222",
+    "222222222"
+  ],
+  "lamps": [
+    { "at": [0, 2], "colour": "violet", "way": "east" }
+  ],
+  "bolted": [[4, 1]],
+  "ablations": ["violet", "echo", "mason", "chain"],
+  "star": { "col": 5, "row": 10, "land": 2, "sheet": 1 }
+}

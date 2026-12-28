@@ -107,7 +107,7 @@ export class StoryMachine {
   }
 
   /** Called when entering a room cleanly (not Studio, not replay spam). */
-  enterRoom({ state, room }) {
+  enterRoom({ state, room, roomId = -1 }) {
     this.clearTimers();
     this.#roomSpoke = false;
     this.#startBiome = { 1: null, 2: null };
@@ -116,6 +116,15 @@ export class StoryMachine {
     if (state[22] === 1) this.#startBiome[1] = visibleCell(room, state[23], state[24], folded).biome;
     if (state[28] === 1) this.#startBiome[2] = visibleCell(room, state[29], state[30], folded).biome;
     if (!this.enabled) return;
+
+    // Reverse Hall 3 (LXX-LXXV, slots 69..74): rev7 can also trigger right when Wraith starts beside a mirror.
+    if (roomId >= 69 && roomId <= 74 && !this.hasSaid("rev7") && this.#wraithByMirror(state)) {
+      this.#entryTimer = setTimeout(() => {
+        if (this.#roomSpoke || !this.enabled) return;
+        this.#commit("rev7", "wraith", "She waits inside the glass. For once, she does not look away.", { inRoom: true, who: 2 });
+      }, 900);
+      return;
+    }
 
     // #13 After Letter 2 is heard, in a room with Mason (quiet beat on entry).
     // #14 After Letter 4 is heard, in a room with Wraith (quiet beat on entry).
@@ -131,19 +140,68 @@ export class StoryMachine {
     }
   }
 
+  #wraithByMirror(after) {
+    if (!after || after[28] !== 1) return false;
+    const wx = after[29], wy = after[30];
+    const propCount = after[11] | 0;
+    for (let i = 0; i < propCount; i++) {
+      const at = 34 + i * 6;
+      const kind = after[at] | 0;
+      const flags = after[at + 4] | 0;
+      if (kind >= 7 && kind <= 10 && (flags & 3) !== 2) {
+        if (Math.abs(wx - after[at + 1]) + Math.abs(wy - after[at + 2]) <= 1.05) return true;
+      }
+    }
+    return false;
+  }
+
   leaveRoom() {
     this.clearTimers();
     this.#roomSpoke = false;
   }
 
   /** Processes one room turn from RoomPlay.onTurn. */
-  onRoomTurn({ events, before, after, shores, room }) {
+  onRoomTurn({ events, before, after, shores, room, roomId = -1 }) {
     if (!this.enabled || !events || !after || !room) return;
     if (events & (DEEDS.UNDO | DEEDS.RESET)) return;
     if (this.#roomSpoke) return;
 
     const folded = after[1] === 1;
     const active = after[2] | 0;
+
+    // Reverse Hall 3 micro-moments (rev6-rev10, strictly <= 1 per room visit via #roomSpoke latch).
+    if (roomId >= 69 && roomId <= 74) {
+      if ((events & DEEDS.LAUNCH) && before?.state) {
+        const propCount = Math.min(after[11] | 0, before.state[11] | 0);
+        for (let i = 0; i < propCount; i++) {
+          const at = 34 + i * 6;
+          const kind = after[at] | 0;
+          if ((kind === 7 || kind === 8) && Math.hypot(after[at + 1] - before.state[at + 1], after[at + 2] - before.state[at + 2]) > 1.5) {
+            if (this.#commit("rev6", "vesper", "Light throws what hands cannot carry. Trust the far shore to catch.", { inRoom: true, who: 0 })) return;
+          }
+        }
+      }
+      if ((events & DEEDS.FOLD) && after[1] === 1) {
+        if (this.#commit("rev8", "orin", "A crease is not a cut. Turn the sheet before you leap.", { inRoom: true, who: 0 })) return;
+      }
+      if ((events & DEEDS.HEAVE) || ((events & DEEDS.PUSH) && active === 1)) {
+        if (this.#commit("rev9", "mason", "Even upside down, stone knows where it belongs. Hold the line.", { inRoom: true, who: 1 })) return;
+      }
+      if (before?.shores && shores && before.shores[0] > 0.5 && shores[0] > 0.5) {
+        const pAt = 16 + active * 6;
+        const pMoved = Math.hypot(after[pAt + 1] - before.state[pAt + 1], after[pAt + 2] - before.state[pAt + 2]);
+        const eMoved = Math.hypot(shores[1] - before.shores[1], shores[2] - before.shores[2]);
+        const eDesynced = (events & DEEDS.STEP) && !(events & DEEDS.ECHO) && pMoved > 0.5 && eMoved < 0.1;
+        const eLaunched = (events & DEEDS.LAUNCH) && eMoved > 1.5;
+        const eGilded = (events & DEEDS.GILDED) && after[7] === 1 && visibleCell(room, shores[1], shores[2], folded).floor === PLATE;
+        if (eDesynced || eLaunched || eGilded) {
+          if (this.#commit("rev10", "echo", "You step left; your shadow keeps its promise on the right.", { inRoom: true, isEcho: true })) return;
+        }
+      }
+      if (this.#wraithByMirror(after)) {
+        if (this.#commit("rev7", "wraith", "She waits inside the glass. For once, she does not look away.", { inRoom: true, who: 2 })) return;
+      }
+    }
 
     // #12 First Obelisk claimed inside a room.
     if (events & DEEDS.SECRET_WIN) {
@@ -298,5 +356,8 @@ export class StoryMachine {
   }
   onHall2Freed() {
     this.#commit("rev5", "vesper", "The green lock gave way—light runs clear through the canyon again.");
+  }
+  onHall3Freed() {
+    this.#commit("rev11", "vesper", "The thrown glass settles whole. Every island sees its twin again.");
   }
 }

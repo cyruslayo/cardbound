@@ -150,7 +150,18 @@ pub fn torus_go(handle: u64, col: u32, row: u32) -> u32 {
     let idx = globe.atlas.active_sheet.to_u64()
     if idx == 1 && !globe.atlas.reverse_unlocked() { return 0 }
     let cell = globe.atlas.sheets[idx].world.cell(col.to_u64(), row.to_u64())
-    if globe.atlas.sheets[idx].go_to(cell) { 1 } else { 0 }
+    if globe.atlas.sheets[idx].go_to(cell) { return 1 }
+    // Light Eyelet shortcut (pin_flags & 1) opens direct travel to Reverse Hall 3 on the West Island.
+    if idx == 1 && (globe.atlas.through.pin_flags % 2 == 1) && cell == globe.atlas.sheets[1].world.cell(REVERSE_HALL3_CELL.0, REVERSE_HALL3_CELL.1) {
+        globe.atlas.sheets[1].place.at = cell
+        globe.atlas.sheets[1].shown = globe.atlas.sheets[1].place.clone()
+        globe.atlas.sheets[1].lifted = Hop { x: REVERSE_HALL3_CELL.0.to_i32(), y: REVERSE_HALL3_CELL.1.to_i32() }
+        globe.atlas.sheets[1].scenes = []
+        globe.atlas.sheets[1].elapsed = 0.0
+        globe.atlas.sheets[1].look_round()
+        return 1
+    }
+    0
 }
 
 /// What the stars of the Obverse have opened (13 numbers):
@@ -190,7 +201,13 @@ pub fn torus_read_locks(handle: u64, sheet_id: u32, mut out: [u8]) -> u32 {
     let locks = globe.atlas.sheets[sheet_id.to_u64()].locks()
     if out.len() < locks.len() { return 0 }
     let shut = sheet_id == 1 && !globe.atlas.reverse_unlocked()
-    for i in 0..locks.len() { out[i] = if shut && !globe.atlas.sheets[1].awake[i] { LOCK_SHEET } else { locks[i] } }
+    let rev_hall3 = globe.atlas.sheets[1].world.cell(REVERSE_HALL3_CELL.0, REVERSE_HALL3_CELL.1)
+    let eyelet_lit = globe.atlas.through.pin_flags % 2 == 1
+    for i in 0..locks.len() {
+        let lock = if shut && !globe.atlas.sheets[1].awake[i] { LOCK_SHEET } else { locks[i] }
+        if sheet_id == 1 && !shut && eyelet_lit && globe.atlas.sheets[1].world.stars[i].at == rev_hall3 { lock = LOCK_NONE }
+        out[i] = lock
+    }
     locks.len().to_u32()
 }
 

@@ -116,7 +116,7 @@ async function start() {
   story.resetWrapOrigin(world.state[0], world.state[1]);
   story.snapshotBoulders(world.view.things, world.state[22] | 0);
   play.onTurn = (turn) => {
-    if (!outside && !shared) story.onRoomTurn({ ...turn, room: play.room });
+    if (!outside && !shared) story.onRoomTurn({ ...turn, room: play.room, roomId: current });
     if (turn.events & DEEDS.FOLD) { clearFoldCue(); ui.hint.hidden = true; }
   };
   play.onBlockedFold = (reason) => { if (!outside && reason) showFoldCue(reason); };
@@ -129,7 +129,9 @@ async function start() {
   let wasEyeletLit = (world.pinFlags & 1) !== 0;
   let wasHall1Freed = (world.freedHalls & 1) !== 0;
   let wasHall2Freed = (world.freedHalls & 2) !== 0;
+  let wasHall3Freed = (world.freedHalls & 4) !== 0;
   let pendingHall2Story = false;
+  let pendingHall3Story = false;
   let wasReverseUnlocked = world.reverseUnlocked;
   let flipping = false;
   let spireSteps = 0;
@@ -668,7 +670,7 @@ async function start() {
     // A room that was left half way is as it was.
     const same = play.room && !shared && id === current && !won && readState()[12] === id && readState()[5] !== 1;
     if (same) { play.halt(); shown = ""; } else deal(id);
-    if (!shared) story.enterRoom({ state: readState(), room: play.room });
+    if (!shared) story.enterRoom({ state: readState(), room: play.room, roomId: current });
     foley.setLand(play.lands[0] ?? 0);
     tidyAddress();
     if (!outside) return;
@@ -933,7 +935,7 @@ async function start() {
     const settled = !passage && !chart, star = settled ? world.star : -1, hinge = settled && state[9] === 2, inside = settled && !vault ? world.vault : null, land = LANDS[world.here];
     const atAntipode = star >= 0 && world.world.stars[star].room === 11;
     const obelisks = world.obelisksClaimed, finaleOpen = world.zeroSeamUnlocked && Boolean(titles[ZERO_SEAM_SLOT]);
-    const revUnlocked = world.reverseUnlocked, eyeletLit = (world.pinFlags & 1) !== 0, hall1Freed = (world.freedHalls & 1) !== 0, hall2Freed = (world.freedHalls & 2) !== 0;
+    const revUnlocked = world.reverseUnlocked, eyeletLit = (world.pinFlags & 1) !== 0, hall1Freed = (world.freedHalls & 1) !== 0, hall2Freed = (world.freedHalls & 2) !== 0, hall3Freed = (world.freedHalls & 4) !== 0;
     if (revUnlocked && !wasReverseUnlocked) { wasReverseUnlocked = true; story.onReverseUnlock(); }
     if (eyeletLit && !wasEyeletLit) { wasEyeletLit = true; story.onFirstEyeletPierced(); }
     if (settled) tellOpenings();
@@ -946,6 +948,15 @@ async function start() {
     if (pendingHall2Story && world.activeSheet === 0 && settled) {
       pendingHall2Story = false;
       story.onHall2Freed();
+    }
+    if (hall3Freed && !wasHall3Freed) {
+      wasHall3Freed = true;
+      pendingHall3Story = true;
+      notify("✦ The Thrown Glass is freed — the Mirror Archipelago sea frames answer on the Obverse.");
+    }
+    if (pendingHall3Story && world.activeSheet === 0 && settled) {
+      pendingHall3Story = false;
+      story.onHall3Freed();
     }
     ui["turn-page"].hidden = !settled || !revUnlocked;
     ui["turn-page"].dataset.sheet = String(world.activeSheet);

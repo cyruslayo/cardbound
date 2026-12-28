@@ -1,0 +1,29 @@
+{
+  "numeral": "LXXI",
+  "slot": 70,
+  "sheet": 1,
+  "title": "The Living Backstop",
+  "sanctuary": "The Thrown Glass",
+  "epiphany": "Hover the Glass Wraith over open water to brake Vesper's Cedar Raft directly beside the Violet launch shoal, step off onto the beam lane, and ride the Violet throw across the chasm to the Exit.",
+  "front": [
+    "@@@@@@@@@@@",
+    "@@@@@@@@@@@",
+    "@@~~~~~R.C@",
+    "@@@w.@@@@@@",
+    "@....__X@@@",
+    "@@@@@@@@@@@"
+  ],
+  "lands": [
+    "22222222222",
+    "22222222222",
+    "22222222222",
+    "22222222222",
+    "22222222222",
+    "22222222222"
+  ],
+  "lamps": [
+    { "at": [1, 4], "colour": "violet", "way": "east" }
+  ],
+  "ablations": ["violet", "wraith", "braking", "rafts"],
+  "star": { "col": 5, "row": 10, "land": 2, "sheet": 1 }
+}
