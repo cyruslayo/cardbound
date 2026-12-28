@@ -232,3 +232,96 @@ test "Phase 11B: all 6 constellations bind 69 total Shrines and freeing Hall 2 s
     assert torus_awaken(h, 68) == 1
     assert torus_sheet_info(h, mut info) == 8 && info[7] == 2.0
 }
+
+test "Phase 11B-2: Hall 3 Option 2 causeway opens via Hall 2 freed or 6 Reverse stars; Light Eyelet gives early shortcut" {
+    let a = Atlas.begin()
+    let rev_w = a.sheets[1].world.clone()
+    let hall3 = rev_w.cell(REVERSE_HALL3_CELL.0, REVERSE_HALL3_CELL.1)
+    let hall2 = rev_w.cell(REVERSE_HALL2_CELL.0, REVERSE_HALL2_CELL.1)
+
+    // Bind Hall 2 (slots 63..68) and Hall 3 (slots 69..74).
+    for slot in 63..69u32 { assert a.sheets[1].bind(Star { at: hall2, room: slot, land: CANYON }) }
+    for slot in 69..75u32 { assert a.sheets[1].bind(Star { at: hall3, room: slot, land: ARCHIPELAGO }) }
+
+    // Initially, Hall 3 is unreachable from Spire and causeway is unraised.
+    let l0 = rev_w.glow(a.sheets[1].place)
+    assert rev_w.way(a.sheets[1].place, l0, hall3).len() == 0
+    assert !rev_w.is_raised(a.sheets[1].place, rev_w.cell(REVERSE_HALL3_CAUSEWAY[0].0, REVERSE_HALL3_CAUSEWAY[0].1))
+
+    // Path A: Freeing Hall 2 (slots 63..68) flips freed_halls & 2 and raises Vesper-only Hall 3 causeway.
+    for slot in 63..69u32 { assert a.sheets[1].awaken(slot) }
+    a.sync_through()
+    assert a.through.freed_halls == 2
+    assert has(a.sheets[1].place.granted, GRANT_HALL3_CAUSEWAY)
+    let l1 = rev_w.glow(a.sheets[1].place)
+    assert rev_w.way(a.sheets[1].place, l1, hall3).len() > 0
+    for place in REVERSE_HALL3_CAUSEWAY {
+        let cell = rev_w.cell(place.0, place.1)
+        assert rev_w.is_raised(a.sheets[1].place, cell)
+        assert rev_w.allows(a.sheets[1].place, l1, CARTOGRAPHER, cell)
+        assert !rev_w.allows(a.sheets[1].place, l1, PUSH_BLOCK, cell)
+        assert !rev_w.allows(a.sheets[1].place, l1, BOULDER, cell)
+    }
+
+    // Waking all 6 Hall 3 stars flips freed_halls bit 2 (2 + 4 = 6).
+    for slot in 69..75u32 { assert a.sheets[1].awaken(slot) }
+    a.sync_through()
+    assert a.through.freed_halls == 6
+
+    // Path B: Fresh Atlas — waking 6 arbitrary Reverse stars (not freeing Hall 2) also raises Hall 3 causeway.
+    let b = Atlas.begin()
+    let hall1 = b.sheets[1].world.cell(REVERSE_HALL1_CELL.0, REVERSE_HALL1_CELL.1)
+    for slot in 57..63u32 { assert b.sheets[1].bind(Star { at: hall1, room: slot, land: SHOALS }) }
+    for slot in 69..75u32 { assert b.sheets[1].bind(Star { at: hall3, room: slot, land: ARCHIPELAGO }) }
+    for slot in 57..62u32 { assert b.sheets[1].awaken(slot) }
+    b.sync_through()
+    assert !has(b.sheets[1].place.granted, GRANT_HALL3_CAUSEWAY)
+    assert b.sheets[1].awaken(62)
+    b.sync_through()
+    assert has(b.sheets[1].place.granted, GRANT_HALL3_CAUSEWAY)
+
+    // Path C: Obverse Light Eyelet (pin_flags & 1) grants early shortcut to Hall 3 via torus_read_locks & torus_go.
+    let h = torus_init(0)
+    assert torus_bind_pack(h, constellation_01()) == 8
+    assert torus_bind_pack(h, constellation_02()) == 10
+    assert torus_bind_pack(h, constellation_03()) == 9
+    for slot in 0..24u32 { assert torus_awaken(h, slot) == 1 }
+    assert torus_bind_sheet_star(h, 1, REVERSE_HALL3_CELL.0.to_u32(), REVERSE_HALL3_CELL.1.to_u32(), 69, ARCHIPELAGO.to_u32()) == 1
+    let info: [f32; 8] = [0.0; 8]
+    assert torus_sheet_info(h, mut info) == 8 && info[2] == 1.0 && info[6] == 0.0
+    // Before Eyelet is pierced, Hall 3 star is LOCK_GATE (behind the unlit West Island Crimson Gate).
+    let marks_before: [u8; 64] = [0; 64]
+    assert torus_read_locks(h, 1, mut marks_before) == 1 && marks_before[0] == LOCK_GATE
+    // Aim Obverse Crimson lamp north to (5, 9) and prism north to (30, 9) so beam hits Light Eyelet (30, 8), flipping pin_flags |= 1.
+    let ob_lit = Journey.begin(obverse_world())
+    let lamp_idx = NONE
+    let prism_idx = NONE
+    for i in 0..ob_lit.world.things.len() {
+        if ob_lit.world.things[i].kind == EMITTER { lamp_idx = i }
+        if ob_lit.world.things[i].kind == MIRROR_BACK && ob_lit.world.things[i].at == ob_lit.world.cell(OBVERSE_PRISM_SLOT.0, OBVERSE_PRISM_SLOT.1) {
+            prism_idx = i
+        }
+    }
+    assert lamp_idx != NONE && prism_idx != NONE
+    ob_lit.place.things[lamp_idx] = ob_lit.world.cell(5, 9)
+    ob_lit.place.things[prism_idx] = ob_lit.world.cell(30, 9)
+    let ob_lit_bytes = ob_lit.write()
+    assert torus_restore_sheet(h, 0, ob_lit_bytes) == 1
+    assert torus_sheet_info(h, mut info) == 8 && (info[6].to_u32() % 2 == 1)
+    let marks_after: [u8; 64] = [0; 64]
+    assert torus_read_locks(h, 1, mut marks_after) == 1 && marks_after[0] == LOCK_NONE
+    assert torus_select_sheet(h, 1) == 1
+    assert torus_go(h, REVERSE_HALL3_CELL.0.to_u32(), REVERSE_HALL3_CELL.1.to_u32()) == 1
+
+    let ob_w = obverse_world()
+    let survey = ob_w.survey(ob_w.start(), 8000)
+    assert !survey.cut_short && survey.dead_ends == 0
+
+    // Verify lossless Reverse TP save round-trip without shifting world mark.
+    let rev_j = Journey.begin(reverse_world())
+    rev_j.place.at = rev_j.world.cell(16, 13)
+    let rev_tp = rev_j.write()
+    let rev_restored = Journey.begin(reverse_world())
+    assert rev_restored.read(rev_tp)
+    assert rev_restored.place.at == rev_restored.world.cell(16, 13)
+}

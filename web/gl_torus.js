@@ -836,10 +836,10 @@ class TorusStage {
     const freed = this.freedHalls;
     this.landmarkStates = [
       (freed & 16) ? 2 : landAwake[0], // 0: Mason's Post
-      (freed & 4) ? 2 : landAwake[0], // 1: Citadel Belfry
-      (freed & 8) ? 2 : landAwake[2], // 2: Archipelago Sea Frames
-      (freed & 1) ? 2 : landAwake[3], // 3: Shoals Lighthouse + shore_skiff (Hall 1 The Loosed River!)
-      (freed & 2) ? 2 : landAwake[1], // 4: Canyon Sewn Bridge (Hall 2 The Green Lock!)
+      (freed & 8) ? 2 : landAwake[0],  // 1: Citadel Belfry
+      (freed & 4) ? 2 : landAwake[2],  // 2: Archipelago Sea Frames (Hall 3 The Thrown Glass!)
+      (freed & 1) ? 2 : landAwake[3],  // 3: Shoals Lighthouse + shore_skiff (Hall 1 The Loosed River!)
+      (freed & 2) ? 2 : landAwake[1],  // 4: Canyon Sewn Bridge (Hall 2 The Green Lock!)
       (freed & 32) ? 2 : (realmsLit > 0 ? 1 : 0), // 5: Antipode Confluence Cairn
     ];
     const [lmMason, lmBelfry, lmFrames, lmLight, lmBridge, lmCairn] = MENDING_LANDMARKS;
@@ -878,16 +878,20 @@ class TorusStage {
     }
 
     // 3. Mirror Archipelago — Sea Frames: single empty frame facing open turquoise sea -> second matching frame manifests across the strait.
+    // State 2 (freed_halls & 4, Hall 3 The Thrown Glass): right both frames upright with subtle lift & violet-silver sheen (0 extra draw calls).
     if (parts.mirror_frame) {
+      const framesFreed = this.landmarkStates[2] === 2;
       const fY = globe.highAt(lmFrames.col, lmFrames.row);
-      const nearM = multiply(translate(lmFrames.col, fY, lmFrames.row), turn(-Math.PI / 2), scale(1.1));
+      const nearM = multiply(translate(lmFrames.col, fY + (framesFreed ? 0.045 : 0), lmFrames.row), turn(-Math.PI / 2), roll(framesFreed ? 0 : 0.05), scale(1.1));
       add(parts.mirror_frame, nearM, { big: 1.0 });
-      if (landAwake[2]) {
-        const farM = multiply(translate(lmFrames.farCol, LEVEL + 0.02, lmFrames.farRow), turn(Math.PI / 2), scale(1.1));
+      if (landAwake[2] || framesFreed) {
+        const farM = multiply(translate(lmFrames.farCol, LEVEL + 0.02 + (framesFreed ? 0.06 : 0), lmFrames.farRow), turn(Math.PI / 2), roll(framesFreed ? 0 : -0.06), scale(1.1));
         add(parts.mirror_frame, farM, { big: 1.0 });
-        for (const m of [nearM, farM]) for (const way of [0, 1]) this.panes.push({ model: multiply(m, turn(way * Math.PI)), tone: SILVER, flash: 0.18 * lmBeat, awake: 1 });
+        for (const m of [nearM, farM]) for (const way of [0, 1]) {
+          this.panes.push({ model: multiply(m, turn(way * Math.PI)), tone: framesFreed ? [0.78, 0.72, 1.05] : SILVER, flash: (framesFreed ? 0.34 : 0.18) * lmBeat + (framesFreed ? 0.14 : 0), awake: 1 });
+        }
         if (this.parted[world.at(lmFrames.col, lmFrames.row)] > 0.2) {
-          this.glints.push({ at: [lmFrames.farCol, LEVEL + 0.66, lmFrames.farRow], size: 0.75 + 0.08 * lmBeat, look: [0.55, 0.96, 1.05, 0.72], seed: 113 });
+          this.glints.push({ at: [lmFrames.farCol, LEVEL + (framesFreed ? 0.72 : 0.66), lmFrames.farRow], size: (framesFreed ? 0.96 : 0.75) + 0.08 * lmBeat, look: framesFreed ? [0.84, 0.74, 1.28, 0.92] : [0.55, 0.96, 1.05, 0.72], seed: 113 });
         }
       }
     }
