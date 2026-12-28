@@ -70,8 +70,9 @@ export function createFigure(facing = Math.PI) {
   };
 }
 
-/** Advances kinematics from the companion's world delta and state flags. */
-export function stepFigure(fig, { col, row, leanX = 0, leanZ = 0, ms = 16, pushing = false, celebrating = false, aboard = false, still = false, easeFn = null }) {
+/** Advances kinematics from the companion's world delta and state flags. `pace` is how many cells a second are a brisk walk, and `gait` how many paces go to a cell:
+ *  out in the world she covers the ground in longer strides, and not in quicker ones. */
+export function stepFigure(fig, { col, row, leanX = 0, leanZ = 0, ms = 16, pushing = false, celebrating = false, aboard = false, still = false, easeFn = null, pace = 4.2, gait = 1 }) {
   const dt = Math.max(ms, 1) / 1000;
   const ease = easeFn ?? ((speed) => (still ? 1 : 1 - Math.exp(-ms / speed)));
   fig.still = still;
@@ -87,7 +88,7 @@ export function stepFigure(fig, { col, row, leanX = 0, leanZ = 0, ms = 16, pushi
     fig.facing = fig.wanted;
   }
   if (!leaning && moved > 0.0002 && moved < 0.9) {
-    fig.stride += moved;
+    fig.stride += moved * gait;
   } else if (moved >= 0.9) {
     // Teleport/reset: snap to nearest integer phase to preserve clean L/R parity.
     fig.stride = Math.round(fig.stride);
@@ -98,7 +99,7 @@ export function stepFigure(fig, { col, row, leanX = 0, leanZ = 0, ms = 16, pushi
   const turnErr = Math.atan2(Math.sin(fig.wanted - fig.facing), Math.cos(fig.wanted - fig.facing));
   fig.facing += turnErr * ease(55);
 
-  const rawSpeed = !leaning && moved > 0.0005 && moved < 0.9 ? clamp((moved / dt) / 4.2, 0, 1.2) : 0;
+  const rawSpeed = !leaning && moved > 0.0005 && moved < 0.9 ? clamp((moved / dt) / pace, 0, 1.2) : 0;
   fig.speed += (rawSpeed - fig.speed) * ease(rawSpeed > fig.speed ? 45 : 95);
   if (fig.speed < 0.04 && rawSpeed === 0) {
     fig.speed = 0;

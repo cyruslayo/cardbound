@@ -8,9 +8,9 @@ import { Camera } from "./gl_camera.js";
 import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
 import { loadGlb } from "./gl_gltf.js";
 import { apply, smooth as eased } from "./gl_math.js";
-import { TORUS_MODELS, SANCTUARY, readTorusParts } from "./gl_torus.js";
+import { TORUS_MODELS, readTorusParts } from "./gl_torus.js";
 import { LETTERS, SIGHTS, fillJournal, onCompass } from "./journal_folded.js";
-import { Overworld, WAYS } from "./overworld.js";
+import { LOCK, Overworld, WAYS } from "./overworld.js";
 import { OBELISK_ROOM_IDS, PACKS, roman } from "./packs/manifest.js";
 import { ASKING, CAST, CHOOSE, CYCLE, FOLD, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
 import { PAGE, drawConstellation } from "./sanctuary.js";
@@ -25,8 +25,6 @@ const CRESTS = [
   '<path d="M8 22c4-5 10-5 16 0s12 5 16 0"/><path d="M8 30c4-5 10-5 16 0s12 5 16 0"/><circle cx="24" cy="13" r="4"/>',
   '<path d="M24 7v26M15 16h18M11 28c3 8 23 8 26 0"/><circle cx="24" cy="10" r="2.5"/>',
 ];
-/** Outer cardinal Sanctuaries gated until one standalone single star of their land is awakened. */
-const OUTER_SANCTUARIES = { "21,4": 0, "11,13": 1, "21,13": 2, "19,18": 3 };
 /** Musical spirit progression (0..5) derived from awakened star count and Unfolded Dawn. */
 const spiritOf = (awake, dawn) => (dawn || awake >= 39 ? 5 : awake >= 24 ? 4 : awake >= 14 ? 3 : awake >= 6 ? 2 : awake >= 1 ? 1 : 0);
 /** The secret finale bound onto the Antipode Arch once Room XII and all 6 Obelisks are complete. */
@@ -134,14 +132,21 @@ async function start() {
   let wasCitadelLit = false;
   const isCitadelLit = () => world.world.stars.some((s, idx) => s.land === 0 && world.isAwake(idx));
   wasCitadelLit = isCitadelLit();
-  /** Whether an outer Sanctuary is open: requires 1 standalone single star of its matching land (migration-safe if already visited/awakened). */
-  const isVaultUnlocked = (v) => {
-    if (!v) return false;
-    const land = OUTER_SANCTUARIES[`${v.col},${v.row}`];
-    if (land === undefined) return true;
-    if (v.stars.some((starIdx) => save.best[world.world.stars[starIdx].room] || world.isKnown(starIdx))) return true;
-    return world.world.stars.some((s) => s.land === land && world.world.floorAt(s.col, s.row) !== SANCTUARY && Boolean(save.best[s.room]));
-  };
+  /** Whether one may go into a Sanctuary where one stands. Blood knows: an outer one is sealed until a star out in its own land is awake, whoever has stood before it. */
+  const isVaultUnlocked = (v) => Boolean(v) && !world.isSealed(v);
+  /** What opens as stars wake, and what to say of it. What was open when the play was taken up is no news. */
+  const OPENINGS = [
+    [() => world.access.gate, () => "✦ Four stars are awake: the Crimson Gate stands open."],
+    [() => world.access.causeways, () => "✦ Six stars are awake: golden causeways have risen to the outer islands."],
+    ...LANDS.map((land, i) => [() => !world.access.realms[i], () => `✦ ${VAULTS[Object.keys(VAULTS)[i]]} is unsealed: a star of the ${land} is awake.`]),
+  ];
+  const opened = OPENINGS.map(([is]) => is());
+  function tellOpenings() {
+    const fresh = OPENINGS.filter(([is], i) => !opened[i] && (opened[i] = is())).map(([, says]) => says());
+    if (fresh.length) notify(fresh.join(" "));
+  }
+  /** Says why a Sanctuary is shut. */
+  const tellSeal = (v) => { foley.play(DEEDS.DULL); showLine("Compass Spire", world.why(world.activeSheet, v.stars.find((star) => world.locks()[star])), "orin", 5200); };
   /** Where one is: out in the world, or down in a room. And the way between the two, as { down, t, then }, while on it. */
   let outside = true, passage = null, chart = false;
 
@@ -309,12 +314,10 @@ async function start() {
   const isMystery = (id) => Boolean(secrets.has(id) && save.best[id] && !save.secrets[id]);
   function showRibbon() {
     world.renderer.stage.uncharted = new Set(world.world.vaults.filter(({ stars }) => stars.some((star) => isMystery(world.world.stars[star].room))).map(({ cell }) => cell));
-    world.renderer.stage.sealedVaults = new Set(world.world.vaults.filter((v) => v.stars.length && !isVaultUnlocked(v)).map(({ cell }) => cell));
+    world.renderer.stage.sealedVaults = new Set(world.world.vaults.filter((v) => world.isSealed(v)).map(({ cell }) => cell));
     for (const [id, button] of buttons) {
       const done = Boolean(save.best[id]);
-      const starOb = world.worlds[0].stars.findIndex(({ room }) => room === id);
-      const starRev = world.worlds[1].stars.findIndex(({ room }) => room === id);
-      const open = done || (starOb < 0 && starRev < 0) || (starOb >= 0 && world.activeSheet === 0 && world.isKnown(starOb)) || (starRev >= 0 && world.activeSheet === 1 && world.isKnown(starRev)) || Boolean(save.sheets.obverse?.visited?.includes(id)) || Boolean(save.sheets.reverse?.visited?.includes(id));
+      const open = done || (world.lockOf(id)?.lock ?? LOCK.NONE) === LOCK.NONE;
       button.classList.toggle("done", done);
       button.classList.toggle("mystery", isMystery(id));
       button.classList.toggle("claimed", Boolean(save.secrets[id]));
@@ -506,11 +509,8 @@ async function start() {
     else if (world.state[9] === 2) world.turnBridge();
     else if (world.vault) {
       if (!isVaultUnlocked(world.vault)) {
-        const land = OUTER_SANCTUARIES[`${world.vault.col},${world.vault.row}`];
         foley.unlock();
-        foley.play(DEEDS.DULL);
-        showLine("Compass Spire", `Wake one star of the ${LANDS[land]} first.`, "orin", 4600);
-        return;
+        return tellSeal(world.vault);
       }
       openVault(world.vault);
     }
@@ -823,7 +823,7 @@ async function start() {
       if (!world.reverseUnlocked || !world.selectSheet(targetSheet)) return void foley.play(DEEDS.BUMP);
       syncMusic();
     }
-    if (!world.travel(star)) return void foley.play(DEEDS.BUMP);
+    if (!world.go(star < 0 ? world.world.home : world.world.stars[star])) return void foley.play(DEEDS.BUMP);
     story.resetWrapOrigin(world.state[0], world.state[1]);
     openMap(false);
     canvas.focus({ preventScroll: true });
@@ -887,11 +887,7 @@ async function start() {
     if (!state[5] && !passage && state[8] !== stood) {
       if (stood >= 0 && world.vault && !chart) {
         if (isVaultUnlocked(world.vault)) openVault(world.vault);
-        else {
-          const land = OUTER_SANCTUARIES[`${world.vault.col},${world.vault.row}`];
-          foley.play(DEEDS.DULL);
-          showLine("Compass Spire", `Wake one star of the ${LANDS[land]} first.`, "orin", 4600);
-        }
+        else tellSeal(world.vault);
       }
       stood = state[8];
     }
@@ -911,6 +907,7 @@ async function start() {
     const revUnlocked = world.reverseUnlocked, eyeletLit = (world.pinFlags & 1) !== 0, hall1Freed = (world.freedHalls & 1) !== 0;
     if (revUnlocked && !wasReverseUnlocked) { wasReverseUnlocked = true; story.onReverseUnlock(); }
     if (eyeletLit && !wasEyeletLit) { wasEyeletLit = true; story.onFirstEyeletPierced(); }
+    if (settled) tellOpenings();
     if (hall1Freed && !wasHall1Freed) { wasHall1Freed = true; story.onHall1Freed(); }
     ui["turn-page"].hidden = !settled || !revUnlocked;
     ui["turn-page"].dataset.sheet = String(world.activeSheet);
@@ -947,7 +944,7 @@ async function start() {
       ui.act.classList.toggle("waking", unlocked && inside.stars.some((i) => !world.isAwake(i)));
       setText(ui.act.children[1], nameOfVault(inside));
       setText(ui.act.children[2], unlocked ? "Enter" : "Sealed");
-      ui.act.setAttribute("aria-label", unlocked ? `Look at the constellation of ${nameOfVault(inside)}` : `${nameOfVault(inside)} is sealed. Wake one star of the ${LANDS[OUTER_SANCTUARIES[`${inside.col},${inside.row}`]]} first.`);
+      ui.act.setAttribute("aria-label", unlocked ? `Look at the constellation of ${nameOfVault(inside)}` : `${nameOfVault(inside)}. ${world.why(world.activeSheet, inside.stars.find((i) => world.locks()[i]))}`);
     } else if (hinge) {
       ui.act.classList.remove("waking");
       setText(ui.act.children[1], "Turn the bridge");

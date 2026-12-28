@@ -15,7 +15,10 @@ pub const UNSEAL: u32 = 33554432
 /// An Ancient Obelisk was claimed, out in the world.
 pub const CLAIM: u32 = 67108864
 
-pub const STROLL_MS: f32 = 220.0
+/// A step in the overworld, and how much faster one gets by walking on: 145 ms at first, and 115 ms after three steps. The rooms keep their own `WALK_MS`.
+pub const STROLL_MS: f32 = 145.0
+pub const STROLL_MOST: f32 = 1.26
+priv const STROLL_MORE: f32 = 0.09
 pub const BRIDGE_MS: f32 = 1150.0
 /// How far one sees over the clouds, squared, from where one stands, round a star that has woken, and along a beam.
 priv const SIGHT: i32 = 58
@@ -73,6 +76,8 @@ pub struct Journey {
     prev_was_glide: bool = false
     prev_glide_dir: u8 = NORTH
     glide_grace: f32 = 0.0
+    /// How many steps have been taken without a rest.
+    strides: u32 = 0
 }
 
 priv fn some_false(count: u64) -> Vec<bool> {
@@ -112,8 +117,10 @@ pub fn Journey.look_round(mut j: Journey) {
     j.part(at, SIGHT)
     for i in 0..j.world.stars.len() {
         if j.world.stars[i].at != at { continue }
-        j.visited[i] = true
         j.events |= ARRIVE
+        // Whoever stands before a seal has not been inside.
+        if j.world.is_vault_sealed(j.place, at) { continue }
+        j.visited[i] = true
     }
     if j.world.ground[at] == GLYPH || j.world.ground[at] == SANCTUARY { j.events |= ARRIVE }
     for i in 0..j.world.obelisks.len() {
@@ -211,6 +218,7 @@ pub fn Journey.hurry(mut j: Journey) {
     while j.scenes.len() > 0 { j.finish_scene() }
     j.prev_was_glide = false
     j.glide_grace = 0.0
+    j.strides = 0
 }
 
 pub fn Journey.undo(mut j: Journey) {
@@ -220,6 +228,7 @@ pub fn Journey.undo(mut j: Journey) {
     let to = j.past[last].place.clone()
     // Seals that have come off stay off.
     to.unsealed = j.place.unsealed
+    to.granted = j.place.granted
     let pushed = j.past[last].pushed
     let by = Hop { x: -j.past[last].by.x, y: -j.past[last].by.y }
     let turns = to.turned != j.place.turned
@@ -298,6 +307,27 @@ pub fn Journey.travel(mut j: Journey, star: u64) -> bool {
     true
 }
 
+/// Goes straight to any cell that can be come to on foot, or to a star that is open. This is how the map travels.
+pub fn Journey.go_to(mut j: Journey, cell: u64) -> bool {
+    if cell >= j.world.area() { return false }
+    let open = j.within_reach()[cell]
+    if !open {
+        let locks = j.locks()
+        for i in 0..j.world.stars.len() { if j.world.stars[i].at == cell && locks[i] == LOCK_NONE { open = true } }
+    }
+    let light = j.world.glow(j.place)
+    if !open || light.who[cell] != NONE || !j.world.allows(j.place, light, CARTOGRAPHER, cell) { return false }
+    if cell == j.place.at { return true }
+    j.hurry()
+    let to = j.place.clone()
+    to.at = cell
+    let gone = j.hop_to(cell)
+    j.scenes.push(Scene { kind: .Cross, ms: RESET_MS, place: to.clone(), gone })
+    j.place = to
+    j.look_round()
+    true
+}
+
 /// Wakes the star of a room. Returns whether it slept.
 pub fn Journey.awaken(mut j: Journey, room: u32) -> bool {
     let woke = false
@@ -310,6 +340,7 @@ pub fn Journey.awaken(mut j: Journey, room: u32) -> bool {
     }
     if woke {
         j.refresh_gate_passed()
+        j.grant()
         if !j.place.unsealed && j.is_worthy() {
             j.place.unsealed = true
             j.shown.unsealed = true
@@ -319,6 +350,93 @@ pub fn Journey.awaken(mut j: Journey, room: u32) -> bool {
         }
     }
     woke
+}
+
+/// How many stars are awake here.
+pub fn Journey.stars_awake(j: Journey) -> u32 {
+    let count: u32 = 0
+    for is in j.awake { if is { count += 1 } }
+    count
+}
+
+/// Opens whatever the stars that are awake have earned: the gates and the causeways by their number, and the Sanctuary of a land by one star that lies out in
+/// that land, or one that was woken inside it in an earlier play. That somebody once stood there counts for nothing.
+pub fn Journey.grant(mut j: Journey) {
+    let count = j.stars_awake()
+    let granted: u32 = 0
+    for vault in j.world.vaults {
+        let land = j.world.biome[vault]
+        let open = false
+        for i in 0..j.world.stars.len() {
+            if !j.awake[i] { continue }
+            let star = j.world.stars[i]
+            if star.at == vault || star.land == land && j.world.ground[star.at] != SANCTUARY { open = true }
+        }
+        if open && !has(granted, bit(land).to_u32()) { granted += bit(land).to_u32() }
+    }
+    if j.world.gate_stars > 0 && count >= j.world.gate_stars { granted += GRANT_GATE }
+    if j.world.causeway_stars > 0 && count >= j.world.causeway_stars { granted += GRANT_CAUSEWAYS }
+    if granted == j.place.granted { return }
+    j.place.granted = granted
+    j.shown.granted = granted
+    for scene in mut j.scenes { scene.place.granted = granted }
+    j.look_far()
+}
+
+/// Every cell that the Cartographer can come to on foot: from here, from the Spire, and from the Spire as things stood at first, as a reset would make them so.
+pub fn Journey.within_reach(j: Journey) -> Vec<bool> {
+    let met = some_false(j.world.area())
+    let first = j.world.start()
+    first.unsealed = j.place.unsealed
+    first.pin_flags = j.place.pin_flags
+    first.granted = j.place.granted
+    let home = j.place.clone()
+    home.at = j.world.home
+    for from in [j.place.clone(), home, first] {
+        let light = j.world.glow(from)
+        if light.who[from.at] != NONE { continue }
+        for cell in j.world.flood(from, light) { met[cell] = true }
+    }
+    met
+}
+
+// Why a star can not be come to, for whoever has to say so.
+pub const LOCK_NONE: u8 = 0
+/// Its Sanctuary waits for a star of its land.
+pub const LOCK_VAULT: u8 = 1
+/// It lies behind a Crimson Gate.
+pub const LOCK_GATE: u8 = 2
+/// It lies over the sea.
+pub const LOCK_SEA: u8 = 3
+/// The Antipode Arch: a star of each land, and one from behind a gate.
+pub const LOCK_ARCH: u8 = 4
+/// The Zero Seam: Room XII, and all the Obelisks.
+pub const LOCK_SEAM: u8 = 5
+/// The whole sheet is still shut.
+pub const LOCK_SHEET: u8 = 6
+/// There is no way to it now, and no number of stars makes one.
+pub const LOCK_LOST: u8 = 7
+
+/// What keeps the Cartographer from each star, by their places in the world. A star that is awake is never shut again, and neither is one out in the world that was visited.
+pub fn Journey.locks(j: Journey) -> Vec<u8> {
+    let near = j.within_reach()
+    let over = j.clone()
+    if j.world.causeways.len() > 0 && !has(over.place.granted, GRANT_CAUSEWAYS) { over.place.granted += GRANT_CAUSEWAYS }
+    let far = over.within_reach()
+    let end = j.world.antipode()
+    let out: Vec<u8> = []
+    for i in 0..j.world.stars.len() {
+        let star = j.world.stars[i]
+        out.push(if j.awake[i] { LOCK_NONE }
+        else if star.room == ZERO_SEAM_SLOT && star.at == end && !j.zero_seam_unlocked() { LOCK_SEAM }
+        else if star.sealed && !j.place.unsealed { LOCK_ARCH }
+        else if j.world.is_vault_sealed(j.place, star.at) { LOCK_VAULT }
+        else if near[star.at] || j.visited[i] { LOCK_NONE }
+        else if j.world.is_behind_gate(star.at) { LOCK_GATE }
+        else if far[star.at] { LOCK_SEA }
+        else { LOCK_LOST })
+    }
+    out
 }
 
 /// Whether the seals come off: a star is awake in each of the four lands, and in a guarded world one behind a Crimson Gate too, which may be one of the
@@ -404,9 +522,11 @@ priv fn Journey.finish_scene(mut j: Journey) {
         j.prev_was_glide = true
         j.prev_glide_dir = head.dir
         j.glide_grace = 40.0
+        j.strides += 1
     } else {
         j.prev_was_glide = false
         j.glide_grace = 0.0
+        j.strides = 0
     }
     let rest: Vec<Scene> = []
     let first = true
@@ -426,15 +546,16 @@ pub fn Journey.tick(mut j: Journey, dt_ms: f32) {
             if j.glide_grace <= 0.0 {
                 j.glide_grace = 0.0
                 j.prev_was_glide = false
+                j.strides = 0
             }
         }
         return
     }
     while j.scenes.len() > 0 {
-        // With a backlog, everything plays faster; cap continuous walk acceleration at 1.30x (~169.2 ms/tile).
+        // With a backlog, everything plays faster. Walking gets into its stride by itself, as the next step is only asked for when the last is nearly done.
         let stage_ms = j.scenes[0].ms
         let mult = if j.scenes[0].kind == .Glide && j.scenes[0].pushed == NONE && stage_ms == STROLL_MS {
-            std.f32.clamp(1.0 + 0.15 * (j.scenes.len() - 1).to_f32(), 1.0, 1.30)
+            std.f32.clamp(1.0 + STROLL_MORE * std.num.max(j.strides, (j.scenes.len() - 1).to_u32()).to_f32(), 1.0, STROLL_MOST)
         } else {
             1.0 + 0.4 * (std.num.max(j.scenes.len(), 2) - 2).to_f32()
         }

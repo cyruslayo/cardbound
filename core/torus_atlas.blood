@@ -157,9 +157,32 @@ pub struct ThroughState {
     freed_halls: u32 = 0
 }
 
-/// The Obverse overworld since Phase 11A: `atlas_world()` plus the reversible 2-cell Prism + Light Eyelet slot on col 30.
-/// Preserves the exact counts of stars (12), conches (8), and obelisks (1) so older proofs and saves stay intact.
+/// How many Obverse stars open the Crimson Gate, and raise the causeways.
+pub const GATE_STARS: u32 = 4
+pub const CAUSEWAY_STARS: u32 = 6
+/// The causeways: over the seam to the north-west, where VI, XIV, XIX and the Bridgehead are, past the southern canyons to X, and over the eastern sea to XI.
+pub const CAUSEWAYS: [(u64, u64); 10] = [(7, 6), (7, 7), (7, 8), (8, 15), (8, 16), (8, 17), (19, 19), (20, 19), (21, 19), (22, 19)]
+/// Walkways round the Spire, so that no single cell beside it holds half the world.
+pub const WALKWAYS: [(u64, u64); 6] = [(10, 11), (11, 11), (12, 11), (13, 11), (17, 15), (17, 16)]
+/// The Sanctuaries that each wait for a star of their own land.
+pub const OUTER_SANCTUARIES: [(u64, u64); 4] = [(21, 4), (11, 13), (21, 13), (19, 18)]
+
+/// The Obverse as one plays in it: that of Phase 11A with walkways round the Spire, and with ways that the stars open. Nothing that was there has moved,
+/// and each lock can still be opened by hand.
 pub fn obverse_world() -> World {
+    let w = phase_11a_world()
+    for place in WALKWAYS { w.ground[w.cell(place.0, place.1)] = FLOOR }
+    w.gate_stars = GATE_STARS
+    w.causeway_stars = CAUSEWAY_STARS
+    for place in CAUSEWAYS { w.causeways.push(w.cell(place.0, place.1)) }
+    for place in OUTER_SANCTUARIES { w.vaults.push(w.cell(place.0, place.1)) }
+    w.index()
+    w
+}
+
+/// The Obverse overworld as it was in Phase 11A, which plays may still have been saved in: `atlas_world()` plus the reversible 2-cell Prism + Light Eyelet slot on col 30.
+/// Preserves the exact counts of stars (12), conches (8), and obelisks (1) so older proofs and saves stay intact.
+pub fn phase_11a_world() -> World {
     let w = atlas_world()
     w.ground[w.cell(30, 8)] = EYELET
     w.biome[w.cell(30, 8)] = ARCHIPELAGO

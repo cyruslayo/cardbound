@@ -297,7 +297,8 @@ test "all that the Atlas state tells of Sanctuaries, Obelisks and seals" {
     for i in 0..steps.to_u64() { assert torus_input(handle, way[i].to_i32()) }
     assert torus_read_state(handle, mut state) == 24 && state[9] == 3.0 && state[10] == 21.0 && state[18] == 0.0
     assert torus_awaken(handle, 7) == 1 && torus_read_state(handle, mut state) == 24 && state[18] == 4.0 + 16.0
-    assert torus_read_marks(handle, mut marks) == 39 && marks[21] == 2 && marks[22] == 2 && marks[20] == 0 && marks[38] == 0
+    // No star of the Shoals is awake: standing before that Sanctuary is no visit, since Recovery Pass 1.
+    assert torus_read_marks(handle, mut marks) == 39 && marks[21] == 0 && marks[22] == 0 && marks[20] == 0 && marks[38] == 0
     assert torus_claim(handle, 0) == 1 && torus_claim(handle, 1) == 0 && torus_claim(99, 0) == 0
     assert torus_read_marks(handle, mut marks) == 39 && marks[38] == 1
 }

@@ -8,6 +8,7 @@ namespace cardbound.folded
 pub const TORUS_STATE_LEN: u64 = 24
 pub const TORUS_FINALE_LEN: u64 = 8
 pub const TORUS_SHEET_INFO_LEN: u64 = 8
+pub const TORUS_ACCESS_LEN: u64 = 13
 pub const THING_LEN: u64 = 6
 pub const SHAFT_LEN: u64 = 5
 priv const SAVE_HEAD: u64 = 8
@@ -27,6 +28,10 @@ pub fn torus_init(handle: u64) -> u64 {
         if decode_world(old.world.encode()) is .Some(world) {
             world.bound = old.world.bound
             world.raised = old.world.raised.clone()
+            world.gate_stars = old.world.gate_stars
+            world.causeway_stars = old.world.causeway_stars
+            world.causeways = old.world.causeways.clone()
+            world.vaults = old.world.vaults.clone()
             next_sheets.push(Journey.begin(move world))
         } else {
             next_sheets.push(old)
@@ -135,6 +140,58 @@ pub fn torus_travel(handle: u64, star: u32) -> u32 {
     let idx = globe.atlas.active_sheet.to_u64()
     let to = if star.to_u64() < globe.atlas.sheets[idx].world.stars.len() { star.to_u64() } else { NONE }
     if globe.atlas.sheets[idx].travel(to) { 1 } else { 0 }
+}
+
+/// Goes straight to a cell of the active sheet that can be come to on foot, or whose star is open. Returns 1, or 0 if it is not to be done, which changes nothing.
+@export("torus_go")
+pub fn torus_go(handle: u64, col: u32, row: u32) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let idx = globe.atlas.active_sheet.to_u64()
+    if idx == 1 && !globe.atlas.reverse_unlocked() { return 0 }
+    let cell = globe.atlas.sheets[idx].world.cell(col.to_u64(), row.to_u64())
+    if globe.atlas.sheets[idx].go_to(cell) { 1 } else { 0 }
+}
+
+/// What the stars of the Obverse have opened (13 numbers):
+///   0 how many are awake, 1 the Crimson Gate is open to all who walk, 2 how many that takes, 3 the causeways have risen, 4 how many that takes
+///   5 how many of the outer Sanctuaries are sealed, 6 to 9 whether that of each land is sealed, 10 the light holds a Crimson Gate open now, 11 how many stars open the Reverse
+///   12 the lands with a star awake, a bit for each, + 16 if one is awake behind a Crimson Gate
+@export("torus_read_access")
+pub fn torus_read_access(handle: u64, mut out: [f32]) -> u32 {
+    if out.len() < TORUS_ACCESS_LEN { return 0 }
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    let j = globe.atlas.sheets[0]
+    for i in 0..TORUS_ACCESS_LEN { out[i] = 0.0 }
+    out[0] = j.stars_awake().to_f32()
+    out[1] = flag(has(j.place.granted, GRANT_GATE))
+    out[2] = j.world.gate_stars.to_f32()
+    out[3] = flag(has(j.place.granted, GRANT_CAUSEWAYS))
+    out[4] = j.world.causeway_stars.to_f32()
+    for vault in j.world.vaults {
+        if !j.world.is_vault_sealed(j.place, vault) { continue }
+        out[5] += 1.0
+        out[6 + j.world.biome[vault].to_u64()] = 1.0
+    }
+    let light = j.world.glow(j.place)
+    for i in 0..j.world.area() { if j.world.ground[i] == CRIMSON_GATE && light.lit[i] { out[10] = 1.0 } }
+    out[11] = REVERSE_UNLOCK_STARS.to_f32()
+    out[12] = j.lands_awake().to_f32() + 16.0 * flag(j.has_passed_gate())
+    TORUS_ACCESS_LEN.to_u32()
+}
+
+/// A byte for each star of a sheet, active or not, in the order of its world: 0 it can be played, or what is in the way, as `LOCK_...` in `torus_game.blood` counts them.
+@export("torus_read_locks")
+pub fn torus_read_locks(handle: u64, sheet_id: u32, mut out: [u8]) -> u32 {
+    let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
+    defer { std.hot.box_put<Globe>(handle, move globe) }
+    if sheet_id.to_u64() >= globe.atlas.sheets.len() { return 0 }
+    let locks = globe.atlas.sheets[sheet_id.to_u64()].locks()
+    if out.len() < locks.len() { return 0 }
+    let shut = sheet_id == 1 && !globe.atlas.reverse_unlocked()
+    for i in 0..locks.len() { out[i] = if shut && !globe.atlas.sheets[1].awake[i] { LOCK_SHEET } else { locks[i] } }
+    locks.len().to_u32()
 }
 
 /// Notes that a conch was heard in an earlier play. Returns 1 if there is such a conch.
@@ -272,7 +329,7 @@ pub fn torus_read_shafts(handle: u64, mut out: [f32]) -> u32 {
     (count * SHAFT_LEN).to_u32()
 }
 
-/// A byte for each cell, row by row, as it looks on screen: 1 crimson light falls on it, 2 it is a gate that is open, 4 no cloud lies over it.
+/// A byte for each cell, row by row, as it looks on screen: 1 crimson light falls on it, 2 it is a gate that is open, 4 no cloud lies over it, 8 a causeway has risen there.
 @export("torus_read_cells")
 pub fn torus_read_cells(handle: u64, mut out: [u8]) -> u32 {
     let .Some(globe) = std.hot.try_box_take<Globe>(handle) else { return 0 }
@@ -286,10 +343,10 @@ pub fn torus_read_cells(handle: u64, mut out: [u8]) -> u32 {
         let held = light.who[i] != NONE || seen.at == i
         let open = match j.world.ground[i] {
             GILDED_GATE => light.gilded[j.world.biome[i].to_u64()] || held
-            CRIMSON_GATE => light.lit[i] || held
+            CRIMSON_GATE => light.lit[i] || held || has(seen.granted, GRANT_GATE)
             _ => false
         }
-        out[i] = (if light.lit[i] { 1u8 } else { 0u8 }) + (if open { 2u8 } else { 0u8 }) + (if j.seen[i] { 4u8 } else { 0u8 })
+        out[i] = (if j.world.is_raised(seen, i) { 8u8 } else { 0u8 }) + (if light.lit[i] { 1u8 } else { 0u8 }) + (if open { 2u8 } else { 0u8 }) + (if j.seen[i] { 4u8 } else { 0u8 })
     }
     area.to_u32()
 }
@@ -560,11 +617,15 @@ pub fn Journey.read(mut j: Journey, data: [u8]) -> bool {
     let p10 = atlas_world()
     let from_p4 = !old && foreign && saved_mark == p4.mark()
     let from_p10 = !old && foreign && saved_mark == p10.mark()
-    if old && saved_mark != MARK_OF_PHASE_3 || !old && foreign && !from_p4 && !from_p10 { return false }
-    if (old || foreign) && own != p4.mark() && own != p10.mark() && own != obverse_world().mark() { return false }
+    // That of Phase 11A has all that this one has, in the same order: only the walkways are new.
+    let p11a = phase_11a_world().mark()
+    let from_p11a = !old && foreign && saved_mark == p11a
+    if old && saved_mark != MARK_OF_PHASE_3 || !old && foreign && !from_p4 && !from_p10 && !from_p11a { return false }
+    if from_p11a && own != obverse_world().mark() { return false }
+    if (old || foreign) && own != p4.mark() && own != p10.mark() && own != p11a && own != obverse_world().mark() { return false }
     if from_p10 && data[2] != 3 { return false }
-    if (data[2] == 3) != (from_p10 || (!old && !foreign && j.claimed.len() > 0)) { return false }
-    let since = old || foreign
+    if (data[2] == 3) != (from_p10 || from_p11a || (!old && !foreign && j.claimed.len() > 0)) { return false }
+    let since = old || foreign && !from_p11a
     let things = if from_p10 { p10.things.len() } else if since { p4.things.len() } else { j.world.things.len() }
     let conches = if from_p10 { p10.conches.len() } else if since { p4.conches.len() } else { j.heard.len() }
     let marks = SAVE_HEAD + things * 2
@@ -577,12 +638,14 @@ pub fn Journey.read(mut j: Journey, data: [u8]) -> bool {
     if !old && (body < rooms + 2 || body != rooms + 2 + take(data, rooms) * 2) { return false }
     let place = j.world.start()
     place.unsealed = j.place.unsealed
+    place.granted = j.place.granted
     place.at = take(data, 6)
     for i in 0..things { place.things[i] = take(data, SAVE_HEAD + i * 2) }
     for i in 0..bridges { place.turned[i] = data[marks + i] == 1 }
     if !j.world.can_be(place) { place.at = j.world.home }
     if !j.world.can_be(place) { place = j.world.start() }
     place.unsealed = j.place.unsealed
+    place.granted = j.place.granted
     j.place = place.clone()
     j.shown = place
     j.scenes = []

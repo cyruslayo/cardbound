@@ -418,6 +418,35 @@ function buildGlobe(world, parts, upload, summits = []) {
     for (let i = 0; i <= long; i++) block(b, [-0.46, 0.46], [-0.125, -0.095], [-Math.min(i + 0.08, long), -Math.max(i - 0.08, 0)], [0.3, 1]);
     return upload(b);
   });
+  /** The causeways that have risen, each in one piece: pale paper slabs, edged and sewn with gold. `cells` has an 8 where one lies, and `highOf` is the height of the ground. */
+  const span = (cells, highOf) => {
+    const left = new Set([...cells.keys()].filter((cell) => cells[cell] & 8)), found = [];
+    while (left.size) {
+      const first = Math.min(...left), run = [first], along = left.has(first + 1);
+      left.delete(first);
+      for (let next = first; left.delete((next += along ? 1 : width)); ) run.push(next);
+      const b = new Builder(), [col, row] = [first % width, Math.floor(first / width)];
+      const slab = (x, z, wide, long, low, tall, look) => block(b, [x - wide, x + wide], [low, tall], [z - long, z + long], look);
+      run.forEach((_, k) => {
+        for (const half of [-0.25, 0.25]) {
+          const at = k + half, high = highOf(col + (along ? at : 0), row + (along ? 0 : at)), put = (side, ahead, w, l, low, tall, look) => (along ? slab(at + ahead, side, l, w, high + low, high + tall, look) : slab(side, at + ahead, w, l, high + low, high + tall, look));
+          b.paint((k * 2 + (half > 0)) % 2 ? "#f3e6c6" : "#e9d8b0");
+          b.surface = 8;
+          put(0, 0, 0.44, 0.24, -0.11, 0, [0.85, 0]);
+          b.paint("#dba53a");
+          b.surface = 8;
+          for (const side of [-0.45, 0.45]) put(side, 0, 0.04, 0.25, -0.13, 0.03, [0.3, 1]);
+          b.glow = 0.4;
+          // The stitches, over the joint and along both edges.
+          for (const side of [-0.24, 0, 0.24]) put(side, 0.25, 0.03, 0.1, 0, 0.014, [0.3, 1]);
+          for (const side of [-0.36, 0.36]) put(side, 0, 0.022, 0.1, 0, 0.012, [0.3, 1]);
+          b.glow = 0;
+        }
+      });
+      found.push({ mesh: upload(b), col, row, big: run.length });
+    }
+    return found;
+  };
   const chart = Uint8Array.from(world.ground, (ground) => (ground === VOID ? 1 : wet(ground) ? ground - WATER + 3 : 2) * 32 - 1);
   // Precomputed 4x4 sub-cell water field: R = shore / 1.5, G = brink / 0.5, B = flow.x * 0.5 + 0.5, A = flow.y * 0.5 + 0.5.
   const fw = width * FIELD_SUB, fh = height * FIELD_SUB, waterField = new Uint8Array(fw * fh * 4);
@@ -457,7 +486,7 @@ function buildGlobe(world, parts, upload, summits = []) {
       waterField[at + 3] = Math.round((clamp(flowY, -1, 1) * 0.5 + 0.5) * 255);
     }
   }
-  return { world, high, highAt, gates, squares, decks, chart, waterField, fw, fh, spans, plain: upload(fromAbove(plain)) };
+  return { world, high, highAt, gates, squares, decks, span, chart, waterField, fw, fh, spans, plain: upload(fromAbove(plain)) };
 }
 
 /** Follows the Cartographer over the endless map, rises until all of it is in sight, and comes down to a star. */
@@ -562,8 +591,11 @@ class TorusStage {
   #pushHold = 0;
   #dust = [];
   #needleAngle = null;
+  #risen = 0;
   needleTarget = null;
   sealedVaults = null;
+  /** What is in the way of each star, 0 for nothing. */
+  locks = null;
   waterMood = [1, 1, 1];
   skyMood = [1, 1, 1];
 
@@ -636,6 +668,15 @@ class TorusStage {
       for (const way of [0, 1]) add(parts.door_leaf, multiply(gate.model, turn(way * Math.PI), translate(-0.44, 0, 0), turn((way ? -1 : 1) * open * 1.62), scale(1, 1.65, 1.2)));
     });
 
+    // The causeways, once enough stars are awake: they come up out of the sea and the sky.
+    const up = cells.some((cell) => cell & 8);
+    if (up && !globe.causeways) { globe.causeways = globe.span(cells, (col, row) => this.ground(col, row)); this.#risen = slowly && !this.still ? 0 : 1; }
+    if (up) {
+      this.#risen = Math.min(this.#risen + ms / 1400, 1);
+      const sink = -1.6 * (1 - this.#risen) ** 3;
+      for (const { mesh, col, row, big } of globe.causeways) add(mesh, translate(col, sink, row), { big });
+    }
+
     // The bridges. Each lies face down on the ground behind its hinge until it is turned.
     const count = state[22];
     this.turned = world.bridges.map((_, i) => things[count * 6 + i]);
@@ -705,9 +746,7 @@ class TorusStage {
         for (let si = 0; si < world.stars.length; si++) {
           if (marks[si] & 1) continue;
           const star = world.stars[si];
-          if (star.sealed && !state[19]) continue;
-          if (star.room === 38 && !(finale[2] > 0.5)) continue;
-          if (this.sealedVaults?.has(world.at(star.col, star.row))) continue;
+          if (this.locks?.[si]) continue;
           const cand = toDelta(star);
           if (!target || cand.d2 < target.d2) target = cand;
         }
@@ -888,7 +927,7 @@ class TorusStage {
       const lightFreed = this.landmarkStates[3] === 2;
       add(parts.lighthouse, multiply(translate(lmLight.col, lY, lmLight.row), scale(1.16)), { big: 1.3 });
       if (!lightFreed) {
-        add(parts.shore_skiff, multiply(translate(lmLight.skiffCol, LEVEL + 0.01, lmLight.skiffRow), turn(0.55), scale(1.05)), { big: 0.8 });
+        add(parts.shore_skiff, multiply(translate(lmLight.skiffCol, LEVEL + 0.01, up ? 20.12 : lmLight.skiffRow), turn(0.55), scale(1.05)), { big: 0.8 });
       }
       if ((landAwake[3] || lightFreed) && this.parted[world.at(Math.round(lmLight.col), Math.round(lmLight.row))] > 0.2) {
         const sway = this.still ? 0 : time * (lightFreed ? 0.68 : 0.95);
@@ -1019,6 +1058,8 @@ class TorusStage {
       aboard: false,
       still: this.still,
       easeFn: ease,
+      pace: 7.4,
+      gait: 0.6,
     });
 
     const foot = this.footing(col, row), y = foot + lift;
