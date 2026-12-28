@@ -4,23 +4,26 @@
   "title": "Shoreline Echo",
   "sanctuary": "The Bridgehead",
   "sheet": 0,
-  "epiphany": "Your Mirror-Echo skips a Gold Boulder along an unreachable shoreline to build a dry stepping-stone bridge for Vesper.",
+  "epiphany": "Send your Mirror-Echo along the unreachable south shoreline to skip the Gold Boulder north across the canal, laying a stepping-stone bridge right beneath Vesper's feet.",
   "front": [
-    "_________",
-    ".C...~___",
-    "..H..~___",
-    "...O.~.X_",
-    "_________"
+    "__....___",
+    "__....___",
+    ".C...~.X_",
+    "__H__~___",
+    "__...~___",
+    "__.__O___",
+    "__....___"
   ],
   "lands": [
     "222223300",
     "222223300",
     "222223300",
     "222223300",
-    "222223300"
+    "333333300",
+    "333333300",
+    "333333300"
   ],
-  "ablations": ["boulders"],
-  "allowed_dead_ends": 930,
-  "dead_end_note": "Skipping the boulder past the crossing line requires Undo.",
+  "bolted": [[2, 3]],
+  "ablations": ["echo", "boulders"],
   "star": { "col": 8, "row": 21, "land": 4, "sheet": 0 }
 }

@@ -2,7 +2,7 @@
 
 # Cardbound: The Folded Atlas — Epiphany Ledger
 
-- **Total Rooms:** 63 (45 clean / 18 quarantined)
+- **Total Rooms:** 63 (51 clean / 12 quarantined)
 
 | Numeral | Title | Sheet/Sanctuary | Companions | Mechanics | Par | States | Dead Ends | Epiphany / Core Idea | Status |
 | --- | --- | --- | --- | --- | --- | ---: | ---: | --- | --- |
@@ -57,12 +57,12 @@
 | XLIX | Twin Strength | Obverse / seam_east | Vesper, Mason | mason, echo | 5 | 16 | 0 (0.0%) | The Iron Mason's Mirror-Echo inherits his 4-stone chain push across an unreachable island. | QUARANTINED (TRIVIAL) |
 | L | Sinking Shade | Obverse / seam_north | Vesper | gold, boulders | 16 | 62 | 23 (37.1%) | A dry Gold Boulder shades a Shadow Seal to hold the Umbral Door open — until it skips into water and lets the sunlight through. | QUARANTINED (DEAD_END_CAP) |
 | LI | The Threefold Hem | Obverse / seam_north | Vesper, Mason, Wraith | fold, mason, wraith, emerald, violet, echo | 11 | 940 | 0 (0.0%) | Fold the hem to erase the gatehouse wall, push iron through green light with the Mason onto one plate, and summon the Wraith's silver Echo onto the other so Violet light launches Vesper into the Exit. | CLEAN |
-| LII | Two Duties of Stone | Obverse / The Paper Sanctuary | Vesper | fold(same), gold(same) | 10 | 90 | 25 (27.8%) | A pushable stone holds a plate or shades a Shadow Seal—folding the flap shifts which job it performs. | QUARANTINED (UNUSED_MECHANIC, EXIT_ERASED_BY_FOLD) |
-| LIII | Doubled Noon | Obverse / The Prism Sanctuary | Vesper | gold(same), silver | 3 | 4 | 0 (0.0%) | A Silver Standing Mirror sends a Gold beam straight back along itself, illuminating mist from both ends. | QUARANTINED (UNUSED_MECHANIC, TRIVIAL) |
-| LIV | The Far Hand | Obverse / The Mirror Sanctuary | Vesper | crimson, prisms, echo(same) | 4 | 1765 | 1280 (72.5%) | Your Mirror-Echo pushes a 90° prism on an unreachable island to bend light across Vesper's path. | QUARANTINED (UNUSED_MECHANIC, TRIVIAL, DEAD_END_CAP) |
-| LV | Stillness on the Current | Obverse / The Tidal Sanctuary | Vesper, Wraith | wraith, silver, currents(same), rafts | 5 | 60 | 29 (48.3%) | Reflecting the hovering Glass Wraith across a Silver mirror places her onto open current to brake the raft mid-stream. | QUARANTINED (UNUSED_MECHANIC, TRIVIAL, DEAD_END_CAP) |
-| LVI | Drifting Eclipse | Obverse / The Crimson Court | Vesper | gold(same), currents(same), rafts | 4 | 8 | 0 (0.0%) | Sailing aboard a Cedar Drift-Raft turns your own body into a moving shadow that eclipses a Shadow Seal mid-voyage. | QUARANTINED (UNUSED_MECHANIC, TRIVIAL) |
-| LVII | Shoreline Echo | Obverse / The Bridgehead | Vesper | echo(same), boulders | 8 | 2795 | 930 (33.3%) | Your Mirror-Echo skips a Gold Boulder along an unreachable shoreline to build a dry stepping-stone bridge for Vesper. | QUARANTINED (UNUSED_MECHANIC) |
+| LII | Two Duties of Stone | Obverse / The Paper Sanctuary | Vesper | fold, gold | 15 | 52 | 10 (19.2%) | Cross the sunlit Mist to push the stone off the landing onto the plate, then fold the Citadel flap to bury the Shadow Seal in darkness. | CLEAN |
+| LIII | Doubled Noon | Obverse / The Prism Sanctuary | Vesper | gold, silver | 10 | 30 | 9 (30.0%) | Push the Silver Standing Mirror into the Gold beam to double its noon light across the Mist while shading the Shadow Seal behind it, then reflect across the water through the open Umbral Door. | CLEAN |
+| LIV | The Far Hand | Obverse / The Mirror Sanctuary | Vesper | crimson, prisms, echo | 8 | 99 | 0 (0.0%) | Your Mirror-Echo crosses the Amethyst glass onto the unreachable canyon ledge and slides the 90-degree prism into the Crimson beam to unlock Vesper's gate. | CLEAN |
+| LV | Stillness on the Current | Obverse / The Tidal Sanctuary | Vesper, Wraith | wraith, silver, currents, rafts | 13 | 55 | 17 (30.9%) | Ride the east current to the mid-stream pier and slide the Silver Mirror beneath the stranded Glass Wraith, reflecting her across the void onto open water to brake your raft beside the Exit. | CLEAN |
+| LVI | Drifting Eclipse | Obverse / The Crimson Court | Vesper | gold, currents, rafts | 7 | 23 | 1 (4.3%) | Ride the east current onto the sunlit mid-channel shoal so your own body eclipses the Shadow Seal while you step through the lit Mist and open Umbral Door. | CLEAN |
+| LVII | Shoreline Echo | Obverse / The Bridgehead | Vesper | echo, boulders | 11 | 240 | 0 (0.0%) | Send your Mirror-Echo along the unreachable south shoreline to skip the Gold Boulder north across the canal, laying a stepping-stone bridge right beneath Vesper's feet. | CLEAN |
 | LVIII | The Paper Quay | Reverse / The Loosed River | Vesper | fold, currents, rafts | 9 | 24 | 0 (0.0%) | Only the east current stops the raft mid-channel beside the exit pier; folding paper over open water builds the quay to reach the raft. | CLEAN |
 | LIX | Against the Ink | Reverse / The Loosed River | Vesper | fold, currents, rafts | 9 | 22 | 0 (0.0%) | A current printed on the back of the flap turns the east stream south, stopping the first raft at the pier so Vesper can ride a second raft to the exit. | CLEAN |
 | LX | Iron Mooring | Reverse / The Loosed River | Vesper, Mason | fold, mason, currents, rafts | 11 | 239 | 32 (13.4%) | The Iron Mason chain-pushes twin stones clear of the landing so paper can fold into a quay while the east current stops the raft beside the exit. | CLEAN |

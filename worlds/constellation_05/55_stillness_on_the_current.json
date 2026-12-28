@@ -4,24 +4,25 @@
   "title": "Stillness on the Current",
   "sanctuary": "The Tidal Sanctuary",
   "sheet": 0,
-  "epiphany": "Reflecting the hovering Glass Wraith across a Silver mirror places her onto open current to brake the raft mid-stream.",
+  "epiphany": "Ride the east current to the mid-stream pier and slide the Silver Mirror beneath the stranded Glass Wraith, reflecting her across the void onto open water to brake your raft beside the Exit.",
   "front": [
-    "_____X____",
-    ".CR>>>>>~.",
-    "______-___",
-    "_____W.___",
-    "__________"
+    "_______W__",
+    "__________",
+    "____.-..__",
+    "____._____",
+    ".CR>~>>>~_",
+    "______X___"
   ],
   "lands": [
+    "3333332223",
+    "3333332223",
+    "3333222233",
+    "3333233333",
     "3333333333",
-    "3333333333",
-    "3333332333",
-    "3333322333",
     "3333333333"
   ],
-  "bolted": [[6, 2]],
-  "ablations": ["wraith", "silver", "braking"],
-  "allowed_dead_ends": 29,
-  "dead_end_note": "Sailing past the exit dock before placing the Wraith requires Undo.",
+  "ablations": ["wraith", "silver", "braking", "currents", "rafts"],
+  "allowed_dead_ends": 17,
+  "dead_end_note": "Sailing past the Exit dock before reflecting the Glass Wraith onto open current requires Undo.",
   "star": { "col": 19, "row": 18, "land": 3, "sheet": 0 }
 }

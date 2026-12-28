@@ -14,12 +14,6 @@
     "XLVII": { "title": "Dredge and Anchor", "board": "32cd89c0d83a3b38", "defects": {"DEAD_END_CAP": ["1248 of 2280"]} },
     "XLVIII": { "title": "Weight of a Shadow", "board": "e9118449aaba6a7d", "defects": {"TRIVIAL": ["par 4, 701 states"]} },
     "XLIX": { "title": "Twin Strength", "board": "329db215b426437a", "defects": {"TRIVIAL": ["par 5, 16 states"]} },
-    "L": { "title": "Sinking Shade", "board": "c0725617d259f290", "defects": {"DEAD_END_CAP": ["23 of 62"]} },
-    "LII": { "title": "Two Duties of Stone", "board": "5547d5d18ea71172", "defects": {"UNUSED_MECHANIC": ["fold", "gold"], "EXIT_ERASED_BY_FOLD": ["exit"]} },
-    "LIII": { "title": "Doubled Noon", "board": "7416b99048385b80", "defects": {"UNUSED_MECHANIC": ["gold"], "TRIVIAL": ["par 3, 4 states"]} },
-    "LIV": { "title": "The Far Hand", "board": "7f3da5dadcbb4718", "defects": {"UNUSED_MECHANIC": ["echo"], "TRIVIAL": ["par 4, 1765 states"], "DEAD_END_CAP": ["1280 of 1765"]} },
-    "LV": { "title": "Stillness on the Current", "board": "f9b405684a8083cc", "defects": {"UNUSED_MECHANIC": ["currents"], "TRIVIAL": ["par 5, 60 states"], "DEAD_END_CAP": ["29 of 60"]} },
-    "LVI": { "title": "Drifting Eclipse", "board": "883d128621294f0d", "defects": {"UNUSED_MECHANIC": ["gold", "currents"], "TRIVIAL": ["par 4, 8 states"]} },
-    "LVII": { "title": "Shoreline Echo", "board": "1adbcc6cf81b4699", "defects": {"UNUSED_MECHANIC": ["echo"]} }
+    "L": { "title": "Sinking Shade", "board": "c0725617d259f290", "defects": {"DEAD_END_CAP": ["23 of 62"]} }
   }
 }
