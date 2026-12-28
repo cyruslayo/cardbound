@@ -154,3 +154,17 @@ priv fn tell(data: [u8], most: u64, laws_mask: u32, mut out: [u32]) -> u32 {
     out[7] = v.secret_par
     FULL_VERDICT_LEN.to_u32()
 }
+
+/// One of the shortest ways out by the Exit, as `play` reads it: C, M and W give the move to a companion, `^ > v <` walk, F turns the flap, and E asks the mirror.
+/// It is for whoever has to tell what is done in a room, and not only in how many moves. Returns how many letters were written, or 0 for no room, for one without
+/// a way out within `most` states, or for a buffer that is too short.
+@export("folded_referee_way")
+pub fn folded_referee_way(data: [u8], most: u32, mut out: [u8]) -> u32 {
+    let reading = inspect(data, false)
+    if reading.fault != FAULT_NONE { return 0 }
+    let looked = std.num.min(most.to_u64(), MAX_DEEP_STATES)
+    let way = reading.room.explore_within(false, looked, looked * MAX_LIVE_FLIGHTS / MAX_LIVE_STATES).way
+    if way.len() > out.len() { return 0 }
+    for i in 0..way.len() { out[i] = way.byte(i) }
+    way.len().to_u32()
+}

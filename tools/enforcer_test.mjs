@@ -1,0 +1,56 @@
+// Proves that tools/enforcer.mjs can not be talked round: puts bad rooms before the real tools/build_pack.mjs, in copies of the project that are thrown away.
+//
+//   node tools/enforcer_test.mjs
+
+import { execFile } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("../", import.meta.url)), bench = mkdtempSync(join(tmpdir(), "enforcer-"));
+const read = (path) => JSON.parse(readFileSync(path, "utf8")), write = (path, data) => writeFileSync(path, JSON.stringify(data));
+const find = (home, slot) => {
+  for (const pack of readdirSync(join(home, "worlds"))) for (const name of readdirSync(join(home, "worlds", pack))) if (name.startsWith(String(slot + 1).padStart(2, "0"))) return join(home, "worlds", pack, name);
+  throw new Error(`No drawing for slot ${slot}`);
+};
+const redraw = (slot, change) => (home) => { const path = find(home, slot); write(path, change(read(path), home)); };
+const reledger = (change) => (home) => { const path = join(home, "tools/quarantine.json"), ledger = read(path); change(ledger.rooms); write(path, ledger); };
+/** Two columns of nothing at the side, one of which folds over the other. */
+const fakeFold = (room) => ({ ...room, front: room.front.map((row) => `${row}__`), lands: Array.isArray(room.lands) ? room.lands.map((row) => `${row}11`) : room.lands, fold: { side: "right", back: room.front.map(() => "_"), lands: 1 } });
+
+const TRIALS = [
+  ["all is as it is written down", [], ["--all", "--check"], 0, /^39 clean \/ 24 quarantined for Recovery Pass 2-3$/m],
+  ["--strict, while there is a quarantine", [], ["--all", "--strict"], 1, /--strict: V, VI, /],
+  ["a flap that does nothing", [redraw(14, fakeFold)], ["--all", "--check"], 1, /XV "Crossed Spectrum" fails: UNUSED_MECHANIC \(fold\)/],
+  ["the same, sworn to in the drawing", [redraw(14, (room) => ({ ...fakeFold(room), ablations: ["fold"] }))], ["--all", "--check"], 1, /XV .* fails: UNUSED_MECHANIC \(fold\)/],
+  ["the same, when it is built and not only checked", [redraw(14, fakeFold)], ["constellation_01", "--no-tests"], 1, /XV .* fails: UNUSED_MECHANIC \(fold\)[^]*Nothing was written/],
+  ["ablations dropped from a drawing, out of quarantine", [redraw(52, ({ ablations, ...room }) => room), reledger((rooms) => delete rooms.LIII)], ["--all", "--check"], 1, /LIII .* fails: UNUSED_MECHANIC \(gold\); TRIVIAL/],
+  ["an ablation that is not true", [redraw(14, (room) => ({ ...room, ablations: ["silver"] }))], ["--all", "--check"], 1, /claimed ablation "silver" is NOT strictly required/],
+  ["LVIII, out of quarantine", [reledger((rooms) => delete rooms.LVIII)], ["--all", "--check"], 1, /LVIII .* fails: .*EXIT_ERASED_BY_FOLD/],
+  ["a copy of an earlier room", [(home) => redraw(28, (room) => ({ ...read(find(home, 14)), numeral: room.numeral, slot: room.slot, title: "Quite New", star: room.star }))(home)], ["--all", "--check"], 1, /XXIX "Quite New" fails: CLONE_GROUP \(XV\)/],
+  ["a sound room in quarantine", [reledger((rooms) => { rooms.XV = { ...rooms.V }; })], ["--all", "--check"], 1, /XV .* is mended: take it out of tools\/quarantine\.json/],
+  ["another bad board in a quarantined slot", [redraw(62, (room) => ({ ...room, title: "Swapped" }))], ["--all", "--check"], 1, /LXIII "Swapped" is not the board that was put in quarantine/],
+  ["a defect left out of the ledger", [reledger((rooms) => { delete rooms.LII.defects.EXIT_ERASED_BY_FOLD; })], ["--all", "--check"], 1, /LII .* has other defects than the ledger says/],
+  ["dead ends without a word as to why", [redraw(44, ({ dead_end_note, ...room }) => room)], ["--all", "--check"], 1, /XLV .* fails: DEAD_END_CAP \(\d+ and only 0 signed for\)/],
+];
+
+const only = process.argv[2], trials = TRIALS.filter(([name]) => !only || name.includes(only));
+let failed = 0;
+const trial = async ([name, changes, args, exit, says], index) => {
+  const home = join(bench, String(index));
+  for (const path of ["tools", "worlds", "web/packs", "web/fold_file.js", "web/cardbound.wasm"]) cpSync(join(root, path), join(home, path), { recursive: true });
+  for (const pack of readdirSync(join(root, "worlds"))) cpSync(join(root, `core/${pack}_tests.blood`), join(home, `core/${pack}_tests.blood`));
+  for (const change of changes) change(home);
+  const [code, said] = await new Promise((done) => execFile(process.execPath, [join(home, "tools/build_pack.mjs"), ...args], (error, out, err) => done([error?.code ?? 0, out + err])));
+  const good = code === exit && says.test(said);
+  if (!good) failed++;
+  console.log(`${good ? "ok  " : "FAIL"} ${name}${good ? "" : `\n     exit ${code}, and it said:\n${said}`}`);
+};
+try {
+  // Each trial has threads of its own already, so only a few go at a time.
+  const queue = trials.map((one, i) => [one, i]);
+  await Promise.all(Array.from({ length: 3 }, async () => { while (queue.length) await trial(...queue.shift()); }));
+} finally { rmSync(bench, { recursive: true, force: true }); }
+console.log(`${trials.length - failed} of ${trials.length} hold`);
+process.exitCode = failed ? 1 : 0;
