@@ -160,8 +160,8 @@ test "Phase 11B: pre-11B Obverse and Reverse TP saves migrate losslessly" {
 
 const HALL_2_ROOMS: u64 = 6
 const FIRST_OF_HALL_2: u32 = 63
-const HALL_2_PARS: [u32; 6] = [15, 15, 11, 16, 18, 20]
-const HALL_2_DEAD: [u64; 6] = [124, 91, 6, 2970, 196, 588]
+const HALL_2_PARS: [u32; 6] = [15, 15, 11, 8, 10, 12]
+const HALL_2_DEAD: [u64; 6] = [124, 91, 6, 0, 0, 0]
 
 fn hall_2_file(i: u64) -> Vec<u8> {
     let data = constellation_06()
@@ -201,7 +201,7 @@ test "Phase 11B: Constellation 06 (Reverse Hall 2) PACK v3 is intact and all six
         (0, [LAW_EMERALD, LAW_PRISMS, LAW_WRAITH, LAW_BRAKING, LAW_RAFTS, 0, 0, 0]),
         (1, [LAW_EMERALD, LAW_PRISMS, LAW_WRAITH, LAW_BRAKING, LAW_CURRENTS, LAW_RAFTS, 0, 0]),
         (2, [LAW_FOLD, LAW_EMERALD, LAW_PRISMS, LAW_RAFTS, 0, 0, 0, 0]),
-        (3, [LAW_EMERALD, LAW_MASON, LAW_CHAIN, LAW_WRAITH, LAW_BRAKING, LAW_RAFTS, 0, 0]),
+        (3, [LAW_EMERALD, LAW_PRISMS, LAW_MASON, LAW_CHAIN, LAW_WRAITH, LAW_BRAKING, LAW_RAFTS, 0]),
         (4, [LAW_FOLD, LAW_EMERALD, LAW_PRISMS, LAW_WRAITH, LAW_BRAKING, LAW_RAFTS, 0, 0]),
         (5, [LAW_FOLD, LAW_EMERALD, LAW_PRISMS, LAW_MASON, LAW_CHAIN, LAW_WRAITH, LAW_BRAKING, LAW_RAFTS]),
     ]

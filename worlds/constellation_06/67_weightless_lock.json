@@ -4,17 +4,19 @@
   "sheet": 1,
   "title": "The Weightless Lock",
   "sanctuary": "The Green Lock",
-  "epiphany": "The Glass Wraith weighs nothing on the plate, so the Iron Mason chain-pushes twin stones to open the Emerald throat while Wraith brakes the prism-raft for Vesper.",
+  "epiphany": "The Glass Wraith weighs nothing on the plate, so the Iron Mason chain-pushes twin stones to open the Emerald throat while Wraith brakes Vesper's passenger raft directly beneath the bent phase seam.",
   "front": [
     "@@@@@@@@@@",
-    ".=NR~~~~@@",
-    "@C@@@~w@@@",
-    "@....#..X@",
-    "@.@@@@@.@@",
+    ".=..N@@@@@",
+    "@C@@~@@@@@",
+    "@.R~~~~@@@",
+    "@@@@#w@@@@",
+    "@@@@X@@@@@",
     "@MBB.p@@@@",
     "@@@@@@@@@@"
   ],
   "lands": [
+    "1111111111",
     "1111111111",
     "1111111111",
     "1111111111",
@@ -26,8 +28,6 @@
   "lamps": [
     { "at": [0, 1], "colour": "emerald", "way": "east" }
   ],
-  "ablations": ["emerald", "mason", "chain", "wraith", "braking", "rafts"],
-  "allowed_dead_ends": 2970,
-  "dead_end_note": "Shoving the prism-raft past column 5 before parking the Glass Wraith strands it at the east sea wall.",
+  "ablations": ["emerald", "prisms", "mason", "chain", "wraith", "braking", "rafts"],
   "star": { "col": 27, "row": 13, "land": 1, "sheet": 1 }
 }

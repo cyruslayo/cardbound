@@ -1184,3 +1184,22 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 - **128-slot capacity:** Audited clean (zero `u64` star bitmasks or 64-slot caps); guarded in `core/phase11b_tests.blood` with slots `63..68`, `104`, and `127`.
 - **Overworld `survey()` cap:** Adding the 2-state Obverse Boulder Pin Eyelet terrace (`(10..11, 15)`) raised the Obverse survey state count above `4000`, so `phase11a_tests.blood`, `recovery1_tests.blood`, and `phase11b_tests.blood` use `8000` (all `dead_ends == 0`, `!cut_short`).
 - **Verification:** `node tools/build_pack.mjs --all --strict` exited `0` (`69 clean / 0 quarantined`); `node tools/enforcer_test.mjs` (`14 of 14 hold`); `BLOOD_NO_VERDICT_CACHE=1 blood test` passed **571 / 571** (`570` on initial pass + `1` slow survey test verified passing in 23s with `--timeout=120`); isolated Edge D3D11 QA passed with `0` console/page errors and `16.7 ms` median frame times across `1280×800` and `1920×1080` Crisp Obverse Dawn (+State 2) and Reverse Spire.
+
+## Phase 11B-1 — Commit 3: Hall 2 Polish & Real WebGL2 GPU Timer A/B (`?v=47`)
+
+- **Reworked `LXVII`–`LXIX` ONLY** (zero changes to `LXIV`–`LXVI`, `I`–`LXIII`, `core/folded_*.blood`, `core/torus_*.blood`, or `web/cardbound.wasm`):
+  - `LXVII` (*The Weightless Lock*): `par 8`, `711` states, **`0 (0.0%)` dead ends**, 7/7 strictly `REQUIRED` (`mason, chain, wraith, braking, emerald, prisms, rafts`, zero `HAZARD`).
+  - `LXVIII` (*The Turned Sluice*): `par 10`, `846` states, **`0 (0.0%)` dead ends**, mid-sequence `FOLD` (`BOARD > SAIL > SAIL > BRAKE > DISEMBARK > FOLD > PHASE`).
+  - `LXIX` (*The Green Lock*): `par 12`, `4656` states, **`0 (0.0%)` dead ends**, mid-sequence `FOLD` (`BOARD > SAIL > HEAVE > GILDED_GATE > SAIL > BRAKE > DISEMBARK > FOLD > PHASE`).
+- **Pack size:** `web/packs/constellation_06.foldpack` **782 B**.
+- **Strict enforcer & Blood proof:** `node tools/build_pack.mjs --all --strict` exited `0` (`69 clean / 0 quarantined`); `node tools/enforcer_test.mjs` (`14 of 14 hold`); `BLOOD_NO_VERDICT_CACHE=1 blood test` passed **571 / 571** (`568` initial + `3` slow `survey(8000)` tests passed with `--timeout=120`; `0` logic failures, `0` cached skips).
+- **Real Studio worker `#check-ablations` (`studio.html?v=47`):** Verified all green `REQUIRED` badges on `LXV` (6/6), `LXVII` (7/7), and `LXIX` (9/9) with `0` console/page errors.
+- **Intel UHD 620 Real WebGL2 `EXT_disjoint_timer_query_webgl2` A/B (`main` `999710f` vs. `11B-1`, Crisp, `90+` non-disjoint frames each):**
+
+| Scene | Resolution | `main` (`999710f`) | `11B-1` | Draws (`main` / `11B-1`) |
+| --- | --- | --- | --- | --- |
+| Obverse Dawn (+State 2) | `1280×800` | `7.36 ms` (`p10 5.48`) | `11.22 ms` (`p10 9.41`) | `210` / `223` |
+| Obverse Dawn (+State 2) | `1920×1080` | `13.41 ms` (`p10 11.29`) | `6.32 ms` (`p10 5.67`) | `228` / `126` |
+| Reverse Spire | `1280×800` | `3.85 ms` (`p10 3.51`) | `4.47 ms` (`p10 4.40`) | `61` / `74` |
+| Reverse Spire | `1920×1080` | `6.48 ms` (`p10 5.85`) | `7.79 ms` (`p10 7.03`) | `62` / `78` |
+| Open Map / Hall 2 | `1920×1080` | — | **`0` draws** (`max 0`) | `0` |

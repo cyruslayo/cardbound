@@ -4,15 +4,15 @@
   "sheet": 1,
   "title": "The Green Lock",
   "sanctuary": "The Green Lock",
-  "epiphany": "Mason chain-pushes twin stones to open the Emerald throat, Wraith brakes the prism-raft mid-bay, and Vesper folds the hem to open the passage behind the phase seam.",
+  "epiphany": "Board the Cedar Raft, send the Iron Mason to chain-push twin stones opening the Emerald throat, brake Vesper at column 3 with the Glass Wraith, then fold the west hem mid-puzzle to align the back-face prism and phase through the unlocked Green Lock.",
   "front": [
     "@@@@@@@@@@",
-    ".=NR~~~~@@",
-    "@C@@@~w@@@",
-    "@....#@.@@",
-    "@@@@@@..@@",
-    "@@@@@X..@@",
-    "@MBB.p@@@@",
+    "@@@@...=..",
+    "@@~~~~~RC@",
+    "@@@@.w@@@@",
+    "@@@@@@@@@@",
+    "@@@@X@@@@@",
+    "@@@@p.BBM@",
     "@@@@@@@@@@"
   ],
   "lands": [
@@ -26,14 +26,14 @@
     "1111111111"
   ],
   "fold": {
-    "side": "right",
+    "side": "left",
     "back": [
       "@@",
+      "@/",
       "~~",
-      "@@",
-      ".@",
-      ".@",
-      ".@",
+      "@#",
+      "@.",
+      "@.",
       "@@",
       "@@"
     ],
@@ -49,10 +49,8 @@
     ]
   },
   "lamps": [
-    { "at": [0, 1], "colour": "emerald", "way": "east" }
+    { "at": [9, 1], "colour": "emerald", "way": "west" }
   ],
   "ablations": ["fold", "emerald", "prisms", "mason", "chain", "wraith", "braking", "rafts"],
-  "allowed_dead_ends": 588,
-  "dead_end_note": "Shoving the prism-raft past column 5 before parking the Glass Wraith strands it at the east sea wall.",
   "star": { "col": 27, "row": 13, "land": 1, "sheet": 1 }
 }
