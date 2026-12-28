@@ -1,0 +1,36 @@
+{
+  "numeral": "XLI",
+  "slot": 40,
+  "title": "Iron Through Green",
+  "sanctuary": "paper",
+  "epiphany": "The Iron Mason's 4-block chain-push slides right through an Emerald-bathed wall.",
+  "front": [
+    "____@X@__",
+    "____@=@__",
+    "____@C@__",
+    "___@@@@__",
+    ".MBB#..p_",
+    "_________"
+  ],
+  "lands": [
+    "000000000",
+    "000000000",
+    "000000000",
+    "111111111",
+    "111111100",
+    "111111100"
+  ],
+  "lamps": [
+    {
+      "at": [0, 4],
+      "colour": "emerald",
+      "way": "east"
+    }
+  ],
+  "ablations": ["mason", "chain", "emerald"],
+  "star": {
+    "col": 21,
+    "row": 4,
+    "land": 0
+  }
+}

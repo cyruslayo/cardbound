@@ -998,6 +998,34 @@ Side-by-side GPU frame times (Intel UHD 620, `EXT_disjoint_timer_query_webgl2`, 
 - **Proof gate, artifacts & versions:** **`BLOOD_NO_VERDICT_CACHE=1 blood test` passed `541/541`** (`executed=541`, `passed=541`, `failed=0`, `skipped=0`, `refused=0`, `0` lint findings). `web/cardbound.wasm` is `487,460` bytes; `web/packs/constellation_03.foldpack` is `1,190` bytes (`constellation_01` `889` & `constellation_02` `937` byte-identical). Cache versions bumped to `?v=37` (`index.html`, `studio.html`); `classic.html` untouched.
 - **Intel UHD 620 Crisp Torus GPU spot-check (`EXT_disjoint_timer_query_webgl2`):** `1280×800` Crisp (`1280×800`) **`5.66 ms` median (`5.35 ms` p10)** · `123` draws · `82,152` tris; `1920×1080` Crisp (`1536×864`, `80%`) **`10.32 ms` median (`9.02 ms` p10)** · `125` draws · `82,397` tris; Open Sanctuary `1` frame on open then `0` redraws (`~0 ms`).
 
+## Pipeline, Mending Landmarks & Constellation Wave 4 (Grand Phase 10)
+
+- **Law-switch referee export & `200,000`-state `build_pack.mjs` (`core/folded_referee.blood`, `core/package.blood`, `tools/build_pack.mjs`):**
+  - Added 18-bit `ALL_LAWS_MASK = 262143` (`fold`, `gold`, `emerald`, `violet`, `crimson`, `prisms`, `silver`, `echo`, `boulders`, `currents`, `rafts`, `mason`, `wraith`, `chain`, `dredging`, `braking`, `desync`, `papering`), `apply_laws_mask`, `verify_with_laws`, and `@export("folded_referee_verify_laws")` (registered in `core/package.blood` `ffi.symbols`). Existing `folded_referee_verify` and `folded_referee_deepen` remain 100% backward-compatible.
+  - Upgraded `tools/build_pack.mjs` to `200,000` states (`folded_referee_deepen(..., 200000, ...)`), added `--all` iterating `PACK_MANIFEST`, validated optional `epiphany` and `ablations` (failing loudly if any declared ablation does not return `UNSOLVABLE`), and kept `dead_ends == 0` as the strict default with opt-in `allowed_dead_ends` + mandatory `dead_end_note`.
+- **Honest Wave 3 ablation proofs (`core/phase7_tests.blood`, `worlds/constellation_03/*.json`):** added `"ablations"` metadata to all 9 Wave 3 rooms and Blood proofs for `XXXI`, `XXXII`, `XXXIII`, `XXXV`, `XXXVI`, `XXXVII`, and `XXXVIII` (`XXXIV` & `XXXIX` already had them). Honestly documented that `XXXIII` does **not** require `currents` (remains solvable at par `12`), and in `XXXII` / `XXXVIII` the `gold` beam acts as an obstacle lighting the Shadow Seal (removing it shortens par).
+- **Studio Repo JSON & background-worker Ablation UI (`web/fold_file.js`, `web/referee.js`, `web/studio.html`, `web/studio.js`):** added `ALL_LAWS_MASK`, `LAW_BITS`, `LAW_LABELS`, `detectMechanics(draft)`, `toDrawing(draft, meta)` (verified **39/39 byte-identical round-trip** across existing rooms), Epiphany input (`#epiphany`), **Export/Import Repo JSON** (`#export-json`, `#import-json`), metadata preservation across edits, and background-worker **Check Ablations** (`#check-ablations`, `#ablation-results`) with green `REQUIRED` / amber `OPTIONAL` / `CAP REACHED` badges. Studio lists all **51 official rooms (`I`–`LI`)**.
+- **Six Mending Overworld Landmarks (`assets/baku/mending_props.js`, `web/gl_torus.js`, `web/audio.js`, `web/folded.js`):** State `0` (leaning/dark/quiet) → State `1` (mended/lit/answering on each land's first awakened star; State `2` stubbed for Phase 11 Reverse), rendered strictly inside existing Torus opaque/emissive/glint/ribbon passes (**0 new render passes**), with `landmarkStates` + `#belfryStand` keyed in `stage.mark` so shadow maps re-bake only on state flips. Added `foley.distantBell()` (`≤ 2200 Hz`) triggered once when Citadel's first star wakes. Single-copy landmark total = **`2,793` tris (`≤ 3,000`)**; see `BAKU_NOTES.md`.
+- **Constellation Wave 4 (`web/packs/constellation_04.foldpack`, `1,388` bytes, 12 rooms `XL`–`LI`):** registered in `web/packs/manifest.js` (`OBELISK_ROOM_IDS = [20, 21, 22, 23, 24]` untouched). Sources live in `worlds/constellation_04/40_*.json`–`51_*.json` with 12 distinct one-sentence `"epiphany"` strings and mandatory `"ablations"`. Binds **2 rooms per Sanctuary** → **5 stars per Sanctuary** on one clean page (`PAGE = 6`), bringing the Obverse Torus to **51 Shrines**. Includes 2 three-companion rooms (`XLVII` *Dredge and Anchor* and `LI` *The Threefold Hem*, 13×7, 4 biomes, Fold + Emerald + Violet + Echo + Mason + Chain + Wraith, 8/8 ablations `UNSOLVABLE`, 0 dead ends).
+- **Proof gate, artifacts & cache bump (`?v=38`):**
+  - `node tools/build_pack.mjs --all --check --no-tests` passed across all 4 constellations at `200,000` states.
+  - `blood check` ok, `blood lint` **`0` findings**.
+  - **`BLOOD_NO_VERDICT_CACHE=1 blood test`** passed **`546/546`** (`executed=546`, `passed=546`, `failed=0`, `skipped=0`, `refused=0`).
+  - `web/cardbound.wasm`: **`489,710` bytes** (`0` bytes Wave 4 bloat vs Stage 1). `web/packs/constellation_04.foldpack`: **`1,388` bytes** (`115.7` B/room). Cache query versions bumped to `?v=38` (`web/index.html`, `web/studio.html`).
+
+Side-by-side GPU frame times (Intel UHD 620, `EXT_disjoint_timer_query_webgl2`, Crisp median ms, same-session `phase10_bench.mjs`):
+
+| Scene | Resolution | Phase 9 (`7cc726b`) | Phase 10 (`?v=38`) | Draw / Tri Δ (`told`) |
+| --- | --- | --- | --- | --- |
+| Fresh Spire Torus | `1280×800` | 11.86 ms (123 / 82,152) | **10.64 ms** (136 / 85,419) | +13 / +3,267 |
+| Fresh Spire Torus | `1920×1080` | 12.74 ms (125 / 82,397) | **15.08 ms\*** (138 / 85,664) | +13 / +3,267 |
+| Unfolded Dawn Torus | `1280×800` | 12.46 ms (144 / 120,599) | **13.78 ms** (196 / 124,549) | +52 / +3,950 |
+| Unfolded Dawn Torus | `1920×1080` | 13.75 ms (145 / 120,842) | **13.44 ms** (212 / 125,931) | +67 / +5,089 |
+| Open Sanctuary | `1920×1080` | **0.00 ms** (frozen) | **0.00 ms** (frozen) | — |
+| Room `LI` (*The Threefold Hem*) | `1280×800` / `1920×1080` | — | **9.11 ms / 9.50 ms** | — |
+
+*\*Stage 2 clean spot-check also recorded Fresh Spire at `8.53 ms` (`1280×800`) / `8.92 ms` (`1920×1080`) and Unfolded Dawn at `11.31 ms` (`1280×800`) / `10.34 ms` (`1920×1080`); `15.08 ms` reflects Intel UHD 620 boost/thermal variance. Wrapped torus copies account for `told.tris` exceeding the `2,793`-tri single-copy landmark budget.*
+
 ## Imports and exports
 
 - **Imports: none.** Instantiate with `{}`. No WASI is needed for `wasm32-unknown-unknown`.

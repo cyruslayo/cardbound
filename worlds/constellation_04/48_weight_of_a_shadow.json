@@ -1,0 +1,39 @@
+{
+  "numeral": "XLVIII",
+  "slot": 47,
+  "title": "Weight of a Shadow",
+  "sanctuary": "seam_east",
+  "epiphany": "The Glass Wraith weighs nothing on a plate — yet its own Mirror-Echo holds the Gilded Gate open.",
+  "front": [
+    "____@___@___",
+    ".C...=..X___",
+    "____@___@___",
+    ".~~~~.~~~~__",
+    ".w~~~.I~p~__",
+    ".~~~~.~~~~__"
+  ],
+  "lands": [
+    "000000000000",
+    "000000000000",
+    "222222222222",
+    "333333333333",
+    "222222323333",
+    "333333333333"
+  ],
+  "lamps": [
+    {
+      "at": [0, 1],
+      "colour": "violet",
+      "way": "east"
+    }
+  ],
+  "bolted": [
+    [6, 4]
+  ],
+  "ablations": ["wraith", "echo", "violet"],
+  "star": {
+    "col": 24,
+    "row": 8,
+    "land": 4
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "numeral": "XLV",
+  "slot": 44,
+  "title": "Thrown Shadow",
+  "sanctuary": "mirror",
+  "epiphany": "Violet light throws only my reflection across the brink while I stay put, locking us out of step for good.",
+  "allowed_dead_ends": 20,
+  "dead_end_note": "If the Echo pushes the stone astray off the northern plate row, it is immediately visible and undoable with Z.",
+  "front": [
+    "_____@X@p_",
+    "_____@=@B_",
+    ".__...._._",
+    "___.H.____",
+    "___..C____",
+    "___...____"
+  ],
+  "lands": [
+    "2222211111",
+    "2222211111",
+    "2222211111",
+    "2222211111",
+    "2222211111",
+    "2222211111"
+  ],
+  "lamps": [
+    {
+      "at": [0, 2],
+      "colour": "violet",
+      "way": "east"
+    }
+  ],
+  "bolted": [
+    [4, 3]
+  ],
+  "ablations": ["violet", "echo", "desync"],
+  "star": {
+    "col": 21,
+    "row": 13,
+    "land": 2
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "numeral": "XL",
+  "slot": 39,
+  "title": "Erased by Paper",
+  "sanctuary": "paper",
+  "epiphany": "I need the wall here for the green beam's phase lane before the fold, and erased by paper afterward.",
+  "front": [
+    "____@X@___",
+    "____@=@.__",
+    "_____@#___",
+    ".._p..#BC.",
+    "_____..___",
+    "__________"
+  ],
+  "lands": [
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "1111111000",
+    "0000000000",
+    "0000000000"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "__",
+      "._",
+      "._",
+      "._",
+      "__",
+      "__"
+    ],
+    "lands": [
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00"
+    ]
+  },
+  "lamps": [
+    {
+      "at": [0, 3],
+      "colour": "emerald",
+      "way": "east"
+    }
+  ],
+  "ablations": ["fold", "emerald", "papering"],
+  "star": {
+    "col": 21,
+    "row": 4,
+    "land": 0
+  }
+}
