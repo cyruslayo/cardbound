@@ -47,6 +47,18 @@ pub const LAST_BIOME: u8 = 3
 pub const NO_FOLD: u8 = 0
 pub const LEFT_FLAP: u8 = 1
 pub const RIGHT_FLAP: u8 = 2
+pub const TOP_FLAP: u8 = 3
+pub const BOTTOM_FLAP: u8 = 4
+
+// 5-state ordered fold machine: 0 flat, 1 A, 2 B, 3 A->B (B on top), 4 B->A (A on top).
+pub const FOLD_FLAT: u8 = 0
+pub const FOLD_A: u8 = 1
+pub const FOLD_B: u8 = 2
+pub const FOLD_AB: u8 = 3
+pub const FOLD_BA: u8 = 4
+
+pub fn is_a_folded(fs: u8) -> bool { fs == FOLD_A || fs == FOLD_AB || fs == FOLD_BA }
+pub fn is_b_folded(fs: u8) -> bool { fs == FOLD_B || fs == FOLD_AB || fs == FOLD_BA }
 
 // Who and what stands in a room. The first three are the companions, and their numbers are also their places in `cast`.
 pub const CARTOGRAPHER: u8 = 0
@@ -88,6 +100,8 @@ pub struct Prop {
     /// Where it begins. On the back of a flap, that is where it comes to lie once the flap is folded over.
     at: u8 = 0
     back: bool = false
+    /// On the back of Flap B (only in v4 dual-fold rooms). Mutually exclusive with `back`.
+    back_b: bool = false
     /// Part of the island: it can not be pushed, and it never holds a flap down.
     fixed: bool = false
     /// What an emitter shines, and which way. 0 for everything else.
@@ -99,13 +113,19 @@ pub struct Room {
     width: u8 = MIN_WIDTH
     height: u8 = MIN_HEIGHT
     fold_mode: u8 = NO_FOLD
-    /// How many columns fold over, onto as many beside them.
+    /// How many columns (or rows for top/bottom) fold over, onto as many beside them.
     flap: u8 = 0
+    /// Optional second hinge (Flap B), only in v4 rooms.
+    fold_b_mode: u8 = NO_FOLD
+    fold_b_flap: u8 = 0
     floor: [u8; 192] = [0; 192]
     biome: [u8; 192] = [0; 192]
-    /// The underside of the flap. It is drawn as it lies once folded, so it only has cells where the flap lands.
+    /// The underside of Flap A. It is drawn as it lies once folded, so it only has cells where Flap A lands.
     back_floor: [u8; 192] = [0; 192]
     back_biome: [u8; 192] = [0; 192]
+    /// The underside of Flap B. It is drawn as it lies once folded, so it only has cells where Flap B lands.
+    back_b_floor: [u8; 192] = [0; 192]
+    back_b_biome: [u8; 192] = [0; 192]
     /// Where each companion begins, or `NOWHERE`.
     cast: [u8; 3] = [NOWHERE; 3]
     props: [Prop; 16] = [Prop {}; 16]
@@ -141,6 +161,10 @@ pub struct Laws {
     /// Whether blank paper covers what the flap comes down on. Without this it only bridges the void, and everything else shows through it.
     papering: bool = true
     folding: bool = true
+    folding_b: bool = true
+    /// Ablation flags for non-commutativity proofs: whether state 3 (`A -> B`) and state 4 (`B -> A`) are allowed.
+    allow_ab: bool = true
+    allow_ba: bool = true
     reflecting: bool = true
     echoing: bool = true
     /// Whether boulders can go into water, and whether anybody can stand on one there.
@@ -171,7 +195,28 @@ pub fn Room.beside(room: Room, cell: u8, dir: u8) -> Option<u8> {
     }
 }
 
-/// Whether a column is part of the flap while that lies open.
+/// Generalized edge-flap geometry for left, right, top, or bottom hinges.
+pub fn on_edge_flap(mode: u8, flap: u8, width: u8, height: u8, col: u8, row: u8) -> bool {
+    match mode {
+        LEFT_FLAP => col < flap
+        RIGHT_FLAP => col < width && col >= width - flap
+        TOP_FLAP => row < flap
+        BOTTOM_FLAP => row < height && row >= height - flap
+        _ => false
+    }
+}
+
+pub fn on_edge_landing(mode: u8, flap: u8, width: u8, height: u8, col: u8, row: u8) -> bool {
+    match mode {
+        LEFT_FLAP => col >= flap && col < flap * 2
+        RIGHT_FLAP => col < width - flap && col >= width - flap * 2
+        TOP_FLAP => row >= flap && row < flap * 2
+        BOTTOM_FLAP => row < height - flap && row >= height - flap * 2
+        _ => false
+    }
+}
+
+/// Whether a column is part of Flap A while that lies open (legacy column-only helper).
 pub fn Room.on_flap(room: Room, col: u8) -> bool {
     match room.fold_mode {
         LEFT_FLAP => col < room.flap
@@ -180,7 +225,7 @@ pub fn Room.on_flap(room: Room, col: u8) -> bool {
     }
 }
 
-/// Whether the flap comes down on a column.
+/// Whether Flap A comes down on a column (legacy column-only helper).
 pub fn Room.on_landing(room: Room, col: u8) -> bool {
     match room.fold_mode {
         LEFT_FLAP => col >= room.flap && col < room.flap * 2
@@ -189,23 +234,82 @@ pub fn Room.on_landing(room: Room, col: u8) -> bool {
     }
 }
 
-/// The floor on view at a cell.
-pub fn Room.floor_at(room: Room, cell: u8, folded: bool) -> u8 {
-    if folded {
-        let col = col_of(cell)
-        if room.on_flap(col) { return VOID }
-        if room.on_landing(col) {
-            let back = room.back_floor[cell.to_u64()]
-            let front = room.floor[cell.to_u64()]
-            return if back == FLOOR && front != VOID && !room.laws.papering { front } else { back }
-        }
-    }
-    room.floor[cell.to_u64()]
+pub fn Room.has_fold_b(room: Room) -> bool { room.fold_b_mode != NO_FOLD }
+
+pub fn Room.on_flap_a(room: Room, cell: u8) -> bool {
+    on_edge_flap(room.fold_mode, room.flap, room.width, room.height, col_of(cell), row_of(cell))
 }
 
-/// The biome on view at a cell.
+pub fn Room.on_landing_a(room: Room, cell: u8) -> bool {
+    on_edge_landing(room.fold_mode, room.flap, room.width, room.height, col_of(cell), row_of(cell))
+}
+
+pub fn Room.on_flap_b(room: Room, cell: u8) -> bool {
+    on_edge_flap(room.fold_b_mode, room.fold_b_flap, room.width, room.height, col_of(cell), row_of(cell))
+}
+
+pub fn Room.on_landing_b(room: Room, cell: u8) -> bool {
+    on_edge_landing(room.fold_b_mode, room.fold_b_flap, room.width, room.height, col_of(cell), row_of(cell))
+}
+
+priv fn Room.apply_flap_floor(room: Room, mode: u8, flap: u8, cur: u8, back: u8, cell: u8) -> u8 {
+    if on_edge_flap(mode, flap, room.width, room.height, col_of(cell), row_of(cell)) { return VOID }
+    if on_edge_landing(mode, flap, room.width, room.height, col_of(cell), row_of(cell)) {
+        return if back == FLOOR && cur != VOID && !room.laws.papering { cur } else { back }
+    }
+    cur
+}
+
+priv fn Room.apply_flap_biome(room: Room, mode: u8, flap: u8, cur_b: u8, back_b: u8, cell: u8) -> u8 {
+    if on_edge_landing(mode, flap, room.width, room.height, col_of(cell), row_of(cell)) { back_b } else { cur_b }
+}
+
+/// The floor on view at a cell for any of the 5 ordered fold states (`0..4`).
+pub fn Room.floor_at_state(room: Room, cell: u8, fold_state: u8) -> u8 {
+    let idx = cell.to_u64()
+    let cur = room.floor[idx]
+    match fold_state {
+        FOLD_A => room.apply_flap_floor(room.fold_mode, room.flap, cur, room.back_floor[idx], cell)
+        FOLD_B => room.apply_flap_floor(room.fold_b_mode, room.fold_b_flap, cur, room.back_b_floor[idx], cell)
+        FOLD_AB => {
+            let after_a = room.apply_flap_floor(room.fold_mode, room.flap, cur, room.back_floor[idx], cell)
+            room.apply_flap_floor(room.fold_b_mode, room.fold_b_flap, after_a, room.back_b_floor[idx], cell)
+        }
+        FOLD_BA => {
+            let after_b = room.apply_flap_floor(room.fold_b_mode, room.fold_b_flap, cur, room.back_b_floor[idx], cell)
+            room.apply_flap_floor(room.fold_mode, room.flap, after_b, room.back_floor[idx], cell)
+        }
+        _ => cur
+    }
+}
+
+/// The biome on view at a cell for any of the 5 ordered fold states (`0..4`).
+pub fn Room.biome_at_state(room: Room, cell: u8, fold_state: u8) -> u8 {
+    let idx = cell.to_u64()
+    let cur = room.biome[idx]
+    match fold_state {
+        FOLD_A => room.apply_flap_biome(room.fold_mode, room.flap, cur, room.back_biome[idx], cell)
+        FOLD_B => room.apply_flap_biome(room.fold_b_mode, room.fold_b_flap, cur, room.back_b_biome[idx], cell)
+        FOLD_AB => {
+            let after_a = room.apply_flap_biome(room.fold_mode, room.flap, cur, room.back_biome[idx], cell)
+            room.apply_flap_biome(room.fold_b_mode, room.fold_b_flap, after_a, room.back_b_biome[idx], cell)
+        }
+        FOLD_BA => {
+            let after_b = room.apply_flap_biome(room.fold_b_mode, room.fold_b_flap, cur, room.back_b_biome[idx], cell)
+            room.apply_flap_biome(room.fold_mode, room.flap, after_b, room.back_biome[idx], cell)
+        }
+        _ => cur
+    }
+}
+
+/// The floor on view at a cell (legacy single-hinge helper).
+pub fn Room.floor_at(room: Room, cell: u8, folded: bool) -> u8 {
+    room.floor_at_state(cell, if folded { FOLD_A } else { FOLD_FLAT })
+}
+
+/// The biome on view at a cell (legacy single-hinge helper).
 pub fn Room.biome_at(room: Room, cell: u8, folded: bool) -> u8 {
-    if folded && room.on_landing(col_of(cell)) { room.back_biome[cell.to_u64()] } else { room.biome[cell.to_u64()] }
+    room.biome_at_state(cell, if folded { FOLD_A } else { FOLD_FLAT })
 }
 
 // ---- The file ----
@@ -223,16 +327,18 @@ pub const HEADER: u64 = 11
 pub const VERSION: u8 = 1
 pub const VERSION_TIDES: u8 = 2
 pub const VERSION_OBELISK: u8 = 3
+pub const VERSION_DUAL_FOLD: u8 = 4
 priv const MAGIC: [u8; 4] = [70, 79, 76, 68]
 priv const FIXED_BIT: u8 = 16
 priv const BACK_BIT: u8 = 32
+priv const BACK_B_BIT: u8 = 64
 
 /// A cell as one byte: its floor, 16 times its biome, and 64 more for the one floor that has no place in the low half.
 pub fn cell_byte(floor: u8, biome: u8) -> u8 { floor % 16 + biome * 16 + floor / 16 * 64 }
 priv fn floor_in(byte: u8) -> u8 { byte % 16 + byte / 64 * 16 }
 priv fn biome_in(byte: u8) -> u8 { byte / 16 % 4 }
 /// Whether a byte stands for any cell that a version knows.
-priv fn is_cell(byte: u8, version: u8) -> bool { byte < 64 || (version == VERSION_OBELISK && byte < 128 && byte % 16 == 0) }
+priv fn is_cell(byte: u8, version: u8) -> bool { byte < 64 || (version >= VERSION_OBELISK && byte < 128 && byte % 16 == 0) }
 
 pub fn checksum(data: [u8], length: u64) -> u32 {
     let a: u32 = 0
@@ -244,14 +350,47 @@ pub fn checksum(data: [u8], length: u64) -> u32 {
     b * 256 + a
 }
 
-/// The first column that the flap lands on.
+/// The first column that Flap A lands on (legacy left/right helper).
 pub fn Room.landing(room: Room) -> u8 {
     if room.fold_mode == LEFT_FLAP { room.flap } else { room.width - room.flap * 2 }
+}
+
+priv fn flap_area(mode: u8, flap: u8, width: u8, height: u8) -> u64 {
+    match mode {
+        LEFT_FLAP | RIGHT_FLAP => flap.to_u64() * height.to_u64()
+        TOP_FLAP | BOTTOM_FLAP => width.to_u64() * flap.to_u64()
+        _ => 0
+    }
+}
+
+priv fn write_flap_cells(room: Room, mode: u8, flap: u8, back_floor: [u8; 192], back_biome: [u8; 192], mut out: Vec<u8>) {
+    match mode {
+        LEFT_FLAP | RIGHT_FLAP => {
+            let first = if mode == LEFT_FLAP { flap } else { room.width - flap * 2 }
+            for row in 0..room.height {
+                for col in first..first + flap {
+                    let cell = cell_of(col, row).to_u64()
+                    out.push(cell_byte(back_floor[cell], back_biome[cell]))
+                }
+            }
+        }
+        TOP_FLAP | BOTTOM_FLAP => {
+            let first = if mode == TOP_FLAP { flap } else { room.height - flap * 2 }
+            for row in first..first + flap {
+                for col in 0..room.width {
+                    let cell = cell_of(col, row).to_u64()
+                    out.push(cell_byte(back_floor[cell], back_biome[cell]))
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The oldest version that can hold a room. A room has only one file: what fits into v1 is always written as v1, byte for byte as
 /// in Phase 1, and refused as anything newer.
 pub fn Room.version(room: Room) -> u8 {
+    if room.fold_b_mode != NO_FOLD || room.fold_mode > RIGHT_FLAP { return VERSION_DUAL_FOLD }
     for i in 0..CELLS { if room.floor[i] == SECRET_EXIT || room.back_floor[i] == SECRET_EXIT { return VERSION_OBELISK } }
     for i in 0..CELLS { if room.floor[i] > LAST_FLOOR_V1 || room.back_floor[i] > LAST_FLOOR_V1 { return VERSION_TIDES } }
     for i in 0..room.count { if room.props[i].kind > LAST_KIND_V1 { return VERSION_TIDES } }
@@ -259,9 +398,10 @@ pub fn Room.version(room: Room) -> u8 {
 }
 
 pub fn Room.encode(room: Room) -> Vec<u8> {
+    let ver = room.version()
     let out: Vec<u8> = []
     for byte in MAGIC { out.push(byte) }
-    out.push(room.version())
+    out.push(ver)
     out.push(room.width)
     out.push(room.height)
     out.push(room.fold_mode)
@@ -270,6 +410,10 @@ pub fn Room.encode(room: Room) -> Vec<u8> {
     let companions: u8 = 0
     for at in room.cast { if at != NOWHERE { companions += 1 } }
     out.push(room.count.to_u8() + companions)
+    if ver == VERSION_DUAL_FOLD {
+        out.push(room.fold_b_mode)
+        out.push(room.fold_b_flap)
+    }
     for row in 0..room.height {
         for col in 0..room.width {
             let cell = cell_of(col, row).to_u64()
@@ -277,13 +421,10 @@ pub fn Room.encode(room: Room) -> Vec<u8> {
         }
     }
     if room.fold_mode != NO_FOLD {
-        let first = room.landing()
-        for row in 0..room.height {
-            for col in first..first + room.flap {
-                let cell = cell_of(col, row).to_u64()
-                out.push(cell_byte(room.back_floor[cell], room.back_biome[cell]))
-            }
-        }
+        write_flap_cells(room, room.fold_mode, room.flap, room.back_floor, room.back_biome, mut out)
+    }
+    if ver == VERSION_DUAL_FOLD && room.fold_b_mode != NO_FOLD {
+        write_flap_cells(room, room.fold_b_mode, room.fold_b_flap, room.back_b_floor, room.back_b_biome, mut out)
     }
     for who in 0..3u8 {
         if room.cast[who.to_u64()] == NOWHERE { continue }
@@ -292,7 +433,7 @@ pub fn Room.encode(room: Room) -> Vec<u8> {
     }
     for i in 0..room.count {
         let prop = room.props[i]
-        out.push(prop.kind + (if prop.fixed { FIXED_BIT } else { 0u8 }) + (if prop.back { BACK_BIT } else { 0u8 }))
+        out.push(prop.kind + (if prop.fixed { FIXED_BIT } else { 0u8 }) + (if prop.back { BACK_BIT } else { 0u8 }) + (if prop.back_b { BACK_B_BIT } else { 0u8 }))
         out.push(prop.at)
         if prop.kind == EMITTER { out.push(prop.colour + prop.dir * 4) }
     }
@@ -353,13 +494,58 @@ pub fn decode(data: [u8]) -> Option<Room> {
     if reading.fault == FAULT_NONE { .Some(move reading.room) } else { .None }
 }
 
+priv fn valid_flap(mode: u8, flap: u8, width: u8, height: u8, allow_tb: bool) -> bool {
+    let max_mode = if allow_tb { BOTTOM_FLAP } else { RIGHT_FLAP }
+    if mode > max_mode || (mode == NO_FOLD) != (flap == 0) { return false }
+    match mode {
+        LEFT_FLAP | RIGHT_FLAP => flap <= width / 2
+        TOP_FLAP | BOTTOM_FLAP => flap <= height / 2
+        _ => true
+    }
+}
+
+priv fn read_flap_cells(data: [u8], version: u8, width: u8, height: u8, mode: u8, flap: u8, start_at: u64, mut floors: [u8; 192], mut biomes: [u8; 192]) -> (u32, u8, u64, u64) {
+    let at = start_at
+    let exits: u64 = 0
+    match mode {
+        LEFT_FLAP | RIGHT_FLAP => {
+            let first = if mode == LEFT_FLAP { flap } else { width - flap * 2 }
+            for row in 0..height {
+                for col in first..first + flap {
+                    let cell = cell_of(col, row).to_u64()
+                    floors[cell] = floor_in(data[at])
+                    biomes[cell] = biome_in(data[at])
+                    if !is_cell(data[at], version) { return (FAULT_BIOME, cell.to_u8(), at, exits) }
+                    if floors[cell] == EXIT { exits += 1 }
+                    at += 1
+                }
+            }
+        }
+        TOP_FLAP | BOTTOM_FLAP => {
+            let first = if mode == TOP_FLAP { flap } else { height - flap * 2 }
+            for row in first..first + flap {
+                for col in 0..width {
+                    let cell = cell_of(col, row).to_u64()
+                    floors[cell] = floor_in(data[at])
+                    biomes[cell] = biome_in(data[at])
+                    if !is_cell(data[at], version) { return (FAULT_BIOME, cell.to_u8(), at, exits) }
+                    if floors[cell] == EXIT { exits += 1 }
+                    at += 1
+                }
+            }
+        }
+        _ => {}
+    }
+    (FAULT_NONE, NOWHERE, at, exits)
+}
+
 /// Reads a room, and says what is wrong with it if anything is. A `draft` may lack its Cartographer and its Exit, as a room does that is still being
 /// drawn, and nothing else. This is the only reader there is.
 pub fn inspect(data: [u8], draft: bool) -> Reading {
     if data.len() < HEADER + 2 { return wrong(FAULT_SHORT, NOWHERE) }
     for i in 0..4u64 { if data[i] != MAGIC[i] { return wrong(FAULT_MAGIC, NOWHERE) } }
     let version = data[4]
-    if version < VERSION || version > VERSION_OBELISK { return wrong(FAULT_VERSION, NOWHERE) }
+    if version < VERSION || version > VERSION_DUAL_FOLD { return wrong(FAULT_VERSION, NOWHERE) }
     let body = data.len() - 2
     if checksum(data, body) != data[body].to_u32() + data[body + 1].to_u32() * 256 { return wrong(FAULT_CHECKSUM, NOWHERE) }
     let width = data[5]
@@ -367,12 +553,22 @@ pub fn inspect(data: [u8], draft: bool) -> Reading {
     let mode = data[7]
     let flap = data[8]
     if width < MIN_WIDTH || width > MAX_WIDTH || height < MIN_HEIGHT || height > MAX_HEIGHT { return wrong(FAULT_SIZE, NOWHERE) }
-    if mode > RIGHT_FLAP || (mode == NO_FOLD) != (flap == 0) || flap > width / 2 { return wrong(FAULT_FOLD, NOWHERE) }
+    if !valid_flap(mode, flap, width, height, version == VERSION_DUAL_FOLD) { return wrong(FAULT_FOLD, NOWHERE) }
     let title_length = data[9].to_u64()
     if title_length > MAX_TITLE { return wrong(FAULT_TITLE, NOWHERE) }
-    let room = Room { width, height, fold_mode: mode, flap }
     let at = HEADER
-    let area = height.to_u64() * (width.to_u64() + flap.to_u64())
+    let mode_b = NO_FOLD
+    let flap_b: u8 = 0
+    if version == VERSION_DUAL_FOLD {
+        if at + 2 > body { return wrong(FAULT_LENGTH, NOWHERE) }
+        mode_b = data[at]
+        flap_b = data[at + 1]
+        at += 2
+        if !valid_flap(mode_b, flap_b, width, height, true) { return wrong(FAULT_FOLD, NOWHERE) }
+        if mode_b != NO_FOLD && (mode == NO_FOLD || mode_b == mode) { return wrong(FAULT_FOLD, NOWHERE) }
+    }
+    let room = Room { width, height, fold_mode: mode, flap, fold_b_mode: mode_b, fold_b_flap: flap_b }
+    let area = width.to_u64() * height.to_u64() + flap_area(mode, flap, width, height) + flap_area(mode_b, flap_b, width, height)
     if at + area + title_length > body { return wrong(FAULT_LENGTH, NOWHERE) }
     let exits: u64 = 0
     for row in 0..height {
@@ -386,46 +582,50 @@ pub fn inspect(data: [u8], draft: bool) -> Reading {
         }
     }
     if mode != NO_FOLD {
-        let first = room.landing()
-        for row in 0..height {
-            for col in first..first + flap {
-                let cell = cell_of(col, row).to_u64()
-                room.back_floor[cell] = floor_in(data[at])
-                room.back_biome[cell] = biome_in(data[at])
-                if !is_cell(data[at], version) { return wrong(FAULT_BIOME, cell.to_u8()) }
-                if room.back_floor[cell] == EXIT { exits += 1 }
-                at += 1
-            }
-        }
+        let res = read_flap_cells(data, version, width, height, mode, flap, at, mut room.back_floor, mut room.back_biome)
+        if res.0 != FAULT_NONE { return wrong(res.0, res.1) }
+        at = res.2
+        exits += res.3
+    }
+    if mode_b != NO_FOLD {
+        let res = read_flap_cells(data, version, width, height, mode_b, flap_b, at, mut room.back_b_floor, mut room.back_b_biome)
+        if res.0 != FAULT_NONE { return wrong(res.0, res.1) }
+        at = res.2
+        exits += res.3
     }
     if exits == 0 && !draft { return wrong(FAULT_NO_EXIT, NOWHERE) }
-    // Which cells are taken, on the front and on the back.
-    let taken: [[bool; 192]; 2] = [[false; 192]; 2]
+    // Which cells are taken: 0 front, 1 Flap A back, 2 Flap B back.
+    let taken: [[bool; 192]; 3] = [[false; 192]; 3]
+    let max_flags = if version == VERSION_DUAL_FOLD { FIXED_BIT + BACK_BIT + BACK_B_BIT } else { FIXED_BIT + BACK_BIT }
     for i in 0..data[10] {
         if at + 2 > body { return wrong(FAULT_LENGTH, NOWHERE) }
         let kind = data[at] % 16
         let flags = data[at] - kind
         let cell = data[at + 1]
         at += 2
-        if kind > LAST_KIND || flags > FIXED_BIT + BACK_BIT { return wrong(FAULT_KIND, NOWHERE) }
+        if kind > LAST_KIND || flags > max_flags { return wrong(FAULT_KIND, NOWHERE) }
         if !room.holds(cell) { return wrong(FAULT_OUTSIDE, NOWHERE) }
-        let back = flags >= BACK_BIT
-        let fixed = flags % BACK_BIT == FIXED_BIT
-        let side: u64 = if back { 1 } else { 0 }
-        if back && !room.on_landing(col_of(cell)) { return wrong(FAULT_OUTSIDE, cell) }
+        let back_b = flags >= BACK_B_BIT
+        let rem = flags % BACK_B_BIT
+        let back = rem >= BACK_BIT
+        let fixed = rem % BACK_BIT == FIXED_BIT
+        if back && back_b { return wrong(FAULT_KIND, cell) }
+        let side: u64 = if back_b { 2 } else if back { 1 } else { 0 }
+        if back && !room.on_landing_a(cell) { return wrong(FAULT_OUTSIDE, cell) }
+        if back_b && !room.on_landing_b(cell) { return wrong(FAULT_OUTSIDE, cell) }
         if taken[side][cell.to_u64()] { return wrong(FAULT_SHARED, cell) }
         taken[side][cell.to_u64()] = true
-        let floor = if back { room.back_floor[cell.to_u64()] } else { room.floor[cell.to_u64()] }
+        let floor = if back_b { room.back_b_floor[cell.to_u64()] } else if back { room.back_floor[cell.to_u64()] } else { room.floor[cell.to_u64()] }
         if !can_begin(kind, floor) { return wrong(FAULT_GROUND, cell) }
         if kind <= WRAITH {
-            if back || fixed || room.cast[kind.to_u64()] != NOWHERE { return wrong(FAULT_COMPANION, cell) }
+            if back || back_b || fixed || room.cast[kind.to_u64()] != NOWHERE { return wrong(FAULT_COMPANION, cell) }
             room.cast[kind.to_u64()] = cell
             continue
         }
         if room.count == MAX_PROPS { return wrong(FAULT_CROWDED, cell) }
         // A fixed thing can not be under a flap, nor turn over with it.
-        if fixed && !back && (room.on_flap(col_of(cell)) || room.on_landing(col_of(cell))) { return wrong(FAULT_BOLTED, cell) }
-        let prop = Prop { kind, at: cell, back, fixed }
+        if fixed && !back && !back_b && (room.on_flap_a(cell) || room.on_landing_a(cell) || room.on_flap_b(cell) || room.on_landing_b(cell)) { return wrong(FAULT_BOLTED, cell) }
+        let prop = Prop { kind, at: cell, back, back_b, fixed }
         if kind == EMITTER {
             if at >= body || data[at] > 15 { return wrong(FAULT_LAMP, cell) }
             prop.colour = data[at] % 4
@@ -450,7 +650,8 @@ pub fn inspect(data: [u8], draft: bool) -> Reading {
             let cell = cell_of(col, row)
             let front = room.floor[cell.to_u64()]
             let under = room.back_floor[cell.to_u64()]
-            if front == PLATE || front == SEAL || under == PLATE || under == SEAL { room.signs.push(cell) }
+            let under_b = room.back_b_floor[cell.to_u64()]
+            if front == PLATE || front == SEAL || under == PLATE || under == SEAL || under_b == PLATE || under_b == SEAL { room.signs.push(cell) }
         }
     }
     Reading { room }

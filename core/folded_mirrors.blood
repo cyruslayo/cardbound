@@ -32,7 +32,7 @@ pub fn State.mirrored(s: State, dir: u8) -> u8 {
 /// Whether nobody can see through a cell.
 priv fn Room.is_opaque(room: Room, s: State, light: Light, cell: u8) -> bool {
     let held = light.who[cell.to_u64()] != NOBODY
-    match room.floor_at(cell, s.folded) {
+    match room.floor_at_state(cell, s.fold_state) {
         PILLAR => true
         WALL => !(room.laws.phasing && light.shows(cell, EMERALD))
         GILDED_GATE => !(light.gilded || held)
@@ -44,7 +44,7 @@ priv fn Room.is_opaque(room: Room, s: State, light: Light, cell: u8) -> bool {
 
 /// Whether an Echo of a companion can stand in a cell, if nobody else does.
 pub fn Room.admits_echo(room: Room, s: State, light: Light, of: u8, cell: u8) -> bool {
-    !is_way_out(room.floor_at(cell, s.folded)) && !room.is_raft(s, light, cell) && room.admits(s, light, of, cell)
+    !is_way_out(room.floor_at_state(cell, s.fold_state)) && !room.is_raft(s, light, cell) && room.admits(s, light, of, cell)
 }
 
 pub fn Room.has_mirrors(room: Room) -> bool {

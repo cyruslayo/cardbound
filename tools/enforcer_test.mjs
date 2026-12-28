@@ -29,6 +29,101 @@ const holdFakeXV = (home) => {
   execFileSync(process.execPath, [join(home, "tools/build_pack.mjs"), "constellation_01", "--no-tests"], { stdio: "ignore" });
 };
 
+/** Synthetic non-commutative 9x7 dual-hinge fixture (Flap A left w=2, Flap B top h=2). */
+const syntheticDualHinge = (slot, { unusedB = false, eraseExit = false, commutative = false, ablations = ["fold", "second_hinge", "fold_order"] } = {}) => ({
+  numeral: "LXXVI",
+  slot,
+  sheet: 1,
+  title: unusedB ? "Unused Second Hinge" : eraseExit ? "Erased Exit Dual" : commutative ? "Commutative Dual" : "Synthetic Dual Hinge",
+  front: unusedB ? [
+    "_________",
+    "_________",
+    "_________",
+    "_________",
+    "____C..X_",
+    "____...._",
+    "____...._",
+  ] : eraseExit ? [
+    "_________",
+    "_________",
+    "____...X_",
+    "____.__._",
+    "____C..__",
+    "_________",
+    "_________",
+  ] : commutative ? [
+    "_________",
+    "_________",
+    "_________",
+    "______.__",
+    "____C@X__",
+    "_________",
+    "_________",
+  ] : [
+    "_________",
+    "_________",
+    "____...__",
+    "______.__",
+    "____C@X__",
+    "_________",
+    "_________",
+  ],
+  lands: Array(7).fill("000000000"),
+  fold: unusedB ? {
+    side: "left",
+    back: ["__", "__", "__", "__", "__", "__", "__"],
+    lands: Array(7).fill("11"),
+  } : {
+    side: "left",
+    back: [
+      "__",
+      "__",
+      commutative ? ".." : ".@",
+      "._",
+      "..",
+      "__",
+      "__",
+    ],
+    lands: Array(7).fill("11"),
+  },
+  fold_b: unusedB ? {
+    side: "top",
+    back: [
+      "_________",
+      "_________",
+    ],
+    lands: Array(2).fill("222222222"),
+  } : eraseExit ? {
+    side: "top",
+    back: [
+      "____...__",
+      "____.__._",
+    ],
+    lands: Array(2).fill("222222222"),
+  } : {
+    side: "top",
+    back: [
+      "__.....__",
+      "__.___.__",
+    ],
+    lands: Array(2).fill("222222222"),
+  },
+  ablations,
+  star: { col: 10, row: 10, land: 0, sheet: 1 },
+});
+const verifyNonCommutativeThenMutate = (home) => {
+  const path = join(home, "worlds", "constellation_06", "76_synth_dual.json");
+  write(path, syntheticDualHinge(75, { ablations: ["fold", "second_hinge", "fold_order"] }));
+  const out = execFileSync(process.execPath, [join(home, "tools/build_pack.mjs"), "constellation_06", "--no-tests"], { encoding: "utf8" });
+  if (!/76 clean \/ 0 quarantined/.test(out)) throw new Error(`Expected non-commutative dual-hinge room to pass cleanly, got:\n${out}`);
+  write(path, syntheticDualHinge(75, { commutative: true, ablations: ["fold", "second_hinge", "fold_order"] }));
+};
+
+const addSyntheticTo = (pack, opts) => (home) => {
+  const path = join(home, "worlds", pack, "76_synth_dual.json");
+  write(path, syntheticDualHinge(75, opts));
+};
+
 const TRIALS = [
   ["all is clean and zero quarantined", [], ["--all", "--check"], 0, /^75 clean \/ 0 quarantined/m],
   ["--strict passes when quarantine is empty", [], ["--all", "--strict"], 0, /^75 clean \/ 0 quarantined/m],
@@ -44,6 +139,9 @@ const TRIALS = [
   ["another bad board in a quarantined slot", [holdFakeXV, redraw(14, (room) => ({ ...room, title: "Swapped" }))], ["--all", "--check"], 1, /XV "Swapped" is not the board that was put in quarantine/],
   ["a defect left out of the ledger", [holdFakeXV, reledger((rooms) => { delete rooms.XV.defects.UNUSED_MECHANIC; })], ["--all", "--check"], 1, /XV .* has other defects than the ledger says/],
   ["dead ends without a word as to why", [redraw(44, ({ dead_end_note, ...room }) => room)], ["--all", "--check"], 1, /XLV .* fails: DEAD_END_CAP \(\d+ and only 0 signed for\)/],
+  ["dual-hinge room with unused Flap B", [addSyntheticTo("constellation_06", { unusedB: true, ablations: ["fold"] })], ["--all", "--check"], 1, /LXXVI "Unused Second Hinge" fails: .*UNUSED_MECHANIC \(.*second_hinge/],
+  ["dual-hinge room whose overlap erases the Exit", [addSyntheticTo("constellation_06", { eraseExit: true, ablations: ["fold", "second_hinge"] })], ["--all", "--check"], 1, /LXXVI "Erased Exit Dual" fails: .*EXIT_ERASED_BY_FOLD/],
+  ["dual-hinge non-commutative passes & commutative mutation fails fold_order", [verifyNonCommutativeThenMutate], ["constellation_06", "--no-tests"], 1, /claimed ablation "fold_order" is NOT strictly required/],
 ];
 
 const only = process.argv[2], trials = TRIALS.filter(([name]) => !only || name.includes(only));

@@ -29,11 +29,12 @@ pub struct Report {
     lost: str = ""
 }
 
-/// Moves: four ways for each companion, the flap, and what each companion can ask of a mirror.
+/// Moves: four ways for each companion, Flap A, what each companion can ask of a mirror, and Flap B.
 priv const CHOICES: u8 = 13
 priv const CHOICES_WITH_MIRRORS: u8 = 16
 priv const TURN: u8 = 12
 priv const CONSULT: u8 = 13
+priv const TURN_B: u8 = 16
 priv const NO_LINK: u64 = 4294967295
 
 pub fn Room.loose(room: Room) -> u64 {
@@ -64,7 +65,7 @@ pub fn Room.key(room: Room, s: State) -> Key {
         }
         count += 1
     }
-    let key = Key { a: if s.folded { 1 } else { 0 } }
+    let key = Key { a: s.fold_state.to_u64() }
     for at in s.cast { key.a = key.a * 256 + at.to_u64() }
     for i in 0..4u64 { key.a = key.a * 256 + places[i].to_u64() }
     for i in 4..12u64 { key.b = key.b * 256 + places[i].to_u64() }
@@ -82,6 +83,7 @@ priv fn Room.is_alike(room: Room, s: State, i: u64, kind: u8) -> bool {
 
 priv fn Room.attempt(room: Room, s: State, light: Light, choice: u8) -> Option<Stride> {
     if choice == TURN { return room.turn_flap(s) }
+    if choice == TURN_B { return room.turn_flap_b(s) }
     if choice >= CONSULT { return room.consult(s, light, choice - CONSULT) }
     room.stride(s, light, choice / 4, choice % 4)
 }
@@ -102,7 +104,9 @@ pub fn Room.explore_within(room: Room, fully: bool, most: u64, toil: u64) -> Rep
     let last_into: Vec<u64> = [NO_LINK]
     let before: Vec<u64> = []
     let source: Vec<u64> = []
-    let choices = if room.has_mirrors() { CHOICES_WITH_MIRRORS } else { CHOICES }
+    let has_mirrors = room.has_mirrors()
+    let has_b = room.has_fold_b()
+    let choices = if has_mirrors { CHOICES_WITH_MIRRORS } else { CHOICES }
     let here: u64 = 0
     while here < queue.len() {
         let at = queue[here]
@@ -127,7 +131,9 @@ pub fn Room.explore_within(room: Room, fully: bool, most: u64, toil: u64) -> Rep
         }
         let light = room.shine(at)
         if light.flickers { report.unsteady += 1 }
-        for choice in 0..choices {
+        let limit = if has_b { choices + 1 } else { choices }
+        for slot in 0..limit {
+            let choice = if slot == choices { TURN_B } else { slot }
             let .Some(done) = room.attempt(at, light, choice) else { continue }
             let key = room.key(done.state)
             let there = known.lookup(key) ?? queue.len()
@@ -216,6 +222,10 @@ priv fn trace_back(came: Vec<(u64, u8)>, last: u64) -> str {
             out.push("F")
             continue
         }
+        if choice == TURN_B {
+            out.push("G")
+            continue
+        }
         let whose = if choice >= CONSULT { choice - CONSULT } else { choice / 4 }
         if whose != who {
             who = whose
@@ -267,10 +277,10 @@ pub fn Room.play(room: Room, moves: str) -> Played {
             87 => { s.active = WRAITH }
             _ => {}
         }
-        if dir == 4 && letter != 70 && letter != 69 { continue }
+        if dir == 4 && letter != 70 && letter != 71 && letter != 69 { continue }
         let light = room.shine(s)
         if light.flickers { played.unsteady += 1 }
-        let done = if letter == 70 { room.turn_flap(s) } else if letter == 69 { room.consult(s, light, s.active) } else { room.stride(s, light, s.active, dir) }
+        let done = if letter == 70 { room.turn_flap(s) } else if letter == 71 { room.turn_flap_b(s) } else if letter == 69 { room.consult(s, light, s.active) } else { room.stride(s, light, s.active, dir) }
         match done {
             .Some(stride) => {
                 if stride.restless { played.unsteady += 1 }

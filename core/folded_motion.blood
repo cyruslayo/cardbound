@@ -88,7 +88,7 @@ pub fn Motion.apparent(m: Motion) -> State {
 }
 
 pub fn Motion.is_turning(m: Motion) -> bool {
-    m.count > 0 && (m.stages[m.first].state.folded != m.from.folded || m.stages[m.first].kind == .Strain)
+    m.count > 0 && (m.stages[m.first].state.fold_state != m.from.fold_state || m.stages[m.first].kind == .Strain)
 }
 
 pub fn Motion.tick(mut m: Motion, dt_ms: f32) {
@@ -232,15 +232,28 @@ pub fn Motion.lean(m: Motion, who: u8) -> (f32, f32) {
     }
 }
 
-/// How far over the flap is, from 0 open to 1 folded.
+/// How far over Flap A is, from 0 open to 1 folded.
 pub fn Motion.fold(m: Motion) -> f32 {
-    let from = if m.from.folded { 1.0f32 } else { 0.0f32 }
+    let from = if is_a_folded(m.from.fold_state) { 1.0f32 } else { 0.0f32 }
     if m.count == 0 { return from }
     let stage = m.stages[m.first]
-    if stage.kind == .Strain {
+    if stage.kind == .Strain && stage.dir == 0 {
         let give = std.f32.sin(m.along() * std.f32.PI) * STRAIN_REACH
-        return if m.from.folded { 1.0 - give } else { give }
+        return if is_a_folded(m.from.fold_state) { 1.0 - give } else { give }
     }
-    let to = if stage.state.folded { 1.0f32 } else { 0.0f32 }
+    let to = if is_a_folded(stage.state.fold_state) { 1.0f32 } else { 0.0f32 }
+    from + (to - from) * ease(m.along())
+}
+
+/// How far over Flap B is, from 0 open to 1 folded.
+pub fn Motion.fold_b(m: Motion) -> f32 {
+    let from = if is_b_folded(m.from.fold_state) { 1.0f32 } else { 0.0f32 }
+    if m.count == 0 { return from }
+    let stage = m.stages[m.first]
+    if stage.kind == .Strain && stage.dir == 1 {
+        let give = std.f32.sin(m.along() * std.f32.PI) * STRAIN_REACH
+        return if is_b_folded(m.from.fold_state) { 1.0 - give } else { give }
+    }
+    let to = if is_b_folded(stage.state.fold_state) { 1.0f32 } else { 0.0f32 }
     from + (to - from) * ease(m.along())
 }

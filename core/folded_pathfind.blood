@@ -21,13 +21,13 @@ pub fn Room.find_route(room: Room, start: State, goal: u8) -> Route {
     let first_light = room.shine(start)
     let holder = first_light.who[goal.to_u64()]
     if holder < 3 || holder == TWIN { return Route { steps: [] } }
-    if room.is_raft(start, first_light, begin) && is_wet(room.floor_at(goal, start.folded)) && !room.admits(start, first_light, who, goal) {
+    if room.is_raft(start, first_light, begin) && is_wet(room.floor_at_state(goal, start.fold_state)) && !room.admits(start, first_light, who, goal) {
         let away = if row_of(goal) == row_of(begin) { if col_of(goal) > col_of(begin) { EAST } else { WEST } } else if row_of(goal) > row_of(begin) { SOUTH } else { NORTH }
         let in_line = col_of(goal) == col_of(begin) || row_of(goal) == row_of(begin)
         let shoves = in_line && (if room.stride(start, first_light, who, away) is .Some(done) { done.stayed } else { false })
         return if shoves { Route { steps: [away + 1] } } else { Route { steps: [] } }
     }
-    let through_walls = room.floor_at(begin, start.folded) == WALL || room.floor_at(goal, start.folded) == WALL
+    let through_walls = room.floor_at_state(begin, start.fold_state) == WALL || room.floor_at_state(goal, start.fold_state) == WALL
     // How each cell was first come to: from which cell, and by which move. 0 for a cell nobody has come to.
     let from: [u8; 192] = [0; 192]
     let by: [u8; 192] = [0; 192]
@@ -43,7 +43,7 @@ pub fn Room.find_route(room: Room, start: State, goal: u8) -> Route {
             let .Some(cell) = room.beside(here, dir) else { continue }
             if cell == begin || by[cell.to_u64()] != 0 { continue }
             if cell != goal {
-                let floor = room.floor_at(cell, at.folded)
+                let floor = room.floor_at_state(cell, at.fold_state)
                 if is_way_out(floor) || (floor == WALL && !through_walls) { continue }
             }
             if !room.admits(start, first_light, who, cell) { continue }

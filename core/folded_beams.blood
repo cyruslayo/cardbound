@@ -81,12 +81,16 @@ pub fn reflect(mirror: u8, dir: u8) -> u8 {
     }
 }
 
-/// Whether a prop is on view. What is fixed to the back shows while the flap is folded. What can be pushed there sleeps until
-/// the flap is first folded, and is then a thing like any other.
+/// Whether a prop is on view. What is fixed to the back shows while its flap is on top of that cell. What can be pushed there sleeps until
+/// its flap is first folded, and is then a thing like any other.
 pub fn Room.is_awake(room: Room, s: State, i: u64) -> bool {
     let prop = room.props[i]
-    if prop.fixed { return prop.back == s.folded || !prop.back }
-    !prop.back || !s.sleeps(i)
+    if prop.fixed {
+        if prop.back { return is_a_folded(s.fold_state) && !(s.fold_state == FOLD_AB && room.on_landing_b(prop.at)) }
+        if prop.back_b { return is_b_folded(s.fold_state) && !(s.fold_state == FOLD_BA && room.on_landing_a(prop.at)) }
+        return true
+    }
+    (!prop.back && !prop.back_b) || !s.sleeps(i)
 }
 
 /// Notes who and what is in each cell on view.
@@ -98,7 +102,7 @@ pub fn Room.census(room: Room, s: State, mut light: Light) {
         let at = s.props[i]
         let low = match room.props[i].kind {
             RAFT => true
-            BOULDER => is_wet(room.floor_at(at, s.folded))
+            BOULDER => is_wet(room.floor_at_state(at, s.fold_state))
             _ => false
         }
         if low { light.deck[at.to_u64()] = i.to_u8() + 3 } else { light.who[at.to_u64()] = i.to_u8() + 3 }
@@ -133,7 +137,7 @@ pub fn faces(kind: u8, dir: u8) -> bool {
 priv fn Room.weighed(room: Room, s: State, who: [u8; 192]) -> bool {
     let plates: u64 = 0
     for cell in room.signs {
-        if room.floor_at(cell, s.folded) != PLATE { continue }
+        if room.floor_at_state(cell, s.fold_state) != PLATE { continue }
         plates += 1
         let there = who[cell.to_u64()]
         if there == NOBODY || there == CARTOGRAPHER || there == WRAITH { return false }
@@ -145,7 +149,7 @@ priv fn Room.weighed(room: Room, s: State, who: [u8; 192]) -> bool {
 /// Whether the ground of a cell lets a colour by, whoever stands there. Crimson and emerald have to be cast before this is asked.
 pub fn Room.lets_by(room: Room, s: State, light: Light, colour: u8, cell: u8) -> bool {
     let held = light.who[cell.to_u64()] != NOBODY
-    match room.floor_at(cell, s.folded) {
+    match room.floor_at_state(cell, s.fold_state) {
         PILLAR => false
         WALL => colour == EMERALD || (colour == VIOLET && room.laws.overlap && light.shows(cell, EMERALD))
         GILDED_GATE => light.gilded || held
@@ -222,7 +226,7 @@ priv fn Room.seals(room: Room, s: State, light: Light) -> (u64, bool) {
     let count: u64 = 0
     let struck = false
     for cell in room.signs {
-        let seen = room.floor_at(cell, s.folded) == SEAL
+        let seen = room.floor_at_state(cell, s.fold_state) == SEAL
         // One that the flap has buried is there still, and nothing is darker.
         if !seen && room.floor[cell.to_u64()] != SEAL { continue }
         count += 1

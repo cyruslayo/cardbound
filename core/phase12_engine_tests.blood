@@ -1,0 +1,163 @@
+/// Phase 12-Engine synthetic proofs for the 5-state non-commutative Second Hinge (Flap A & Flap B) and PACK v4 round-trips.
+namespace cardbound.folded
+
+/// Builds a synthetic 9x7 dual-hinge puzzle where Flap A (left, width 2) and Flap B (top, height 2)
+/// overlap on cols 2..3, rows 2..3.
+/// - Flap A's back places floor on (2,4),(3,4),(2,3),(2,2) and a PILLAR on (3,2).
+/// - Flap B's back places floor on (2,3),(2,2),(3,2).
+/// Therefore:
+///   State 3 (A -> B, B on top): (3,2) is FLOOR -> solvable in 12 moves.
+///   State 4 (B -> A, A on top): (3,2) is PILLAR -> blocked!
+fn synthetic_dual_hinge_room() -> Room {
+    let room = Room {
+        width: 9,
+        height: 7,
+        fold_mode: LEFT_FLAP,
+        flap: 2,
+        fold_b_mode: TOP_FLAP,
+        fold_b_flap: 2,
+        cast: [cell_of(4, 4), NOWHERE, NOWHERE],
+        title: "Synthetic Dual Hinge",
+    }
+    // Front terrain: Vesper at (4,4), Exit at (6,4), bridge along row 2 (4..6) and (6,3).
+    room.floor[cell_of(4, 4).to_u64()] = FLOOR
+    room.floor[cell_of(5, 4).to_u64()] = PILLAR
+    room.floor[cell_of(6, 4).to_u64()] = EXIT
+    room.floor[cell_of(4, 2).to_u64()] = FLOOR
+    room.floor[cell_of(5, 2).to_u64()] = FLOOR
+    room.floor[cell_of(6, 2).to_u64()] = FLOOR
+    room.floor[cell_of(6, 3).to_u64()] = FLOOR
+    // Front biome 0, back A biome 1, back B biome 2 so overlap is visible.
+    for i in 0..CELLS {
+        room.biome[i] = 0
+        room.back_biome[i] = 1
+        room.back_b_biome[i] = 2
+    }
+    // Flap A back (landing cols 2..3, rows 0..6):
+    room.back_floor[cell_of(2, 4).to_u64()] = FLOOR
+    room.back_floor[cell_of(3, 4).to_u64()] = FLOOR
+    room.back_floor[cell_of(2, 3).to_u64()] = FLOOR
+    room.back_floor[cell_of(2, 2).to_u64()] = FLOOR
+    room.back_floor[cell_of(3, 2).to_u64()] = PILLAR
+    // Flap B back (landing rows 2..3, cols 0..8):
+    room.back_b_floor[cell_of(2, 3).to_u64()] = FLOOR
+    room.back_b_floor[cell_of(2, 2).to_u64()] = FLOOR
+    room.back_b_floor[cell_of(3, 2).to_u64()] = FLOOR
+    room.back_b_floor[cell_of(4, 2).to_u64()] = FLOOR
+    room.back_b_floor[cell_of(5, 2).to_u64()] = FLOOR
+    room.back_b_floor[cell_of(6, 2).to_u64()] = FLOOR
+    room.back_b_floor[cell_of(6, 3).to_u64()] = FLOOR
+    room
+}
+
+test "Phase 12: five states, top-first unfold refusal, and lossless undo" {
+    let room = synthetic_dual_hinge_room()
+    let overlap = cell_of(3, 2)
+
+    // Layer evaluation: A->B yields FLOOR on (3,2); B->A yields PILLAR on (3,2).
+    assert room.floor_at_state(overlap, FOLD_FLAT) == VOID
+    assert room.floor_at_state(overlap, FOLD_A) == PILLAR
+    assert room.floor_at_state(overlap, FOLD_B) == FLOOR
+    assert room.floor_at_state(overlap, FOLD_AB) == FLOOR
+    assert room.floor_at_state(overlap, FOLD_BA) == PILLAR
+
+    // 0 -> 1 -> 3 -> (refuse A) -> 1 -> 0 with lossless Undo.
+    let g = Game.new(room.clone())
+    assert g.state.fold_state == FOLD_FLAT
+    g.turn_flap()
+    assert g.state.fold_state == FOLD_A
+    assert g.state.folded
+    g.turn_flap_b()
+    assert g.state.fold_state == FOLD_AB
+    let _ = g.take_events()
+    g.turn_flap() // Refused because Flap B sits on top of Flap A.
+    assert (g.take_events() & PINNED) != 0
+    assert g.state.fold_state == FOLD_AB
+    assert g.state.moves == 2
+
+    g.turn_flap_b()
+    assert g.state.fold_state == FOLD_A
+    g.turn_flap()
+    assert g.state.fold_state == FOLD_FLAT
+    g.undo()
+    assert g.state.fold_state == FOLD_A
+    g.undo()
+    assert g.state.fold_state == FOLD_AB
+    g.undo()
+    assert g.state.fold_state == FOLD_A
+    g.undo()
+    assert g.state.fold_state == FOLD_FLAT
+
+    // 0 -> 2 -> 4 -> (refuse B) -> 2 -> 0 with lossless Undo.
+    g.turn_flap_b()
+    assert g.state.fold_state == FOLD_B
+    assert !g.state.folded
+    g.turn_flap()
+    assert g.state.fold_state == FOLD_BA
+    assert g.state.folded
+    let _ = g.take_events()
+    g.turn_flap_b() // Refused because Flap A sits on top of Flap B.
+    assert (g.take_events() & PINNED) != 0
+    assert g.state.fold_state == FOLD_BA
+
+    g.undo()
+    assert g.state.fold_state == FOLD_B
+    g.undo()
+    assert g.state.fold_state == FOLD_FLAT
+}
+
+test "Phase 12: non-commutative dual-hinge puzzle and ablations" {
+    let bytes = synthetic_dual_hinge_room().encode()
+    assert bytes[4] == VERSION_DUAL_FOLD
+
+    let v = verify(bytes, 50000)
+    assert v.status == VERIFIED
+    assert v.par == 12
+    assert v.dead_ends == 0
+    assert v.states >= 21
+
+    // Disabling Flap A makes the room unsolvable.
+    assert verify_with_laws(bytes, 50000, ALL_LAWS_MASK - LAW_FOLD).status == UNSOLVABLE
+    // Disabling Flap B makes the room unsolvable.
+    assert verify_with_laws(bytes, 50000, ALL_LAWS_MASK - LAW_SECOND_HINGE).status == UNSOLVABLE
+    // Forbidding state 3 (A -> B) forces B -> A, which is UNSOLVABLE!
+    assert verify_with_laws(bytes, 50000, ALL_LAWS_MASK - LAW_NO_AB).status == UNSOLVABLE
+
+    // Verify exact shortest solution plays cleanly in the engine.
+    let .Some(room) = decode(bytes) else {
+        assert false
+        return
+    }
+    let played = room.play("FG<<^^>>>>vv")
+    assert played.refused == 0
+    assert played.state.won
+    assert played.state.moves == 12
+}
+
+test "Phase 12: PACK v4 round-trip and v3 compatibility" {
+    let bytes = synthetic_dual_hinge_room().encode()
+    let files: Vec<Vec<u8>> = [bytes.clone()]
+    let slots: [u32; 1] = [100]
+    let stars: [Binding; 1] = [Binding { col: 10, row: 10, slot: 100, land: 0, sheet: 1 }]
+    let pack = write_pack("Phase 12 Synth", slots, files, stars)
+    assert pack[4] == 4
+
+    let read = read_pack(pack)
+    assert read.fault == FAULT_NONE
+    assert read.rooms.len() == 1
+    assert read.rooms[0].slot == 100
+    assert read.stars.len() == 1
+    assert read.stars[0].sheet == 1
+
+    let entry = read.rooms[0]
+    let v_orig = verify(bytes, 50000)
+    let v_pack = verify(pack[entry.from..entry.from + entry.long], 50000)
+    assert v_pack.status == v_orig.status
+    assert v_pack.par == v_orig.par
+    assert v_pack.states == v_orig.states
+    assert v_pack.dead_ends == v_orig.dead_ends
+
+    // Single-hinge v1/v2/v3 rooms remain non-v4.
+    let legacy = room_file(1)
+    assert legacy[4] < VERSION_DUAL_FOLD
+}

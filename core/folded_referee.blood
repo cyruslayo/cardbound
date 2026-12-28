@@ -15,8 +15,8 @@ pub const UNSOLVABLE: u32 = 1
 pub const VERIFIED: u32 = 2
 pub const CAP_REACHED: u32 = 3
 
-/// All 18 law-switch bits enabled. Clearing a bit disables that mechanic or companion for ablation verification.
-pub const ALL_LAWS_MASK: u32 = 262143
+/// All 21 law-switch bits enabled. Clearing a bit disables that mechanic or companion for ablation verification.
+pub const ALL_LAWS_MASK: u32 = 2097151
 
 pub const LAW_FOLD: u32 = 1
 pub const LAW_GOLD: u32 = 2
@@ -36,6 +36,9 @@ pub const LAW_DREDGING: u32 = 16384
 pub const LAW_BRAKING: u32 = 32768
 pub const LAW_DESYNC: u32 = 65536
 pub const LAW_PAPERING: u32 = 131072
+pub const LAW_SECOND_HINGE: u32 = 262144
+pub const LAW_NO_AB: u32 = 524288
+pub const LAW_NO_BA: u32 = 1048576
 
 /// Removes all props matching `target` (or `target2`), compacting `room.props` in place.
 priv fn remove_props_matching(mut room: Room, target: u8, target2: u8) {
@@ -85,6 +88,9 @@ pub fn apply_laws_mask(mut room: Room, laws_mask: u32) {
     if (laws_mask & LAW_BRAKING) == 0 { room.laws.braking = false }
     if (laws_mask & LAW_DESYNC) == 0 { room.laws.desyncing = false }
     if (laws_mask & LAW_PAPERING) == 0 { room.laws.papering = false }
+    if (laws_mask & LAW_SECOND_HINGE) == 0 { room.laws.folding_b = false }
+    if (laws_mask & LAW_NO_AB) == 0 { room.laws.allow_ab = false }
+    if (laws_mask & LAW_NO_BA) == 0 { room.laws.allow_ba = false }
 }
 
 @derive(Copy)
