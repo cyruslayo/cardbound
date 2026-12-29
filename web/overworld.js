@@ -2,6 +2,7 @@
 // route and easing is in core/torus_*.blood. What stands round the picture belongs to folded.js.
 
 import { DEEDS } from "./audio.js";
+import { Feel } from "./feel.js";
 import { apply } from "./gl_math.js";
 import { TorusRenderer, WorldCamera, readWorld } from "./gl_torus.js";
 
@@ -27,6 +28,9 @@ export class Overworld {
   route = [];
   /** The way that a key is held down for, the last one pressed first. */
   held = [];
+  /** How the picture answers. It never keeps a key from Blood. */
+  feel = new Feel();
+  #passed = null;
   #balked = false;
   #slow = false;
   /** How much faster than at a stroll a way from the map is walked. */
@@ -212,6 +216,10 @@ export class Overworld {
     this.blood.torus_take_events(this.handle);
     this.look();
     this.#syncActiveSheet();
+    this.renderer?.stage.arrive([this.state[0], this.state[1]]);
+    this.feel.rest();
+    this.feel.blow("light", 1, 0);
+    this.feel.kick(2, 350);
     return true;
   }
 
@@ -241,6 +249,7 @@ export class Overworld {
     if (action === UNDO || action === RESET) this.#forget();
     this.foley.unlock();
     this.blood.torus_input(this.handle, action);
+    this.renderer.stage.hush = action === UNDO || action === RESET;
   }
   undo() { this.send(UNDO); }
   reset() { this.send(RESET); }
@@ -327,6 +336,7 @@ export class Overworld {
   /** Lets time pass, and returns what happened. `idle` keeps the Cartographer from walking on. */
   tick(ms, idle = false) {
     const { blood, handle } = this;
+    ms = this.#passed = this.feel.pass(ms);
     ms *= this.#hurry;
     blood.torus_tick(handle, ms);
     let events = blood.torus_take_events(handle), state = this.#numbers("torus_read_state");
@@ -354,11 +364,14 @@ export class Overworld {
     const { camera, renderer, view } = this, { stage } = renderer, { state } = view;
     stage.still = camera.still = still;
     stage.locks = this.locks();
-    stage.pose(view, ms, clock, this.#slow);
+    stage.feel = this.feel;
+    stage.pose(view, this.#passed ?? ms, clock, this.#slow);
+    this.#passed = null;
     this.#slow = true;
     camera.tick(ms, [state[0] + state[3] * 0.5, state[1] + state[4] * 0.5]);
     camera.frame(aspect);
-    renderer.draw(camera, clock);
+    this.feel.tick(ms);
+    renderer.draw(this.feel.through(camera, aspect), clock);
   }
 
   /** The place that the camera dives to: the star underfoot, at the image where the Cartographer is. */

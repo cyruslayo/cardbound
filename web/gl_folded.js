@@ -3,6 +3,7 @@
 // One unit is one cell. The middle of the room is at 0,0, x runs right, z towards the player, and a floor is at height 0. The
 // flap turns about a line a little under the floor: what is on its back is modelled where it lies once folded.
 
+import { DROP, DUST, GILT, Motes, RIPPLE, SEAMING, SHIMMER, TINTS, spring } from "./feel.js";
 import { HERO_NODES, createFigure, poseHeroNodes, stepFigure } from "./gl_animator.js";
 import { BOTTOM_FLAP, RIGHT_FLAP, SECRET_EXIT, TOP_FLAP, biomeIn, floorIn, onEdgeFlap, onEdgeLanding } from "./fold_file.js";
 import { BLUR, BRIGHT, NOISE_SIZE, SHADOW, link } from "./gl_shaders.js";
@@ -425,10 +426,10 @@ class Island {
     return multiply(translate(hingePos, HINGE, 0), roll(angle), translate(-hingePos, -HINGE, 0));
   }
 
-  /** Where each group is with Flap A at `p` (0..1), Flap B at `pB` (0..1), and logical `foldState` (0..4). */
-  place(p, pB = 0, foldState = p > 0.5 ? 1 : 0) {
+  /** Where each group is with Flap A at `p` (0..1), Flap B at `pB` (0..1), and logical `foldState` (0..4). `giveA` and `giveB` are how far each springs back from where it has landed, in half turns. */
+  place(p, pB = 0, foldState = p > 0.5 ? 1 : 0, giveA = 0, giveB = 0) {
     const signA = this.foldMode === LEFT_FLAP || this.foldMode === BOTTOM_FLAP ? -1 : 1;
-    const angle = Math.PI * p * signA, over = this.#aboutHinge(this.foldMode, this.hinge, angle);
+    const angle = Math.PI * (p > 0.5 ? p - giveA : p + giveA) * signA, over = this.#aboutHinge(this.foldMode, this.hinge, angle);
     const settle = smooth(0.5, 0.95, p), rise = smooth(0.3, 0.8, p);
     const aTop = foldState === 4, bTop = foldState === 3;
     const lipA = LIP + (aTop ? STACK_GAP : 0), lipB = LIP + (bTop ? STACK_GAP : 0);
@@ -443,7 +444,7 @@ class Island {
     };
     if (this.hasB) {
       const signB = this.foldBMode === LEFT_FLAP || this.foldBMode === BOTTOM_FLAP ? -1 : 1;
-      const angleB = Math.PI * pB * signB, overB = this.#aboutHinge(this.foldBMode, this.hingeB, angleB);
+      const angleB = Math.PI * (pB > 0.5 ? pB - giveB : pB + giveB) * signB, overB = this.#aboutHinge(this.foldBMode, this.hingeB, angleB);
       const settleB = smooth(0.5, 0.95, pB), riseB = smooth(0.3, 0.8, pB);
       const backBModel = multiply(this.#aboutHinge(this.foldBMode, this.hingeB, angleB - Math.PI * signB), translate(0, lipB, 0));
       out.backAB = { model: backModel, walls: Math.max(rise, 0.02), cliff: 1, rise, gone: p === 0 || bTop };
@@ -457,8 +458,26 @@ class Island {
     return out;
   }
 
+  /** Whether what a group holds is what lies on top, for a logical `foldState`. */
+  shows(group, fs) {
+    const a = fs === 1 || fs === 3 || fs === 4, b = fs === 2 || fs === 3 || fs === 4;
+    switch (group) {
+      case "base": return true;
+      case "top": case "covered": case "holes": return !a;
+      case "topB": case "coveredB": case "holesB": return !b;
+      case "back": return a;
+      case "backAB": return a && fs !== 3;
+      case "backB": return b;
+      case "backBA": return b && fs !== 4;
+      default: return false;
+    }
+  }
+
   meshes() { return Object.values(this.groups).flatMap(({ floor, walls, cliff, sea }) => [floor, walls, cliff, sea]).filter(Boolean); }
 }
+
+/** What everything was doing a frame ago: three companions, and then the things. */
+const blankWatch = () => ({ ready: false, fs: 0, fold: [0, 0], rest: [0, 0], echo: 0, flash: 0, lit: new Uint8Array(192), walled: new Uint8Array(3), ...Object.fromEntries(["x", "z", "lift", "fx", "fz", "ux", "uz"].map((name) => [name, new Float32Array(19)])), ...Object.fromEntries(["go", "flew", "flags"].map((name) => [name, new Uint8Array(19)])), kind: new Int8Array(19) });
 
 /** Poses an island from Blood's flat numbers, as lists of things to draw. */
 class Stage {
@@ -480,11 +499,25 @@ class Stage {
   rafts = new Float32Array(RAFTS * 4);
   /** What each thing on the water was doing, by its place in the room. */
   #afloat = [];
-  #splashes = [];
-  #dust = [];
   #prevProps = [];
   #pushHold = [0, 0, 0];
-  #launchFlashes = [];
+  /** What flies up, how the camera takes a blow, and whether both are to keep quiet, as while a move is taken back. */
+  motes = null;
+  feel = null;
+  hush = false;
+  /** Told of everything that lands, opens or strikes: (what, x, z, how hard). */
+  onImpact = null;
+  /** How far the room has woken, from 0 to 1: the more of it stands open, and the nearer the Cartographer is to the way out. */
+  wake = 0;
+  #was = blankWatch();
+  #raw = new Float32Array(RAYS - CAST);
+  #heave = null;
+  #slip = { left: 0, long: 1, by: new Float32Array(RAYS - CAST), fold: 0, foldB: 0 };
+  /** Springs that are still swinging: the two flaps, everything that was set down, and the three companions. */
+  #flaps = [{ age: 1e9, far: 0, long: 1 }, { age: 1e9, far: 0, long: 1 }];
+  #jolts = Array.from({ length: 16 }, () => ({ age: 1e9, long: 1, hop: 0, tilt: 0, squash: 0, x: 0, z: 0 }));
+  #braces = Array.from({ length: 3 }, () => ({ age: 1e9, long: 1, squash: 0, tilt: 0 }));
+  #spray = 0;
   #creasePulse = 0;
   #creasePulseWhich = "A";
   /** The light in each cell, as the shader reads it, eased so that nothing blinks. */
@@ -506,16 +539,19 @@ class Stage {
   settle(island, keep) {
     this.island = island;
     this.#afloat = [];
-    this.#splashes = [];
-    this.#dust = [];
     this.#prevProps = [];
     this.#pushHold = [0, 0, 0];
-    this.#launchFlashes = [];
     this.#creasePulse = 0;
+    this.#was.ready = false;
+    this.#heave = null;
+    this.#slip.left = 0;
+    for (const one of [...this.#flaps, ...this.#jolts, ...this.#braces]) one.age = 1e9;
+    this.motes?.clear();
     const dom = island.biome ?? 0;
     this.waterMood = [...BIOME_WATER[dom]];
     this.skyMood = island.hasObelisk && !this.obeliskClaimed ? [...OBELISK_SKY] : [...BIOME_SKY[dom]];
     if (keep) return;
+    this.wake = 0;
     this.#light.fill(0);
     this.#open.clear();
     this.#figures = [createFigure(), createFigure(), createFigure()];
@@ -560,8 +596,56 @@ class Stage {
   /** Triggers a brief (~180 ms) resisted-crease shudder and seam glow when a fold is blocked. */
   pulseCrease(which = "A") { this.#creasePulse = 180; this.#creasePulseWhich = which === "B" ? "B" : "A"; }
 
+  /** A move is taken back while something was still under way: from where it was seen, everything slides over to the way back, and nothing jumps. */
+  slide(before, after, long = 90) {
+    const { by } = this.#slip;
+    for (let i = 0; i < by.length; i++) {
+      const off = i % 6 >= 1 && i % 6 <= 3 && before[CAST + i - (i % 6)] ? before[CAST + i] - after[CAST + i] : 0;
+      by[i] = Math.abs(off) < 2.5 ? off : 0;
+    }
+    Object.assign(this.#slip, { left: long, long, fold: before[0] - after[0], foldB: before[14] - after[14] });
+  }
+
+  /** The same numbers, as they are to be seen: a heave gathers way slowly, as all that stone would. Nothing moves in between, so nothing is copied. */
+  #shaped(state, ms) {
+    const raw = this.#raw, slip = this.#slip, mason = 6, dx = state[CAST + mason + 1] - raw[mason + 1], dz = state[CAST + mason + 2] - raw[mason + 2], step = Math.abs(dx) + Math.abs(dz);
+    const frac = (n) => Math.abs(n - Math.round(n)) > 0.0005;
+    let pushed = false;
+    if (this.#was.ready && !this.hush && step > 0.0005 && step < 0.85) {
+      for (let i = 18; i < 18 + state[11] * 6; i += 6) if (Math.abs(state[CAST + i + 1] - raw[i + 1] - dx) + Math.abs(state[CAST + i + 2] - raw[i + 2] - dz) < 0.001) pushed = true;
+      this.#heave = pushed ? { x: Math.sign(Math.round(dx * 1e4)), z: Math.sign(Math.round(dz * 1e4)) } : null;
+    } else if (!frac(state[CAST + mason + 1]) && !frac(state[CAST + mason + 2])) this.#heave = null;
+    raw.set(state.subarray(CAST, RAYS));
+    if (!this.#heave && slip.left <= 0) return state;
+    const out = state.slice();
+    if (this.#heave && !this.hush) {
+      const { x, z } = this.#heave, k = x ? 1 : 2, way = x || z, own = state[CAST + mason + k], done = way > 0 ? own - Math.floor(own) : Math.ceil(own) - own, off = (done ** 1.32 - done) * way;
+      if (done > 0) {
+        out[CAST + mason + k] += off;
+        for (let i = PROPS; i < PROPS + state[11] * 6; i += 6) {
+          const n = state[i + k], gone = way > 0 ? n - Math.floor(n) : Math.ceil(n) - n;
+          if (gone > 0 && Math.abs(gone - done) < 0.002) out[i + k] += off;
+        }
+      }
+    }
+    if (slip.left > 0) {
+      const share = (slip.left / slip.long) ** 2;
+      for (let i = 0; i < slip.by.length; i++) out[CAST + i] += slip.by[i] * share;
+      out[0] = clamp(out[0] + slip.fold * share);
+      out[14] = clamp(out[14] + slip.foldB * share);
+      slip.left -= ms;
+    }
+    return out;
+  }
+
+  /** Sets one of the springs going. */
+  #strike(one, long, how) { Object.assign(one, { age: 0, long }, how); }
+
   /** `state` and `shores` are what Blood writes with `folded_read_state` and `folded_read_shores`. */
   pose(state, ms, time, shores) {
+    state = this.#shaped(state, ms);
+    for (const one of [...this.#flaps, ...this.#jolts, ...this.#braces]) one.age += ms;
+    const [giveA, giveB] = this.#flaps.map(({ age, far, long }) => (this.still ? 0 : far * Math.abs(spring(age, long))));
     const { island, parts } = this, { half, width, height } = island, fold = state[0], foldB = state[14] || 0, foldState = state[13] | 0, folded = foldState;
     if (this.#creasePulse > 0) this.#creasePulse = Math.max(0, this.#creasePulse - ms);
     const pulse = this.#creasePulse > 0 && island.foldMode ? Math.sin((this.#creasePulse / 180) * Math.PI) : 0;
@@ -570,7 +654,7 @@ class Stage {
     const bFolded = foldState === 2 || foldState === 3 || foldState === 4;
     const tugA = pulse && !isPulseB && !this.still ? pulse * 0.028 * (aFolded ? -1 : 1) : 0;
     const tugB = pulse && isPulseB && !this.still ? pulse * 0.028 * (bFolded ? -1 : 1) : 0;
-    const groups = island.place(Math.min(Math.max(fold + tugA, 0), 1), Math.min(Math.max(foldB + tugB, 0), 1), foldState);
+    const groups = island.place(Math.min(Math.max(fold + tugA, 0), 1), Math.min(Math.max(foldB + tugB, 0), 1), foldState, giveA, giveB);
     const ease = (speed) => (this.still ? 1 : 1 - Math.exp(-ms / speed));
     const items = (this.items = []), ghosts = (this.ghosts = []);
     this.beams = [];
@@ -611,7 +695,7 @@ class Stage {
     for (const gate of island.gates) {
       const own = groups[gate.group];
       if (own.gone) continue;
-      const showing = gate.folded === folded || (gate.group === "base");
+      const showing = island.shows(gate.group, foldState);
       const key = `${gate.group}${gate.col},${gate.row}`, wanted = showing && lit(gate.col, gate.row) & 16 ? 1 : 0;
       const was = this.#open.get(key) ?? wanted, open = Math.abs(wanted - was) < 0.003 ? wanted : was + (wanted - was) * ease(110);
       this.#open.set(key, open);
@@ -637,15 +721,15 @@ class Stage {
       if (own?.gone) continue;
       const floating = this.#afloat[i], standing = kind >= MIRROR_VERT && kind <= ECHO_HORIZ;
       const y = floating ? floating.high : (below ? 0 : standing ? this.#footing(col, row, folded) : this.ground(col, folded, row)) + lift;
-      const model = multiply(own ? own.model : identity(), translate(col - half[0], y, row - half[1]), own ? scale(1, Math.max(own.rise, 0.02), 1) : identity());
+      const model = multiply(own ? own.model : identity(), translate(col - half[0], y + this.#ride(col, row, foldState, giveA, giveB), row - half[1]), own ? scale(1, Math.max(own.rise, 0.02), 1) : identity(), this.#settling(i));
       if (kind === PUSH_BLOCK) add(parts.push_block, model);
       else if (kind === MIRROR_SLASH || kind === MIRROR_BACK) {
         const aboard = this.#afloat.some((other) => other?.raft && Math.hypot(other.at[0] - col, other.at[1] - row) < 0.6);
-        const prismModel = multiply(own ? own.model : identity(), translate(col - half[0], below ? lift : this.#footing(col, row, folded) + lift, row - half[1]), own ? scale(1, Math.max(own.rise, 0.02), 1) : identity(), scale(aboard ? 0.88 : 1), turn((kind === MIRROR_BACK ? 1 : -1) * Math.PI / 4));
+        const prismModel = multiply(own ? own.model : identity(), translate(col - half[0], below ? lift : this.#footing(col, row, folded) + lift, row - half[1]), own ? scale(1, Math.max(own.rise, 0.02), 1) : identity(), this.#settling(i), scale(aboard ? 0.88 : 1), turn((kind === MIRROR_BACK ? 1 : -1) * Math.PI / 4));
         add(parts.mirror, prismModel);
       }
       else if (kind === BOULDER) add(fixed ? parts.rock : parts.boulder, multiply(model, turn((chance(i, 7) + floating.rolled) * Math.PI * 2)));
-      else if (kind === RAFT) add(parts.raft, multiply(model, nod(floating.pitch)));
+      else if (kind === RAFT) add(parts.raft, multiply(model, nod(floating.pitch + floating.dipZ), roll(floating.dipX)));
       else if (standing) {
         const echo = kind >= ECHO_VERT, across = kind === MIRROR_HORIZ || kind === ECHO_HORIZ, aboard = this.#afloat.some((other) => other?.raft && Math.hypot(other.at[0] - col, other.at[1] - row) < 0.6);
         const own = multiply(model, scale(aboard ? 0.84 : 1), turn(across ? -Math.PI / 2 : 0));
@@ -709,9 +793,9 @@ class Stage {
       });
 
       const over = isWet(island.floorAt(Math.round(col), Math.round(row), folded)), foot = who === WRAITH ? this.ground(col, folded, row) : this.#footing(col, row, folded);
-      const hover = who === WRAITH ? 0.06 + (over ? 0.02 : 0) + (this.still ? 0 : 0.015 * Math.sin(time * 1.9) * (1 - clamp(own.speed, 0, 1))) : 0;
+      const hover = who === WRAITH ? 0.075 + (over ? 0.02 : 0) + (this.still ? 0 : 0.018 * Math.sin(time * 1.8)) : 0;
       const y = foot + lift + hover;
-      const baseModel = multiply(translate(col + leanX - half[0], y, row + leanZ - half[1]), turn(own.facing), scale(who === MASON ? 1.12 : 1.18));
+      const baseModel = multiply(translate(col + leanX - half[0], y, row + leanZ - half[1]), turn(own.facing), this.#bearing(who, own, col, row, lift, aboard, time), scale(who === MASON ? 1.12 : 1.18));
       const nodes = poseHeroNodes(who, own, baseModel, time);
       this.#lastNodes[who] = nodes;
 
@@ -735,30 +819,12 @@ class Stage {
       const shadowAlpha = who === WRAITH ? 0.24 : Math.max(0.14, 0.40 - lift * 0.6);
       this.patches.push({ at: [col + leanX - half[0], (who === WRAITH ? Math.max(this.level(col, row, folded), foot) : foot) + 0.012, row + leanZ - half[1]], size: shadowScale, kind: 5, look: [0.08, 0.09, 0.16, shadowAlpha] });
 
-      // Light footstep / heave dust puffs (capped <= 12 active).
-      if ((own.footstep || (isPushingNow && Math.random() < 0.12)) && !this.still && !over && lift < 0.02 && this.#dust.length < 12) {
-        const ox = (Math.sin(own.facing) * 0.08 * own.stepFoot);
-        const oz = (Math.cos(own.facing) * 0.08 * own.stepFoot);
-        this.#dust.push({ x: col - half[0] + ox, y: foot + 0.03, z: row - half[1] + oz, age: 0, size: own.pushBlend > 0.3 ? 0.24 : 0.16 });
-      }
-      // Subtle Violet launch burst when a companion is flying.
-      if (lift > 0.12 && !this.still && this.#launchFlashes.length < 6) {
-        this.#launchFlashes.push({ x: col - half[0], y: foot + lift + 0.25, z: row - half[1], age: 0, tone: [0.68, 0.42, 1.35] });
-      }
+      // A breath of chalk under each boot. The Wraith has none.
+      if (own.footstep && this.motes && !this.hush && who !== WRAITH && !over && !aboard && lift < 0.02) this.motes.emit(DUST, who === MASON ? 2 : 1, col - half[0] + Math.cos(own.facing) * 0.08 * own.stepFoot, foot + 0.02, row - half[1] + Math.sin(own.facing) * 0.08 * own.stepFoot, 0, 0.22, 0, 0.12, this.#grit, foot, 0.03, who === MASON ? 1 : 0.8);
       if (state[2] === who) {
         this.patches.push({ at: [col - half[0], (who === WRAITH ? this.level(col, row, folded) : foot) + 0.03, row - half[1]], size: this.still ? 0.66 : 0.66 + 0.015 * Math.sin(time * 3), kind: 0, look: [...RINGS[who], 0.95] });
       }
     }
-
-    // Animate dust puffs.
-    for (const puff of this.#dust) {
-      puff.age += ms / 420;
-      if (puff.age < 1) {
-        const t = puff.age;
-        this.patches.push({ at: [puff.x, puff.y + t * 0.14, puff.z], size: puff.size * (0.65 + t * 0.95), kind: 2, seed: puff.x + puff.z, look: [0.92, 0.88, 0.80, (1 - t) * 0.42] });
-      }
-    }
-    this.#dust = this.#dust.filter(({ age }) => age < 1);
 
     this.#mirrored(state, shores, time, folded);
 
@@ -779,11 +845,13 @@ class Stage {
         }
       }
     }
+    this.#watch(state, shores, ms, foldState);
+    this.motes?.tick(ms);
     for (const { col, row, group, secret } of island.columns) {
       const own = groups[group];
       if (own.gone || (group !== "base" && fold > 0 && fold < 1)) continue;
       const x = col - half[0], z = row - half[1], won = state[5] === 1 && Math.round(state[CAST + 1]) === col && Math.round(state[CAST + 2]) === row;
-      this.beams.push({ from: [x, 0.05, z], to: [x, won ? 2.6 : secret ? 1.9 : 1.25, z], wide: won ? 0.42 : 0.3, kind: secret ? 8 : 4, bright: won ? 1.1 : 0.55, start: 0 });
+      this.beams.push({ from: [x, 0.05, z], to: [x, won ? 2.6 : secret ? 1.9 : 1.25, z], wide: won ? 0.42 : 0.3 + (secret ? 0 : 0.07 * this.wake), kind: secret ? 8 : 4, bright: won ? 1.1 : 0.55 + (secret ? 0 : 0.4 * this.wake), start: 0 });
     }
     for (const { col, row, group } of island.mists) {
       if (groups[group].gone) continue;
@@ -805,21 +873,6 @@ class Stage {
         this.patches.push({ at: [to[0], BEAM_HIGH + 0.01, to[2]], size: 0.28, kind: 6, seed: i * 1.3, look: [tone[0] * 1.25 + 0.2, tone[1] * 1.25 + 0.2, tone[2] * 1.25 + 0.2, state[6] * 0.9] });
       }
     }
-    for (const fl of this.#launchFlashes) {
-      fl.age += ms / 320;
-      if (fl.age < 1) this.patches.push({ at: [fl.x, fl.y, fl.z], size: 0.34 * (0.6 + fl.age * 0.7), kind: 6, seed: fl.x, look: [...fl.tone, (1 - fl.age) * 0.85] });
-    }
-    this.#launchFlashes = this.#launchFlashes.filter(({ age }) => age < 1);
-
-    for (const splash of this.#splashes) {
-      splash.age += ms / 620;
-      const { x, z, age, size } = splash, gone = 1 - age;
-      if (gone <= 0) continue;
-      this.patches.push({ at: [x, LEVEL + 0.02, z], size: size * (0.25 + 0.75 * Math.sqrt(age)), kind: 4, look: [1.1, 1.1, 1.05, gone] });
-      for (let i = 0; i < 4; i++) this.mists.push({ at: [x, LEVEL + 0.05 + i * 0.11 * Math.sin(Math.min(age * 1.7, 1) * Math.PI), z], size: size * (0.5 - i * 0.08), kind: 2, seed: i + x, look: [1.15, 1.15, 1.12, gone * 0.9] });
-    }
-    this.#splashes = this.#splashes.filter(({ age }) => age < 1);
-
     // The tip of a turning flap has to stay in sight.
     const x = island.width / 2, z = island.height / 2;
     this.corners = [-1, 1].flatMap((a) => [-1, 1].map((b) => [a * (x - 0.3), -0.7, b * (z - 0.15)]));
@@ -829,8 +882,227 @@ class Stage {
       const long = island.flap, angle = Math.PI * fold, way = island.foldMode === LEFT_FLAP ? -1 : 1;
       for (const side of [-z, z]) this.corners.push([island.hinge + way * Math.cos(angle) * long, Math.sin(angle) * long, side]);
     }
-    this.mark = `${fold} ${foldB} ${foldState} ${Array.from(state.subarray(CAST, RAYS), (n) => n.toFixed(3)).join()} ${[...this.#open.values()].join()} ${this.#figures.map(({ facing }) => facing.toFixed(2))} ${this.#afloat.map((a) => (a && !a.raft ? a.high.toFixed(3) : ""))}`;
+    this.mark = `${fold} ${foldB} ${foldState} ${Array.from(state.subarray(CAST, RAYS), (n) => n.toFixed(3)).join()} ${[...this.#open.values()].join()} ${this.#figures.map(({ facing }) => facing.toFixed(2))} ${this.#afloat.map((a) => (a && !a.raft ? a.high.toFixed(3) : ""))} ${giveA.toFixed(4)} ${giveB.toFixed(4)} ${this.#jolts.some(({ age, long }) => age < long) ? time.toFixed(3) : ""}`;
   }
+
+  /** How high the paper lifts whatever stands on it, while it springs back. */
+  #ride(col, row, fs, giveA, giveB) {
+    if (!giveA && !giveB) return 0;
+    const { island } = this, c = Math.round(col), r = Math.round(row), far = (mode, hinge) => Math.abs((mode === TOP_FLAP || mode === BOTTOM_FLAP ? row - island.half[1] : col - island.half[0]) - hinge);
+    let high = 0;
+    if (giveA && (fs === 1 || fs === 3 || fs === 4) && island.landing(c, r)) high = far(island.foldMode, island.hinge) * Math.PI * giveA;
+    if (giveB && fs >= 2 && island.landingB(c, r)) high = Math.max(high, far(island.foldBMode, island.hingeB) * Math.PI * giveB);
+    return high;
+  }
+
+  /** How something that was just set down still rocks. */
+  #settling(i) {
+    const one = this.#jolts[i];
+    if (!one || one.age >= one.long || this.still) return identity();
+    const s = spring(one.age, one.long, 1.6);
+    return multiply(translate(0, one.hop * Math.abs(s), 0), nod(one.tilt * one.z * s), roll(-one.tilt * one.x * s), scale(1 + one.squash * s * 0.5, 1 - one.squash * s, 1 + one.squash * s * 0.5));
+  }
+
+  /** How a companion carries themself over what their joints already do: she skips a little, he bears down, and the glass drifts in an eight. */
+  #bearing(who, own, col, row, lift, aboard, time) {
+    if (this.still) return identity();
+    const { pushBlend: push } = own, speed = aboard ? 0 : clamp(own.speed), off = Math.max(Math.abs(col - Math.round(col)), Math.abs(row - Math.round(row))), stride = lift > 0.02 ? 0 : Math.sin(off * Math.PI) * speed, brace = this.#braces[who], s = spring(brace.age, brace.long, 1.1), breath = Math.sin(time * 2.1 + who * 1.3) * (1 - speed);
+    if (who === WRAITH) return multiply(translate(0.026 * Math.sin(time * 0.9), 0, 0.013 * Math.sin(time * 1.8)), nod(brace.tilt * s), roll(0.035 * Math.sin(time * 0.9 + 0.8)));
+    const heavy = who === MASON, squash = (heavy ? 0.065 : 0.045) * push * (1 - lift) + brace.squash * s + (heavy ? 0.022 * (speed - stride) : 0) - 0.006 * breath - (heavy ? 0 : 0.02 * stride);
+    return multiply(translate(0, heavy ? 0 : 0.034 * stride * (1 - push), 0), nod(-(heavy ? 0.10 * push + 0.03 * stride : 0.05 * push + 0.045 * stride) + brace.tilt * s), scale(1 + squash * 0.5, 1 - squash, 1 + squash * 0.5));
+  }
+
+  /** The dust round here: pale over sandstone, and dark over pale stone. */
+  get #grit() { return this.island.biome === 1 ? TINTS.sand : TINTS.chalk; }
+  /** The colour of the water round here, once it is in the air. */
+  get #water() { return this.island.biome === SHOALS ? TINTS.twilight : TINTS.sea; }
+
+  /** Looks at what has changed since the last frame, and lets it be felt. Everything goes by what is seen to happen, and not by when a key was pressed. */
+  #watch(state, shores, ms, fs) {
+    // While the picture stands still, nothing happens in it.
+    if (!ms) return;
+    const { island, motes } = this, { half, width } = island, was = this.#was, count = Math.min(state[11], 16), quiet = !was.ready || this.hush || !motes;
+    const { x: wx, z: wz, lift: wl, go, fx, fz, kind: wk, lit: wlit } = was;
+    const tell = (what, x, z, hard = 1) => this.onImpact?.(what, x, z, hard);
+    const blow = (weight, dx = 0, dz = 0, share = 1) => this.feel?.blow(weight, dx, dx || dz ? -dz * 0.7 : -1, share);
+    let leanX = 0, leanZ = 0, begun = 0, ended = 0, lastDx = 0, lastDz = 0, lastX = 0, lastZ = 0;
+    this.#spray += ms;
+    const spray = this.#spray >= 34;
+    if (spray) this.#spray %= 34;
+    const lit = (col, row) => state[LIT + row * PITCH + col], floorHere = (x, z) => island.floorAt(Math.round(x), Math.round(z), fs);
+    const heaving = state[2] === MASON;
+
+    for (let e = 0; e < 3 + count; e++) {
+      const prop = e - 3, at = prop < 0 ? CAST + e * 6 : PROPS + prop * 6, here = prop < 0 ? state[at] : 1, kind = prop < 0 ? -1 : state[at], flags = prop < 0 ? 0 : state[at + 4] | 0;
+      const x = state[at + 1], z = state[at + 2], lift = state[at + 3], dx = x - wx[e], dz = z - wz[e], step = Math.hypot(dx, dz), moving = here && step > 0.0004 && step < 1.5, home = Math.abs(x - Math.round(x)) + Math.abs(z - Math.round(z)) < 0.003;
+      if (!quiet && here) {
+        const px = x - half[0], pz = z - half[1], raft = kind === RAFT, long = step || 1, ux = dx / long, uz = dz / long, ground = prop < 0 ? this.#footing(x, z, fs) : this.ground(x, fs, z);
+        const aboard = !raft && this.#afloat.some((other) => other?.raft && Math.hypot(other.at[0] - x, other.at[1] - z) < 0.6);
+        if (moving && !go[e]) { fx[e] = wx[e]; fz[e] = wz[e]; }
+        if (raft) {
+          const own = this.#afloat[prop];
+          if (moving) {
+            leanX = ux; leanZ = uz;
+            if (!go[e]) { Object.assign(own, { rock: 0, rockLong: 760, rockX: ux * 0.075, rockZ: uz * 0.075 }); motes.emit(DROP, 6, px + ux * 0.45, LEVEL + 0.03, pz + uz * 0.45, ux * 0.8, 1.2, uz * 0.8, 0.5, this.#water, LEVEL, 0.16); }
+            else if (spray) motes.emit(DROP, 2, px + ux * 0.5, LEVEL + 0.03, pz + uz * 0.5, ux * 0.7, 0.95, uz * 0.7, 0.55, this.#water, LEVEL, 0.2);
+            was.ux[e] = ux; was.uz[e] = uz;
+          } else if (go[e] && home) {
+            const bx = was.ux[e], bz = was.uz[e], glass = CAST + WRAITH * 6, ahead = [state[glass + 1] - x, state[glass + 2] - z], braked = state[glass] && Math.abs(ahead[0] * bz - ahead[1] * bx) < 0.4 && ahead[0] * bx + ahead[1] * bz > -0.5 && ahead[0] * bx + ahead[1] * bz < 1.4;
+            Object.assign(own, { rock: 0, rockLong: 900, rockX: bx * (braked ? 0.11 : 0.06), rockZ: bz * (braked ? 0.11 : 0.06) });
+            motes.emit(DROP, braked ? 16 : 7, px + bx * 0.48, LEVEL + 0.04, pz + bz * 0.48, bx * 1.0, braked ? 1.9 : 1.2, bz * 1.0, 0.8, this.#water, LEVEL, 0.2);
+            motes.emit(RIPPLE, 1, px + bx * 0.3, LEVEL + 0.03, pz + bz * 0.3, 0, 0, 0, 0, this.#water, -9, 0, 1.3);
+            if (braked) { this.#strike(this.#braces[WRAITH], 620, { tilt: 0.24, squash: 0 }); blow("medium", bx, bz); tell("brake", px, pz); }
+          }
+        } else if (wl[e] > 0.02 && lift <= 0.02 && kind !== BOULDER) {
+          // Down again after a flight.
+          const far = Math.hypot(x - fx[e], z - fz[e]), hx = far ? (x - fx[e]) / far : 0, hz = far ? (z - fz[e]) / far : 0, weight = far >= 2.5 ? "heavy" : "medium";
+          motes.emit(DUST, 5 + Math.min(far, 6) * 1.5, px, ground + 0.03, pz, 0, 0.6, 0, 1.0, this.#grit, ground, 0.2);
+          motes.ring(SHIMMER, 9 + Math.min(far, 6), px, ground + 0.12, pz, 1.1, 0.5, TINTS.violet);
+          if (prop < 0) this.#strike(this.#braces[e], 380, { squash: 0.16, tilt: 0 });
+          else this.#strike(this.#jolts[prop], 520, { hop: 0.05 + 0.012 * Math.min(far, 5), tilt: 0.13, squash: 0.08, x: hx, z: hz });
+          blow(weight, hx, hz);
+          tell("land", px, pz, far);
+          was.flew[e] = 1;
+        } else if (lift > 0.02 && kind !== BOULDER) {
+          if (wl[e] <= 0.02) { this.feel?.kick(1.1, 320); motes.emit(SHIMMER, 10, px, ground + 0.2, pz, 0, 0.5, 0, 0.8, TINTS.violet, ground, 0.18); }
+          else motes.emit(SHIMMER, 2, px, ground + lift + 0.24, pz, -ux * 0.3, 0.1, -uz * 0.3, 0.22, TINTS.violet, ground, 0.12);
+          leanX = ux; leanZ = uz;
+        } else if (prop >= 0 && !aboard) {
+          if (moving && !go[e]) {
+            if (this.#afloat[prop]?.dredged) {
+              motes.emit(DROP, 20, px, LEVEL + 0.05, pz, ux * 0.6, 2.3, uz * 0.6, 1.0, this.#water, LEVEL, 0.24, 1.15);
+              motes.emit(RIPPLE, 1, px, LEVEL + 0.03, pz, 0, 0, 0, 0, this.#water, -9, 0, 1.7);
+              this.#strike(this.#jolts[prop], 620, { hop: 0.07, tilt: 0.12, squash: 0.05, x: ux, z: uz });
+              blow("heavy", 0, 0);
+              tell("dredge", px, pz);
+            } else if (step < 0.9) {
+              begun++;
+              motes.emit(DUST, heaving ? 9 : 5, px - ux * 0.5, ground + 0.08, pz - uz * 0.5, -ux * 1.2, 0.95, -uz * 1.2, 0.8, this.#grit, ground + 0.05, 0.26, heaving ? 1.2 : 1);
+            }
+          } else if (!moving && go[e] && home && !was.flew[e]) {
+            const far = Math.hypot(x - fx[e], z - fz[e]) || 1, hx = (x - fx[e]) / far, hz = (z - fz[e]) / far;
+            ended++;
+            [lastDx, lastDz, lastX, lastZ] = [hx, hz, px, pz];
+            if (floorHere(x, z) === PLATE) {
+              this.#strike(this.#jolts[prop], 420, { hop: 0.03, tilt: 0.05, squash: 0.05, x: hx, z: hz });
+              motes.ring(DUST, 6, px, ground + 0.03, pz, 0.75, 0.25, this.#grit, ground, 0.4);
+              motes.emit(GILT, 4, px, ground + 0.1, pz, 0, 0.5, 0, 0.35, TINTS.gold, ground, 0.35);
+              blow("light", 0, 0);
+              tell("plate", px, pz);
+            } else this.#strike(this.#jolts[prop], 300, { hop: 0, tilt: heaving ? 0.045 : 0.03, squash: heaving ? 0.035 : 0.02, x: hx, z: hz });
+            if (kind === BOULDER && isWet(floorHere(x, z))) blow("light", 0, 0);
+          }
+        }
+        if (prop < 0) {
+          // Into bathed stone, and out of it.
+          const walled = floorHere(x, z) === WALL ? 1 : 0;
+          if (walled !== was.walled[e]) { motes.emit(SHIMMER, 9, px, 0.4, pz, 0, 0.3, 0, 0.55, TINTS.emerald, -9, 0.3); was.walled[e] = walled; }
+          // Straight through a glass: there and here at once.
+          if (step >= 1.5 && lift <= 0.02) for (const [sx, sz] of [[wx[e], wz[e]], [x, z]]) motes.emit(SHIMMER, 9, sx - half[0], ground + 0.45, sz - half[1], 0, 0.4, 0, 0.6, TINTS.silver, -9, 0.24);
+        } else if (kind !== EMITTER && kind !== PUSH_BLOCK && kind !== BOULDER && (flags & 4) && !(was.flags[e] & 4) && wk[e] === kind) {
+          const tone = [TINTS.gold, TINTS.emerald, TINTS.violet, TINTS.crimson][[0, 1, 2, 3].find((k) => (lit(Math.round(x), Math.round(z)) >> k) & 1) ?? 0];
+          motes.emit(SHIMMER, 6, px, ground + BEAM_HIGH + 0.05, pz, 0, 0.25, 0, 0.6, tone, -9, 0.1);
+          blow("light", 1, 0, 0.7);
+        }
+      }
+      if (!was.ready && prop < 0) was.walled[e] = here && floorHere(x, z) === WALL ? 1 : 0;
+      if (!moving && home) was.flew[e] = 0;
+      wx[e] = x; wz[e] = z; wl[e] = lift; wk[e] = kind; was.flags[e] = flags;
+      go[e] = moving ? 1 : home ? 0 : go[e];
+    }
+    // All of a chain sets off and comes to rest together, and is felt as one.
+    if (begun >= 2) this.feel?.kick(0.8, 240);
+    if (ended >= 2 || (ended && heaving)) {
+      const twin = ended >= 2;
+      if (heaving) this.#strike(this.#braces[MASON], 420, { squash: -0.06, tilt: 0.05 });
+      if (twin) blow("medium", lastDx, lastDz);
+      motes?.emit(DUST, twin ? 8 : 4, lastX + lastDx * 0.4, this.ground(lastX + half[0], fs, lastZ + half[1]) + 0.03, lastZ + lastDz * 0.4, lastDx * 0.4, 0.8, lastDz * 0.4, 0.8, this.#grit, 0.05, 0.3);
+    }
+
+    // Doors that open and mist that burns away. Those that shut are nothing to be glad of.
+    let open = 0, doors = 0;
+    for (const { kind, col, row, group } of island.gates) {
+      if (!island.shows(group, fs)) continue;
+      const cell = row * PITCH + col, now = lit(col, row) & 16 ? 1 : 0, x = col - half[0], z = row - half[1];
+      doors++;
+      open += now;
+      if (!quiet && now && !(wlit[cell] & 16)) {
+        const [what, tint] = kind === GILDED_GATE ? ["gilded", TINTS.gold] : kind === CRIMSON_GATE ? ["crimson", TINTS.crimson] : ["umbral", TINTS.umbra];
+        motes.emit(GILT, 9, x, 0.12, z, 0, 0.85, 0, 0.4, tint, 0, 0.36);
+        blow("medium", 0, 0, 0.8);
+        tell(what, x, z);
+        for (const exit of island.columns) if (!exit.secret && island.shows(exit.group, fs)) motes.emit(GILT, 5, exit.col - half[0], 0.2, exit.row - half[1], 0, 0.7, 0, 0.18, TINTS.gold, 0, 0.2);
+      }
+    }
+    for (const { col, row, group } of island.mists) {
+      if (quiet || !island.shows(group, fs) || !(lit(col, row) & 1) || wlit[row * PITCH + col] & 1) continue;
+      motes.emit(SHIMMER, 7, col - half[0], 0.2, row - half[1], 0, 0.7, 0, 0.35, TINTS.gold, 0, 0.36);
+      tell("mist", col - half[0], row - half[1]);
+    }
+    for (let i = 0; i < 192; i++) wlit[i] = state[LIT + i];
+
+    // A flap comes down: whichever it was, and on whichever side.
+    const foldNow = [state[0], state[14] || 0];
+    foldNow.forEach((p, k) => {
+      const mode = k ? island.foldBMode : island.foldMode, before = was.fold[k];
+      if (mode && !quiet && (p === 0 || p === 1) && before > 0 && before < 1 && p !== was.rest[k]) {
+        const hinge = k ? island.hingeB : island.hinge, stacked = fs >= 3 || was.fs >= 3, along = mode === TOP_FLAP || mode === BOTTOM_FLAP, long = along ? width : island.height, size = k ? island.foldBFlap : island.flap, side = (mode === LEFT_FLAP || mode === TOP_FLAP ? 1 : -1) * (p === 1 ? 1 : -1);
+        this.#strike(this.#flaps[k], stacked ? 210 : 150, { far: stacked ? 0.0095 : 0.006 });
+        const tint = k ? TINTS.indigo : TINTS.amber, high = (p === 1 ? LIP : 0) + (stacked ? STACK_GAP : 0) + 0.04, each = Math.max(Math.round((stacked ? 56 : 42) / long), 2);
+        for (let i = 0; i < long; i++) {
+          const off = i - (long - 1) / 2, [x, z] = along ? [off, hinge] : [hinge, off];
+          for (const way of [-1, 1]) motes.emit(SEAMING, each / 2, x, high, z, along ? 0 : way * 1.0, 1.05, along ? way * 1.0 : 0, 0.35, tint, 0.01, 0.24, stacked ? 1.15 : 1);
+          // The air that the paper pushes out from under its far edge.
+          if (i % 2 === 0) { const edge = hinge + side * (size - 0.1); motes.emit(DUST, 1, along ? off : edge, high, along ? edge : off, along ? 0 : side * 0.9, 0.3, along ? side * 0.9 : 0, 0.2, this.#grit, 0, 0.15); }
+        }
+        blow(stacked ? "medium" : "light", 0, 0);
+        if (stacked) this.feel?.kick(1.4, 300);
+        tell(k ? "flapB" : "flapA", along ? 0 : hinge, along ? hinge : 0, stacked ? 2 : 1);
+      }
+      if (p === 0 || p === 1) was.rest[k] = p;
+      was.fold[k] = p;
+    });
+    was.fs = fs;
+
+    if (!quiet && shores[0] > 0 && was.echo <= 0) motes.emit(SHIMMER, 14, shores[1] - half[0], 0.4, shores[2] - half[1], 0, 0.4, 0, 0.5, TINTS.amethyst, -9, 0.28);
+    was.echo = shores[0];
+    if (!quiet && shores[10] > 0 && was.flash <= 0) blow("light", 1, 0);
+    was.flash = shores[10];
+
+    // The room wakes as it opens, and once more as she comes near the way out.
+    const vesper = [state[CAST + 1], state[CAST + 2]], near = Math.max(0, ...island.columns.filter(({ secret, group }) => !secret && island.shows(group, fs)).map(({ col, row }) => 1 - smooth(1, 4.5, Math.hypot(col - vesper[0], row - vesper[1]))));
+    const wanted = clamp((doors ? open / doors : 1) * (0.45 + 0.55 * near));
+    this.wake = was.ready && !this.still ? this.wake + (wanted - this.wake) * (1 - Math.exp(-ms / 380)) : wanted;
+    if (this.feel) this.feel.lean(-leanX * 0.034, leanZ * 0.024);
+    // Once all of it is back where it was, things are felt again.
+    if (this.hush && !state[10] && this.#slip.left <= 0 && !go.some(Boolean)) this.hush = false;
+    was.ready = true;
+  }
+
+  /** One more thing has followed from a single turn: each in its turn is a little brighter than the last. */
+  resonate(step, x, z) {
+    if (!this.motes) return;
+    const y = 0.05 + this.ground(x + this.island.half[0], this.#was.fs, z + this.island.half[1]);
+    this.motes.emit(RIPPLE, 1, x, y, z, 0, 0, 0, 0, TINTS.gold, -9, 0, 0.9 + 0.16 * Math.min(step, 5));
+    this.motes.emit(GILT, Math.min(4 + step * 3, 18), x, y + 0.05, z, 0, 0.8 + 0.12 * step, 0, 0.45, TINTS.gold, 0, 0.3, 1 + 0.05 * step);
+  }
+
+  /** The way out was taken. `mastered`: in no more moves than it needs. */
+  crown(state, { mastered = false, secret = false, chain = 0 } = {}) {
+    const { motes, feel, island } = this, x = state[CAST + 1] - island.half[0], z = state[CAST + 2] - island.half[1], tint = secret ? TINTS.amethyst : TINTS.gold;
+    if (!motes) return;
+    feel?.blow("heavy", 0, 1, mastered ? 1 : 0.8);
+    feel?.kick(mastered ? 2.2 : 1.6, mastered ? 350 : 300);
+    motes.emit(GILT, (mastered ? 20 : 16) + Math.min(chain, 4) * 2, x, 0.3, z, 0, 1.25, 0, 0.42, tint, 0, 0.24, mastered ? 1.2 : 1);
+    if (!mastered) return;
+    // Two rings of gilt, one inside the other.
+    motes.ring(GILT, 22, x, 0.14, z, 1.7, 0.42, TINTS.gold, 0.02, 0.2);
+    motes.ring(GILT, 30, x, 0.2, z, 3.3, 0.75, [1.5, 1.2, 0.62], 0.02, 0.3);
+    for (const large of [1.6, 2.7]) motes.emit(RIPPLE, 1, x, 0.09, z, 0, 0, 0, 0, TINTS.gold, -9, 0, large);
+  }
+
+  /** What is swinging or flying, for the checks. */
+  get lively() { return { motes: this.motes?.active ?? 0, sent: this.motes?.sent ?? 0, flaps: this.#flaps.map(({ age, long, far }) => (age < long ? far : 0)), jolts: this.#jolts.filter(({ age, long }) => age < long).length, wake: this.wake }; }
 
   /** Works out how each boulder and raft lies in the water, and what that does to the water. */
   #float(state, ms, time, folded) {
@@ -841,13 +1113,15 @@ class Stage {
       if (kind !== BOULDER && kind !== RAFT) continue;
       const below = (flags & 2) !== 0, fixed = (flags & 1) !== 0, was = this.#afloat[i];
       const wet = isWet(island.floorAt(Math.round(col), Math.round(row), folded || below)), x = col - half[0], z = row - half[1];
-      const own = (this.#afloat[i] = was ?? { at: null, sunk: wet ? 1 : 0, rolled: 0, speed: [0, 0], high: 0, top: null, lift: 0, pitch: 0, raft: kind === RAFT });
+      const own = (this.#afloat[i] = was ?? { at: null, sunk: wet ? 1 : 0, rolled: 0, speed: [0, 0], high: 0, top: null, lift: 0, pitch: 0, dipX: 0, dipZ: 0, rock: 1e9, rockLong: 1, rockX: 0, rockZ: 0, dredged: false, raft: kind === RAFT });
       const go = own.at ? [col - own.at[0], row - own.at[1]] : [0, 0], step = Math.hypot(...go), moving = step > 0.0005 && step < 1.5;
       own.at = [col, row];
       const ease = this.still ? 1 : 1 - Math.exp(-ms / 110);
       if (own.raft) {
         for (const k of [0, 1]) own.speed[k] = mix(own.speed[k], moving ? go[k] / seconds : 0, ease);
-        const bob = this.still ? 0 : 0.012 * Math.sin(time * 1.7 + i) + 0.006 * Math.sin(time * 2.9);
+        const bob = this.still ? 0 : 0.015 * Math.sin(time * 1.7 + i * 2.1) + 0.006 * Math.sin(time * 2.9 + i), rock = this.still ? 0 : spring(own.rock += ms, own.rockLong, 1.6);
+        own.dipX = -own.rockX * rock;
+        own.dipZ = own.rockZ * rock;
         own.high = RAFT_LOW + bob;
         own.top = DECK + bob;
         own.pitch = this.still ? 0 : 0.014 * Math.sin(time * 1.3 + i * 2);
@@ -862,8 +1136,12 @@ class Stage {
       }
       // It touches the water wherever it stops falling, and goes under where it comes to rest.
       const flying = lift > 0.004;
-      if (wet && moving && !this.still && lift < 0.09 && own.lift >= 0.09) this.#splashes.push({ x, z, age: 0, size: 0.75 });
-      if (wet && !moving && own.moved) this.#splashes.push({ x, z, age: 0, size: 1.05 });
+      own.dredged = moving && !own.moved && own.sunk > 0.5;
+      const plunge = wet && !moving && own.moved && ms > 0;
+      if (this.motes && !this.hush && (plunge || (wet && moving && lift < 0.09 && own.lift >= 0.09))) {
+        this.motes.emit(DROP, plunge ? 16 : 10, x, LEVEL + 0.04, z, 0, plunge ? 2.1 : 1.6, 0, 0.8, this.#water, LEVEL, 0.2);
+        this.motes.emit(RIPPLE, 1, x, LEVEL + 0.03, z, 0, 0, 0, 0, this.#water, -9, 0, plunge ? 1.7 : 1.2);
+      }
       const wanted = wet && !moving && !flying ? 1 : 0;
       own.sunk += (wanted - own.sunk) * (moving && !wet ? 1 : ease);
       if (Math.abs(wanted - own.sunk) < 0.004) own.sunk = wanted;
@@ -953,6 +1231,7 @@ export class FoldedRenderer {
     for (const [name, hex] of [["door_leaf", "#ffc24a"]]) this.#parts[name] = this.#upload(new Builder().stamp(corners[name], identity(), { hex }));
     this.corners = corners;
     this.stage = new Stage(this.#parts);
+    this.stage.motes = new Motes(gl, this.#range);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
   }
@@ -1238,6 +1517,7 @@ export class FoldedRenderer {
       gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
       stage.mists.forEach(lay);
     }
+    stage.motes.draw(camera.view);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     this.#develop(screen);

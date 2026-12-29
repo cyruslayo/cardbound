@@ -3,6 +3,7 @@
 
 import { DEEDS } from "./audio.js";
 import { biomeIn, floorIn, onEdgeFlap, onEdgeLanding } from "./fold_file.js";
+import { Feel } from "./feel.js";
 import { apply } from "./gl_math.js";
 
 export const UNDO = 5, RESET = 6, FOLD = 7, REFLECT = 8, CYCLE = 9, CHOOSE = 10, FOLD_B = 13;
@@ -12,6 +13,8 @@ export const CAST = [{ name: "Vesper", ring: "#c8922e" }, { name: "Iron Mason", 
 export const ASKING = ["", "Reflect", "Call Echo", "Release Echo"];
 const LANDS = ["Paper Citadel", "Prism Canyons", "Mirror Archipelago", "Tiderunner Shoals"];
 const STATE_FLOATS = 706, SHORE_FLOATS = 16, BYTES = 4096;
+/** How long a step takes, the last share of it in which a key held down already counts for the next one, and how much quicker the picture takes a move back. */
+const GAIT = 220, EARLY = 0.45, BACK = 110 / 90;
 /** How far round the camera stands where a mirror faces left and right, so that its glass can be looked into. Less on a phone, where width is dear. */
 const ASIDE = -17, ASIDE_NARROW = -10, DEGREE = Math.PI / 180;
 /** How far a finger may wobble in a tap, and how close to a companion one has to land, in pixels of the page. */
@@ -113,6 +116,16 @@ export class RoomPlay {
   #litSnap = null;
   #lastBlockedFold = 0;
   #lastFoldWhich = "A";
+  /** How the picture answers. It never keeps a key from Blood. */
+  feel = new Feel();
+  /** What Blood said to each thing it was asked, one by one, so that two in one frame are not taken for one. */
+  #said = [];
+  /** A key held down that has asked for the next step a little early, and how long this one has been under way. */
+  #next = 0;
+  #under = 0;
+  #backing = false;
+  /** How much time passed in the picture, if Blood was told of any. */
+  #passed = null;
 
   constructor({ blood, alloc, give, foley, camera, canvas }) {
     Object.assign(this, { blood, give, foley, camera, canvas, game: blood.folded_init(0n) });
@@ -168,6 +181,9 @@ export class RoomPlay {
     this.#before = null;
     this.#litSnap = this.#snapshotLit(state, room);
     this.#lastBlockedFold = 0;
+    this.#said = [];
+    this.#backing = false;
+    this.feel.rest();
     this.halt();
   }
 
@@ -216,6 +232,7 @@ export class RoomPlay {
 
   halt() {
     this.route = [];
+    this.#next = 0;
     this.renderer.stage.target = null;
   }
 
@@ -224,14 +241,34 @@ export class RoomPlay {
     else if (action === FOLD_B) this.#lastFoldWhich = "B";
     this.halt();
     this.foley.unlock();
+    this.#ask(action);
+  }
+
+  #ask(action) {
     this.#captureBefore();
+    const { stage } = this.renderer, back = action === UNDO || action === RESET;
     this.blood.folded_input(this.game, action);
+    this.#hear();
+    stage.hush = back;
+    this.#backing = action === UNDO;
+    // Taken back in the middle of a step, everything goes back from where it was seen.
+    if (this.#backing && this.#before.state[10]) stage.slide(this.#before.state, this.readState());
+  }
+
+  #hear() {
+    const events = this.blood.folded_take_events(this.game);
+    if (events) this.#said.push({ events, before: this.#before });
   }
 
   /** Answers a key that is in KEYS. One held down goes on once the last step is over, but folds and switches only once. */
   press(action, repeated) {
-    if (!repeated || (action <= UNDO && !this.readState()[10])) this.send(action);
+    if (!repeated) return this.send(action);
+    if (action > UNDO) return;
+    if (!this.readState()[10]) this.send(action);
+    else if (action === UNDO || this.#under >= GAIT * (1 - EARLY)) this.#next = action;
   }
+  /** The key was let go: what it asked for early, but has not had yet, is not wanted any more. */
+  release(action = this.#next) { if (this.#next === action) this.#next = 0; }
 
   /** What is under a point of the page: a companion, or a cell. */
   pick([x, y]) {
@@ -292,10 +329,16 @@ export class RoomPlay {
 
   /** Lets time pass, walks on along the route, and returns how things stand then. */
   tick(ms) {
-    const { blood, game } = this;
-    blood.folded_tick(game, ms);
-    const events = blood.folded_take_events(game);
+    const { blood, game } = this, own = (this.#passed = this.feel.pass(ms)) * (this.#backing ? BACK : 1);
+    // What is handed over again after a blow goes in by itself: Blood takes no more than 50 ms at once.
+    blood.folded_tick(game, Math.min(own, ms));
+    if (own > ms) blood.folded_tick(game, own - ms);
+    this.#hear();
+    const said = this.#said, events = said.reduce((all, one) => all | one.events, 0);
+    this.#said = [];
     const state = this.readState();
+    this.#under = state[10] ? this.#under + own : 0;
+    if (!state[10]) this.#backing = false;
     if (events) {
       this.foley.play(events, { wraith: state[2] === 2, foldB: this.#lastFoldWhich === "B" });
       const litChange = this.#newlyIlluminated(state);
@@ -313,14 +356,19 @@ export class RoomPlay {
       }
       if (this.onTurn) {
         const shores = this.readShores();
-        this.onTurn({ events, before: this.#before, after: state, shores });
+        for (const one of said) this.onTurn({ ...one, after: state, shores });
       }
     }
     // A step at a time, and no further once anything out of the ordinary has happened.
     if (events & (DEEDS.LAUNCH | DEEDS.BUMP | DEEDS.REFLECT | DEEDS.SAIL)) this.halt();
     if (this.route.length && !state[10]) {
-      this.#captureBefore();
-      blood.folded_input(game, this.route.shift());
+      this.#ask(this.route.shift());
+      this.#under = 0;
+      return this.readState();
+    }
+    if (this.#next && !state[10]) {
+      this.send(this.#next);
+      this.#under = 0;
       return this.readState();
     }
     if (!this.route.length && this.renderer.stage.target && !state[10]) this.halt();
@@ -332,16 +380,19 @@ export class RoomPlay {
   reframe() { this.#framed = ""; }
   /** Poses the island as it stands, and draws it on a canvas of the given shape. */
   draw(ms, clock, still, state = this.readState()) {
-    const { camera, canvas, renderer } = this, { stage } = renderer;
+    const { camera, canvas, renderer, feel } = this, { stage } = renderer, played = this.#passed !== null;
     stage.still = still;
-    stage.pose(state, Math.min(ms, 100), clock, this.readShores());
+    stage.feel = feel;
+    stage.pose(state, Math.min(this.#passed ?? ms, 100), clock, this.readShores());
+    this.#passed = null;
     camera.tick(ms);
+    feel.tick(ms, { overhead: camera.overhead, breathe: played });
     camera.corners = stage.corners;
     // Finding the right distance takes a while, and most frames stand where the last one did.
     const framing = [canvas.width / canvas.height, camera.pitch, camera.yaw, camera.zoom, camera.approach, camera.room, camera.aside, camera.reach, camera.corners].join(), moved = framing !== this.#framed;
     if (moved) camera.frame(canvas.width / canvas.height);
     this.#framed = framing;
-    renderer.draw(camera, clock);
+    renderer.draw(feel.through(camera, canvas.width / canvas.height, camera.overhead), clock);
     return moved;
   }
 }

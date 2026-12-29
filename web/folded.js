@@ -3,6 +3,7 @@
 // the two together, and everything that stands round the picture.
 
 import { DEEDS, Foley, Meadow, playFolded } from "./audio.js";
+import { forceCalm, isCalm } from "./feel.js";
 import { readPack, writePack } from "./fold_file.js";
 import { Camera } from "./gl_camera.js";
 import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
@@ -44,7 +45,6 @@ const HINTS = {
   10: ["A raft carries whatever is put on it.", "A raft carries whatever is put on it."],
 };
 const $ = (selector) => document.querySelector(selector), canvas = $("#island");
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
 /** What a room is called for short: its number, or a star for one from outside. */
 const numeral = (id) => (id < 0 || id >= GUESTS ? "✦" : roman(id + 1));
 const setText = (element, text) => { if (element.textContent !== text) element.textContent = text; };
@@ -800,7 +800,7 @@ async function start() {
     }
     flipping = true;
     const snap = ui["page-turn"];
-    const useAnim = !calm.matches && canvas.width > 0 && canvas.height > 0;
+    const useAnim = !isCalm() && canvas.width > 0 && canvas.height > 0;
     if (useAnim) {
       snap.width = canvas.width;
       snap.height = canvas.height;
@@ -1144,8 +1144,12 @@ async function start() {
     play.press(action, event.repeat);
   });
 
-  window.addEventListener("keyup", (event) => { const way = WAYS[event.key.toLowerCase()]; if (way) world.release(way); });
-  window.addEventListener("blur", () => { world.held = []; });
+  window.addEventListener("keyup", (event) => {
+    const key = event.key.toLowerCase();
+    if (WAYS[key]) world.release(WAYS[key]);
+    if (KEYS[key]) play.release(KEYS[key]);
+  });
+  window.addEventListener("blur", () => { world.held = []; play.release(); });
 
   const at = (event) => { const box = canvas.getBoundingClientRect(); return [event.clientX - box.left, event.clientY - box.top]; };
   /** Closer, or further off. Out in the world, far enough off is the map. */
@@ -1238,8 +1242,8 @@ async function start() {
   let previous = performance.now(), overlayKey = "";
   /** The way down into a star, and up again: half of it out in the world, half over the island, and light in between. */
   function travelOn(ms) {
-    const { down } = passage, was = passage.t, t = (passage.t = calm.matches ? 1 : Math.min(was + ms / 440, 1)), half = 0.52, deep = down ? t : 1 - t;
-    if (was < half && t >= half || calm.matches) cross(!down);
+    const { down } = passage, was = passage.t, t = (passage.t = isCalm() ? 1 : Math.min(was + ms / 440, 1)), half = 0.52, deep = down ? t : 1 - t;
+    if (was < half && t >= half || isCalm()) cross(!down);
     if (outside) world.camera.dive = { to: world.heart(), t: eased(0, half, deep) };
     camera.approach = outside ? 1 : 1 - 0.36 * (1 - eased(half, 1, deep));
     ui.mist.style.opacity = t === 1 ? 0 : Math.pow(1 - Math.min(Math.abs(deep - half) / 0.3, 1), 0.8).toFixed(3);
@@ -1261,7 +1265,7 @@ async function start() {
     previous = now;
     if (lost) { overlayKey = ""; return void requestAnimationFrame(frame); }
     if (passage) travelOn(ms);
-    if (!calm.matches) clock += Math.min(ms, 100) / 1000;
+    if (!isCalm()) clock += Math.min(ms, 100) / 1000;
     if (outside) {
       document.body.classList.remove("solving");
       const covered = !passage && (chart || Boolean(vault) || !ui.book.hidden || !ui.drawer.hidden);
@@ -1271,7 +1275,7 @@ async function start() {
         pace.wide = true;
         pace.tick(0);
         showWorld(world.tick(ms * glimpse.rate, true));
-        world.draw(Math.min(ms, 100), clock, canvas.width / canvas.height, calm.matches);
+        world.draw(Math.min(ms, 100), clock, canvas.width / canvas.height, isCalm());
         updateBadges(null);
         overlayKey = key;
         return void requestAnimationFrame(frame);
@@ -1280,7 +1284,7 @@ async function start() {
       pace.wide = true;
       pace.tick(ms);
       showWorld(world.tick(ms * glimpse.rate, Boolean(passage)));
-      world.draw(Math.min(ms, 100), clock, canvas.width / canvas.height, calm.matches);
+      world.draw(Math.min(ms, 100), clock, canvas.width / canvas.height, isCalm());
       updateBadges(null);
       return void requestAnimationFrame(frame);
     }
@@ -1292,12 +1296,12 @@ async function start() {
     document.body.classList.toggle("solving", !won && !passage && !vault && ui.book.hidden && ui.drawer.hidden);
     showState(state);
     if (state[5] === 1 && !state[10] && !won) celebrate(state);
-    play.draw(ms, clock, calm.matches, state);
+    play.draw(ms, clock, isCalm(), state);
     updateBadges(state);
     requestAnimationFrame(frame);
   }
 
-  Object.assign(glimpse, { blood, game, camera, readState, play, story, roman, isVaultUnlocked, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, turnPage, openVault, vault: () => vault, sightlines, save, links, outside: () => outside, busy: () => Boolean(passage), atlasMap, launch, sealedCount: () => world.access.sealed, notify, notices: () => ({ visible: !ui.notice.hidden, current: noticeCurrent?.text ?? null, queued: noticeQueue.length }),
+  Object.assign(glimpse, { blood, game, camera, readState, play, calm: forceCalm, isCalm, story, roman, isVaultUnlocked, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, turnPage, openVault, vault: () => vault, sightlines, save, links, outside: () => outside, busy: () => Boolean(passage), atlasMap, launch, sealedCount: () => world.access.sealed, notify, notices: () => ({ visible: !ui.notice.hidden, current: noticeCurrent?.text ?? null, queued: noticeQueue.length }),
     deal: (id) => { if (outside) { deal(id); passage = null; world.camera.dive = null; cross(false); } else deal(id); }, draw: () => play.renderer.draw(camera, clock), size: () => [canvas.width, canvas.height], stage: () => play.renderer.stage,
     /** Deals a room from the bytes of any FOLD file. */
     deck(file) { const ok = play.deal(file); if (ok) show(); return ok; } });
