@@ -2,7 +2,7 @@
 
 # Cardbound: The Folded Atlas — Epiphany Ledger
 
-- **Total Rooms:** 75 (75 clean / 0 quarantined)
+- **Total Rooms:** 81 (81 clean / 0 quarantined)
 
 | Numeral | Title | Sheet/Sanctuary | Companions | Mechanics | Par | States | Dead Ends | Epiphany / Core Idea | Status |
 | --- | --- | --- | --- | --- | --- | ---: | ---: | --- | --- |
@@ -81,3 +81,9 @@
 | LXXIII | The Unmoved Anchor | Reverse / The Thrown Glass | Vesper, Mason | mason, violet, echo | 6 | 30 | 0 (0.0%) | Have the Iron Mason chain-push twin stones onto the isolated south plate while Vesper summons her Mirror-Echo across the bolted Amethyst glass onto the east plate, opening the Gilded Gate so Violet light carries Vesper across the chasm to the Exit. | CLEAN |
 | LXXIV | The Twin Crossing | Reverse / The Thrown Glass | Vesper, Wraith | fold, wraith, violet, echo, rafts | 16 | 1845 | 0 (0.0%) | Board the Cedar Raft to clear the right landing zone, brake beside the Echo Mirror with the hovering Glass Wraith so Vesper steps off onto the south glass lane, fold the right hem mid-puzzle to uncover the back-face plate, and summon her Mirror-Echo to open the Gilded Gate for the Violet leap to the Exit. | CLEAN |
 | LXXV | The Thrown Glass | Reverse / The Thrown Glass | Vesper, Mason, Wraith | fold, mason, wraith, violet, silver, rafts | 11 | 1611 | 159 (9.9%) | Board the Cedar Raft to clear the right landing zone, brake at the west pier with the Glass Wraith, hurl the Silver Mirror across the water onto the far pocket, fold the right hem mid-puzzle to lay the back-face plate for the Iron Mason's twin-stone heave opening the moat gate, and reflect over the moat to the Exit. | CLEAN |
+| LXXVI | Two Seams | Reverse / Hall 4 | Vesper | fold, second_hinge, fold_order | 12 | 23 | 0 (0.0%) | Two creases meet on one corner; folding A then B lays B's clear bridge over A's stone pillar, while B then A seals the crossing. | CLEAN |
+| LXXVII | Under the Crease | Reverse / Hall 4 | Vesper | fold, second_hinge, fold_order | 20 | 73 | 10 (13.7%) | Peeling the upper flap first exposes a hidden plate inside B's landing zone while A remains folded beneath Vesper's feet. | CLEAN |
+| LXXVIII | The Shaded Fold | Reverse / Hall 4 | Vesper | fold, second_hinge, gold, fold_order | 16 | 61 | 6 (9.8%) | The overlap corner acts as a Gold shutter: stacking B then A covers B's Shadow Seal with A's pillar while A's Gold lamp parts Mist on the crossing. | CLEAN |
+| LXXIX | Crossed Sightlines | Reverse / Hall 4 | Vesper | fold, second_hinge, crimson, prisms, fold_order | 8 | 28 | 3 (10.7%) | Rotating the dual hinge to the right and bottom seams turns the overlap into a Crimson aperture: stacking A then B lets the prism bend the north ray west into the gate. | CLEAN |
+| LXXX | The Double Hinge Heave | Reverse / Hall 4 | Vesper, Mason | fold, second_hinge, mason, fold_order | 14 | 338 | 0 (0.0%) | Iron Mason clears twin stones along the lower rail to open the upper Gilded Gate, while both companions stand clear so A then B bridges Vesper across the overlap. | CLEAN |
+| LXXXI | The Crossed Crease | Reverse / Hall 4 | Vesper, Mason | fold, second_hinge, mason, gold, crimson, prisms, fold_order | 22 | 537 | 0 (0.0%) | One overlap tile governs both beams in opposite orders: A then B clears the Crimson sightline to reach the east bastion, and unwinding to B then A drops a pillar across the Gold ray to open the final Umbral Door. | CLEAN |

@@ -169,6 +169,13 @@ export class StoryMachine {
     const folded = after[1] === 1;
     const active = after[2] | 0;
 
+    // Reverse Hall 4 micro-moment (rev12, strictly <= 1 per room visit via #roomSpoke latch).
+    if (roomId >= 75 && roomId <= 80) {
+      if ((events & DEEDS.FOLD) && (after[1] === 3 || after[1] === 4)) {
+        if (this.#commit("rev12", "orin", "Two creases cross; whichever sheet falls last decides the ground.", { inRoom: true, who: 0 })) return;
+      }
+    }
+
     // Reverse Hall 3 micro-moments (rev6-rev10, strictly <= 1 per room visit via #roomSpoke latch).
     if (roomId >= 69 && roomId <= 74) {
       if ((events & DEEDS.LAUNCH) && before?.state) {
@@ -359,5 +366,8 @@ export class StoryMachine {
   }
   onHall3Freed() {
     this.#commit("rev11", "vesper", "The thrown glass settles whole. Every island sees its twin again.");
+  }
+  onHall4Freed() {
+    this.#commit("rev13", "orin", "The belfry stands true again—its twin seams held the sky.");
   }
 }

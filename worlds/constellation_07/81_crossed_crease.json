@@ -1,0 +1,73 @@
+{
+  "numeral": "LXXXI",
+  "slot": 80,
+  "sheet": 1,
+  "sanctuary": "Hall 4",
+  "title": "The Crossed Crease",
+  "idea": "Full stack reversal on one overlap tile: A then B opens the Crimson beam through (3,3) into the gate; then unwind top-first and restack B then A so A's pillar on (3,3) shades the Gold seal to open the Umbral Door.",
+  "epiphany": "One overlap tile governs both beams in opposite orders: A then B clears the Crimson sightline to reach the east bastion, and unwinding to B then A drops a pillar across the Gold ray to open the final Umbral Door.",
+  "front": [
+    "_________",
+    "_________",
+    "____...__",
+    "______._X",
+    "____C@.__",
+    "_________",
+    "____MBB.p",
+    "______.__",
+    "____.N._."
+  ],
+  "lands": [
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "__",
+      "__",
+      ".#",
+      "s#",
+      "m.",
+      "._",
+      "..",
+      "__",
+      "__"
+    ],
+    "lands": [
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11"
+    ]
+  },
+  "fold_b": {
+    "side": "top",
+    "back": [
+      "__..!..__",
+      "__sm_.=uX"
+    ],
+    "lands": [
+      "222222222",
+      "222222222"
+    ]
+  },
+  "lamps": [
+    { "at": [5, 3], "colour": "gold", "way": "west", "back_b": true },
+    { "at": [8, 8], "colour": "crimson", "way": "west" }
+  ],
+  "ablations": ["fold", "second_hinge", "fold_order", "mason", "chain", "gold", "crimson", "prisms"],
+  "star": { "col": 16, "row": 5, "land": 0, "sheet": 1 }
+}

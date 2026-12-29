@@ -147,11 +147,15 @@ export class Overworld {
     switch (this.locks(sheetId)[star]) {
       case LOCK.NONE: return "";
       case LOCK.VAULT: return `Sealed — wake 1 ${LANDS[this.worlds[sheetId].biome[this.worlds[sheetId].at(own.col, own.row)]]} star first`;
-      case LOCK.GATE: return sheetId === 1 && own.col === 5 && own.row === 10
+      case LOCK.GATE: return sheetId === 1 && own.col === 16 && own.row === 5
+        ? "Locked — free The Thrown Glass or wake 9 Reverse stars"
+        : sheetId === 1 && own.col === 5 && own.row === 10
         ? "Locked — free The Green Lock or wake 6 Reverse stars (or pierce the West Light Eyelet)"
         : `Locked — wake ${access.gateStars} Obverse stars (or aim the West Crimson Lamp) · ${access.stars}/${access.gateStars}`;
       case LOCK.SEA: return sheetId === 1
-        ? (own.col === 5 && own.row === 10
+        ? (own.col === 16 && own.row === 5
+          ? "Locked — free The Thrown Glass or wake 9 Reverse stars"
+          : own.col === 5 && own.row === 10
           ? "Locked — free The Green Lock or wake 6 Reverse stars (or pierce the West Light Eyelet)"
           : "Locked — free The Loosed River or wake 3 Reverse stars (or press the Obverse Boulder Eyelet)")
         : `Locked — wake ${access.causewayStars} Obverse stars (or ${BY_HAND[own.room] ?? "turn the bridge in the Citadel"}) · ${access.stars}/${access.causewayStars}`;
@@ -162,7 +166,9 @@ export class Overworld {
       }
       case LOCK.SEAM: return `Sealed — wake XII and claim all 6 Obelisks · ${this.obelisksClaimed}/6`;
       case LOCK.SHEET: return `Locked — wake XII and ${access.reverseStars} Obverse stars to turn the page · ${access.stars}/${access.reverseStars}`;
-      default: return sheetId === 1 && own.col === 5 && own.row === 10
+      default: return sheetId === 1 && own.col === 16 && own.row === 5
+        ? "Locked — free The Thrown Glass or wake 9 Reverse stars"
+        : sheetId === 1 && own.col === 5 && own.row === 10
         ? "Locked — free The Green Lock or wake 6 Reverse stars (or pierce the West Light Eyelet)"
         : "Out of reach — turn the page from the ground that lies under it";
     }

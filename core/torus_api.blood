@@ -28,6 +28,7 @@ pub fn torus_init(handle: u64) -> u64 {
         if decode_world(old.world.encode()) is .Some(world) {
             world.bound = old.world.bound
             world.raised = old.world.raised.clone()
+            world.raised_was = old.world.raised_was.clone()
             world.gate_stars = old.world.gate_stars
             world.causeway_stars = old.world.causeway_stars
             world.causeways = old.world.causeways.clone()

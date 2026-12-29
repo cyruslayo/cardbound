@@ -1,0 +1,163 @@
+/// Phase 12A Stage 1 proofs: Reverse Hall 4 Option 2 dynamic causeway (`GRANT_HALL4_CAUSEWAY = 128`),
+/// zero static terrain edits (`reverse_world().mark()` unchanged for lossless TP save migration),
+/// `freed_halls & 8` completion bit, and zero-dead-end Obverse & Reverse surveys.
+namespace cardbound.folded
+
+test "Phase 12A: Hall 4 Option 2 dynamic causeway opens via Hall 3 freed or 9 Reverse stars and is Vesper-only" {
+    let a = Atlas.begin()
+    let rev_w = a.sheets[1].world.clone()
+    let hall3 = rev_w.cell(REVERSE_HALL3_CELL.0, REVERSE_HALL3_CELL.1)
+    let hall4 = rev_w.cell(REVERSE_HALL4_CELL.0, REVERSE_HALL4_CELL.1)
+
+    // Dynamically raise Hall 4 on VOID cell (16, 5) without changing reverse_world().mark().
+    let mark_before = a.sheets[1].world.mark()
+    assert a.sheets[1].world.raise(hall4)
+    assert a.sheets[1].world.ground[hall4] == SANCTUARY
+    assert a.sheets[1].world.mark() == mark_before
+
+    // Bind Hall 3 (slots 69..74) and Hall 4 (slots 75..80).
+    for slot in 69..75u32 { assert a.sheets[1].bind(Star { at: hall3, room: slot, land: ARCHIPELAGO }) }
+    for slot in 75..81u32 { assert a.sheets[1].bind(Star { at: hall4, room: slot, land: CITADEL }) }
+
+    // Initially, Hall 4 is unreachable from Spire and dynamic causeway is unraised.
+    let l0 = a.sheets[1].world.glow(a.sheets[1].place)
+    assert a.sheets[1].world.way(a.sheets[1].place, l0, hall4).len() == 0
+    assert !a.sheets[1].world.is_raised(a.sheets[1].place, a.sheets[1].world.cell(REVERSE_HALL4_CAUSEWAY[0].0, REVERSE_HALL4_CAUSEWAY[0].1))
+
+    // Path A: Freeing Hall 3 (slots 69..74) flips freed_halls & 4 and raises Vesper-only Hall 4 causeway.
+    for slot in 69..75u32 { assert a.sheets[1].awaken(slot) }
+    a.sync_through()
+    assert a.through.freed_halls == 4
+    assert has(a.sheets[1].place.granted, GRANT_HALL4_CAUSEWAY)
+    let l1 = a.sheets[1].world.glow(a.sheets[1].place)
+    assert a.sheets[1].world.way(a.sheets[1].place, l1, hall4).len() > 0
+    for place in REVERSE_HALL4_CAUSEWAY {
+        let cell = a.sheets[1].world.cell(place.0, place.1)
+        assert a.sheets[1].world.is_raised(a.sheets[1].place, cell)
+        assert a.sheets[1].world.allows(a.sheets[1].place, l1, CARTOGRAPHER, cell)
+        assert !a.sheets[1].world.allows(a.sheets[1].place, l1, PUSH_BLOCK, cell)
+        assert !a.sheets[1].world.allows(a.sheets[1].place, l1, BOULDER, cell)
+    }
+
+    // Waking first 5 of Hall 4 (slots 75..79): freed_halls stays 4.
+    for slot in 75..80u32 { assert a.sheets[1].awaken(slot) }
+    a.sync_through()
+    assert a.through.freed_halls == 4
+
+    // Waking 6th room LXXXI (slot 80): freed_halls bit 3 flips (4 + 8 = 12).
+    assert a.sheets[1].awaken(80)
+    a.sync_through()
+    assert a.through.freed_halls == 12
+
+    // Path B: Fresh Atlas — waking 9 arbitrary Reverse stars (not freeing Hall 3) also raises Hall 4 causeway.
+    let b = Atlas.begin()
+    let hall1 = b.sheets[1].world.cell(REVERSE_HALL1_CELL.0, REVERSE_HALL1_CELL.1)
+    let hall2 = b.sheets[1].world.cell(REVERSE_HALL2_CELL.0, REVERSE_HALL2_CELL.1)
+    let hall4_b = b.sheets[1].world.cell(REVERSE_HALL4_CELL.0, REVERSE_HALL4_CELL.1)
+    assert b.sheets[1].world.raise(hall4_b)
+    for slot in 57..62u32 { assert b.sheets[1].bind(Star { at: hall1, room: slot, land: SHOALS }) }
+    for slot in 63..67u32 { assert b.sheets[1].bind(Star { at: hall2, room: slot, land: CANYON }) }
+    for slot in 75..81u32 { assert b.sheets[1].bind(Star { at: hall4_b, room: slot, land: CITADEL }) }
+    for slot in 57..62u32 { assert b.sheets[1].awaken(slot) }
+    for slot in 63..66u32 { assert b.sheets[1].awaken(slot) }
+    b.sync_through()
+    assert !has(b.sheets[1].place.granted, GRANT_HALL4_CAUSEWAY)
+    assert b.sheets[1].awaken(66)
+    b.sync_through()
+    assert has(b.sheets[1].place.granted, GRANT_HALL4_CAUSEWAY)
+}
+
+test "Phase 12A: Obverse & Reverse surveys have zero dead ends and Reverse TP save migrates losslessly" {
+    let ob_w = obverse_world()
+    let ob_survey = ob_w.survey(ob_w.start(), 8000)
+    assert !ob_survey.cut_short && ob_survey.dead_ends == 0
+
+    let rev_w = reverse_world()
+    let rev_survey = rev_w.survey(rev_w.start(), 8000)
+    assert !rev_survey.cut_short && rev_survey.dead_ends == 0
+
+    // Pre-12A Reverse TP save round-trips losslessly even after Hall 4 is dynamically raised.
+    let before = Journey.begin(reverse_world())
+    before.place.at = before.world.cell(16, 13)
+    let tp_bytes = before.write()
+    let after = Journey.begin(reverse_world())
+    assert after.world.raise(after.world.cell(REVERSE_HALL4_CELL.0, REVERSE_HALL4_CELL.1))
+    assert after.read(tp_bytes)
+    assert after.place.at == after.world.cell(16, 13)
+}
+
+const HALL_4_ROOMS: u64 = 6
+const FIRST_OF_HALL_4: u32 = 75
+const HALL_4_PARS: [u32; 6] = [12, 20, 16, 8, 14, 22]
+const HALL_4_DEAD: [u64; 6] = [0, 10, 6, 3, 0, 0]
+
+fn hall_4_file(i: u64) -> Vec<u8> {
+    let data = constellation_07()
+    let entry = read_pack(data).rooms[i]
+    data[entry.from..entry.from + entry.long].to_vec()
+}
+
+fn hall_4_room(i: u64) -> Room {
+    let .Some(room) = decode(hall_4_file(i)) else {
+        assert false
+        return Room {}
+    }
+    room
+}
+
+test "Phase 12A: Constellation 07 (Reverse Hall 4) PACK v4 is intact and all six rooms match Par, dead ends, and ablations" {
+    let data = constellation_07()
+    let pack = read_pack(data)
+    assert data[4] == 4
+    assert pack.fault == FAULT_NONE && pack.title == "Reverse Hall 4: The Crossed Crease" && pack.rooms.len() == HALL_4_ROOMS && pack.stars.len() == HALL_4_ROOMS
+    let files: Vec<Vec<u8>> = []
+    let slots: Vec<u32> = []
+    for i in 0..HALL_4_ROOMS {
+        assert pack.rooms[i].slot == FIRST_OF_HALL_4 + i.to_u32() && pack.stars[i].slot == pack.rooms[i].slot
+        assert pack.stars[i].sheet == 1
+        let file = hall_4_file(i)
+        assert file[4] == VERSION_DUAL_FOLD
+        files.push(file)
+        slots.push(pack.rooms[i].slot)
+        let report = hall_4_room(i).explore(true, 200000)
+        assert report.solvable && !report.cut_short && report.unsteady == 0
+        assert report.min_moves == HALL_4_PARS[i]
+        assert report.dead_ends == HALL_4_DEAD[i]
+    }
+    assert write_pack(pack.title, slots, files, pack.stars) == data
+
+    // Mandatory ablation proofs (every required law on all 6 rooms proven UNSOLVABLE, incl. BOTH LAW_NO_AB & LAW_NO_BA on LXXXI).
+    let masks: [(u64, [u32; 9]); 6] = [
+        (0, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, 0, 0, 0, 0, 0, 0]),
+        (1, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, 0, 0, 0, 0, 0, 0]),
+        (2, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_BA, LAW_GOLD, 0, 0, 0, 0, 0]),
+        (3, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_CRIMSON, LAW_PRISMS, 0, 0, 0, 0]),
+        (4, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_MASON, LAW_CHAIN, 0, 0, 0, 0]),
+        (5, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_NO_BA, LAW_MASON, LAW_CHAIN, LAW_GOLD, LAW_CRIMSON, LAW_PRISMS]),
+    ]
+    for entry in masks {
+        let file = hall_4_file(entry.0)
+        for bit_off in entry.1 {
+            if bit_off == 0 { continue }
+            assert verify_with_laws(file, 200000, ALL_LAWS_MASK - bit_off).status == UNSOLVABLE
+        }
+    }
+}
+
+test "Phase 12A: all 7 constellations bind 81 total Shrines and freeing Hall 4 sets freed_halls bit 3" {
+    let h = torus_init(0)
+    assert torus_bind_pack(h, constellation_01()) == 8
+    assert torus_bind_pack(h, constellation_02()) == 10
+    assert torus_bind_pack(h, constellation_03()) == 9
+    assert torus_bind_pack(h, constellation_04()) == 12
+    assert torus_bind_pack(h, constellation_05()) == 12
+    assert torus_bind_pack(h, constellation_06()) == 12
+    assert torus_bind_pack(h, constellation_07()) == 6
+
+    let info: [f32; 8] = [0.0; 8]
+    for slot in 75..80u32 { assert torus_awaken(h, slot) == 1 }
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 0.0
+
+    assert torus_awaken(h, 80) == 1
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 8.0
+}

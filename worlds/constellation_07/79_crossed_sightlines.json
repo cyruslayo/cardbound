@@ -1,0 +1,66 @@
+{
+  "numeral": "LXXIX",
+  "slot": 78,
+  "sheet": 1,
+  "sanctuary": "Hall 4",
+  "title": "Crossed Sightlines",
+  "idea": "On a rotated right-and-bottom dual hinge, stack right then bottom to clear the Crimson beam aperture, then push the 90-degree prism into the ray to bend light west into the gate.",
+  "epiphany": "Rotating the dual hinge to the right and bottom seams turns the overlap into a Crimson aperture: stacking A then B lets the prism bend the north ray west into the gate.",
+  "front": [
+    "_________",
+    "_________",
+    "X!CN.____",
+    "_________",
+    "_________",
+    "_________",
+    "_________"
+  ],
+  "lands": [
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "__",
+      "__",
+      ".#",
+      "#.",
+      "..",
+      "..",
+      ".."
+    ],
+    "lands": [
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11"
+    ]
+  },
+  "fold_b": {
+    "side": "bottom",
+    "back": [
+      "_____..__",
+      "_____..__"
+    ],
+    "lands": [
+      "222222222",
+      "222222222"
+    ]
+  },
+  "lamps": [
+    { "at": [5, 6], "colour": "crimson", "way": "north", "back": true }
+  ],
+  "ablations": ["fold", "second_hinge", "fold_order", "crimson", "prisms"],
+  "allowed_dead_ends": 3,
+  "dead_end_note": "Minor irreversible prism push into the west Crimson Gate stop before stacking the flaps.",
+  "star": { "col": 16, "row": 5, "land": 0, "sheet": 1 }
+}

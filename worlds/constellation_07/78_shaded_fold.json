@@ -1,0 +1,66 @@
+{
+  "numeral": "LXXVIII",
+  "slot": 77,
+  "sheet": 1,
+  "sanctuary": "Hall 4",
+  "title": "The Shaded Fold",
+  "idea": "Stack B then A so A's opaque pillar hides the Shadow Seal on B's back, opening the Umbral Door while A's back-face Gold lamp parts the Mist.",
+  "epiphany": "The overlap corner acts as a Gold shutter: stacking B then A covers B's Shadow Seal with A's pillar while A's Gold lamp parts Mist on the crossing.",
+  "front": [
+    "_________",
+    "_________",
+    "_____..__",
+    "______.__",
+    "____C@uX_",
+    "____.____",
+    "_________"
+  ],
+  "lands": [
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000",
+    "000000000"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "__",
+      "__",
+      "..",
+      ".#",
+      "._",
+      ".m",
+      "_."
+    ],
+    "lands": [
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11"
+    ]
+  },
+  "fold_b": {
+    "side": "top",
+    "back": [
+      "__.....__",
+      "__.s__.__"
+    ],
+    "lands": [
+      "222222222",
+      "222222222"
+    ]
+  },
+  "lamps": [
+    { "at": [3, 6], "colour": "gold", "way": "north", "back": true }
+  ],
+  "ablations": ["fold", "second_hinge", "fold_order", "gold"],
+  "allowed_dead_ends": 6,
+  "dead_end_note": "Minor one-way Mist alcove dead ends when attempting the crossing without the back-face Gold lamp active.",
+  "star": { "col": 16, "row": 5, "land": 0, "sheet": 1 }
+}

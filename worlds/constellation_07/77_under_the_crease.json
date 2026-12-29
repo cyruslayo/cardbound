@@ -1,0 +1,63 @@
+{
+  "numeral": "LXXVII",
+  "slot": 76,
+  "sheet": 1,
+  "sanctuary": "Hall 4",
+  "title": "Under the Crease",
+  "idea": "Stack A then B to walk over the overlap and step south of the stone, then peel B back off first to uncover the hidden plate beneath B's landing zone while A stays folded.",
+  "epiphany": "Peeling the upper flap first exposes a hidden plate inside B's landing zone while A remains folded beneath Vesper's feet.",
+  "front": [
+    "__________",
+    "__________",
+    "____....__",
+    "______p___",
+    "____C@B.=X",
+    "______..__",
+    "__________"
+  ],
+  "lands": [
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "__",
+      "__",
+      ".#",
+      "._",
+      "..",
+      "__",
+      "__"
+    ],
+    "lands": [
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11"
+    ]
+  },
+  "fold_b": {
+    "side": "top",
+    "back": [
+      "__......__",
+      "__.____.__"
+    ],
+    "lands": [
+      "2222222222",
+      "2222222222"
+    ]
+  },
+  "ablations": ["fold", "second_hinge", "fold_order"],
+  "allowed_dead_ends": 10,
+  "dead_end_note": "Minor dead-end states if the stone is pushed south off row 4 into the staging pocket after peeling Flap B.",
+  "star": { "col": 16, "row": 5, "land": 0, "sheet": 1 }
+}

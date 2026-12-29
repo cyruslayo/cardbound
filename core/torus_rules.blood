@@ -164,6 +164,9 @@ pub fn World.is_raised(w: World, s: Place, cell: u64) -> bool {
     if has(s.granted, GRANT_HALL3_CAUSEWAY) {
         for place in REVERSE_HALL3_CAUSEWAY { if w.cell(place.0, place.1) == cell { return true } }
     }
+    if has(s.granted, GRANT_HALL4_CAUSEWAY) {
+        for place in REVERSE_HALL4_CAUSEWAY { if w.cell(place.0, place.1) == cell { return true } }
+    }
     false
 }
 
