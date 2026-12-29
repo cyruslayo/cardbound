@@ -45,7 +45,7 @@ const DAWN_SKY = [1.14, 1.05, 0.90], DAWN_WATER = [1.08, 1.06, 0.98];
 /** How high the bloom over a star hangs. */
 const BLOOM_HIGH = 0.60;
 
-/** The six mending overworld landmarks (Phase 10). State 0 = leaning/dark/quiet; State 1 = mended/lit/answering; State 2 = stubbed for Phase 11 Reverse. */
+/** The six mending overworld landmarks (Phase 10). State 0 = leaning/dark/quiet; State 1 = mended/lit/answering; State 2 = the Reverse Hall that belongs to it is freed. */
 export const MENDING_LANDMARKS = [
   { id: "mason_post", land: 0, col: 19.2, row: 2.85, anvilCol: 18.55, anvilRow: 2.85, label: "Mason's Post" },
   { id: "belfry", land: 0, col: 22.0, row: 3.0, label: "Citadel Belfry" },
@@ -952,17 +952,19 @@ class TorusStage {
     }
 
     // 6. Antipode — Confluence Cairn: lights up one bound stone per awakened cardinal realm (0..4).
+    // State 2 (freed_halls & 32, Hall 6 The Twin Lamps): stands a little higher in amber-gold, its stones lit in pairs, emerald over violet (0 extra draw calls).
     if (parts.confluence_cairn) {
-      const cY = globe.highAt(lmCairn.col, lmCairn.row);
-      add(parts.confluence_cairn, multiply(translate(lmCairn.col, cY, lmCairn.row), scale(1.08)), { big: 1.0 });
+      const cairnFreed = this.landmarkStates[5] === 2, cY = globe.highAt(lmCairn.col, lmCairn.row) + (cairnFreed ? 0.05 : 0);
+      add(parts.confluence_cairn, multiply(translate(lmCairn.col, cY, lmCairn.row), scale(cairnFreed ? 1.14 : 1.08)), { big: 1.0, tint: cairnFreed ? [1.16, 1.04, 0.92] : WHITE, glow: cairnFreed ? 0.20 : 0 });
       if (this.parted[world.at(lmCairn.col, lmCairn.row)] > 0.2) {
         const stoneOffsets = [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]];
         stoneOffsets.forEach(([ox, oz], landIdx) => {
           const lit = landAwake[landIdx] === 1;
-          this.glints.push({ at: [lmCairn.col + ox, cY + 0.36, lmCairn.row + oz], size: lit ? 0.34 + 0.04 * lmBeat : 0.18, look: lit ? [...FACETS[landIdx], 0.95] : [0.20, 0.20, 0.24, 0.35], seed: 120 + landIdx });
+          if (cairnFreed) this.glints.push({ at: [lmCairn.col + ox, cY + 0.38, lmCairn.row + oz], size: 0.40 + 0.05 * lmBeat, look: [...(landIdx % 3 ? [0.74, 0.46, 1.34] : [0.40, 1.34, 0.70]), 0.95], seed: 120 + landIdx });
+          else this.glints.push({ at: [lmCairn.col + ox, cY + 0.36, lmCairn.row + oz], size: lit ? 0.34 + 0.04 * lmBeat : 0.18, look: lit ? [...FACETS[landIdx], 0.95] : [0.20, 0.20, 0.24, 0.35], seed: 120 + landIdx });
         });
-        if (realmsLit > 0) {
-          this.glints.push({ at: [lmCairn.col, cY + 0.76, lmCairn.row], size: 0.42 + 0.08 * realmsLit, look: [...GOLDEN, 0.32 + 0.16 * realmsLit], seed: 125 });
+        if (realmsLit > 0 || cairnFreed) {
+          this.glints.push({ at: [lmCairn.col, cY + (cairnFreed ? 0.84 : 0.76), lmCairn.row], size: cairnFreed ? 0.94 + 0.08 * lmBeat : 0.42 + 0.08 * realmsLit, look: cairnFreed ? [1.46, 1.04, 0.42, 0.96] : [...GOLDEN, 0.32 + 0.16 * realmsLit], seed: 125 });
         }
       }
     }

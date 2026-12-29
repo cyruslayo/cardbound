@@ -2,7 +2,7 @@
 
 # Cardbound: The Folded Atlas — Epiphany Ledger
 
-- **Total Rooms:** 87 (87 clean / 0 quarantined)
+- **Total Rooms:** 93 (93 clean / 0 quarantined)
 
 | Numeral | Title | Sheet/Sanctuary | Companions | Mechanics | Par | States | Dead Ends | Epiphany / Core Idea | Status |
 | --- | --- | --- | --- | --- | --- | ---: | ---: | --- | --- |
@@ -93,3 +93,9 @@
 | LXXXV | The Hovering Seam | Reverse / Hall 5 | Vesper, Wraith | fold, second_hinge, wraith, rafts, fold_order | 26 | 3120 | 0 (0.0%) | A raft with nothing to stop it never touches the islet; one hovering friend holds it there, and the seam laid last is the road and not the wall. | CLEAN |
 | LXXXVI | The Sunken Lock | Reverse / Hall 5 | Vesper, Mason | fold, second_hinge, mason, currents, rafts, fold_order | 11 | 72 | 0 (0.0%) | The stones open the lock but the water still goes nowhere: only the sheet that falls last decides whether the canal turns the corner or meets a wall. | CLEAN |
 | LXXXVII | The Sunken Seam | Reverse / Hall 5 | Vesper, Mason, Wraith | fold, second_hinge, mason, wraith, rafts, fold_order | 22 | 6257 | 0 (0.0%) | The seam has to be laid both ways: once as water to reach the pier, and once, after everyone has stepped clear and both sheets are lifted, as the bridge from it. | CLEAN |
+| LXXXVIII | The Twin Shutter | Reverse / Hall 6 | Vesper | fold, second_hinge, gold, emerald, fold_order | 18 | 46 | 0 (0.0%) | Each sheet is a shutter for one lamp and a road for the other: cross by the gold while it burns, then put it out with the sheet that is laid last. | CLEAN |
+| LXXXIX | The Thrown Crease | Reverse / Hall 6 | Vesper | fold, second_hinge, violet, silver, fold_order | 19 | 39 | 0 (0.0%) | The mirror goes over the chasm first, and she goes after it: the pane has to be thrown away before it can carry anybody. | CLEAN |
+| XC | The Split Prism | Reverse / Hall 6 | Vesper | fold, second_hinge, emerald, crimson, prisms, fold_order | 36 | 123 | 0 (0.0%) | The upper sheet was never the trouble. Lift both, and lay back only the one that had been on top. | CLEAN |
+| XCI | The Asymmetric Twin | Reverse / Hall 6 | Vesper, Mason | fold, second_hinge, mason, echo, fold_order | 14 | 223 | 6 (2.7%) | A twin that is stopped once is a twin out of step, and out of step is where the plate is. | CLEAN |
+| XCII | The Chasm Catch | Reverse / Hall 6 | Vesper, Wraith | fold, second_hinge, wraith, emerald, violet, fold_order | 25 | 148 | 5 (3.4%) | Nobody lands on the islet alone. A friend on the last tile makes the one before it a place to stand. | CLEAN |
+| XCIII | The Twin Lamps | Reverse / Hall 6 | Vesper, Mason, Wraith | fold, second_hinge, mason, wraith, emerald, violet, silver, fold_order | 34 | 1362 | 156 (11.5%) | One crossing, two roads: the sheet that is laid last says which way it may be walked, so the way home has to be folded in the other order. | CLEAN |

@@ -1,0 +1,65 @@
+{
+  "numeral": "LXXXVIII",
+  "slot": 87,
+  "sheet": 1,
+  "sanctuary": "Hall 6",
+  "title": "The Twin Shutter",
+  "idea": "Gold lights the only mist across the gap; then A is laid and B on top of it, which shutters the gold lamp, uncovers the emerald one and leaves floor where the two sheets cross.",
+  "epiphany": "Each sheet is a shutter for one lamp and a road for the other: cross by the gold while it burns, then put it out with the sheet that is laid last.",
+  "front": [
+    "________",
+    "________",
+    "________",
+    "_____.m.",
+    "_____C_.",
+    "___@X.__",
+    "______._"
+  ],
+  "lands": [
+    "22222222",
+    "22222222",
+    "22222222",
+    "22222222",
+    "22222222",
+    "22222222",
+    "22222222"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "__",
+      "__",
+      "@@",
+      "._",
+      "._",
+      ".#",
+      "__"
+    ],
+    "lands": [
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00",
+      "00"
+    ]
+  },
+  "fold_b": {
+    "side": "top",
+    "back": [
+      "__......",
+      "__.____."
+    ],
+    "lands": [
+      "11111111",
+      "11111111"
+    ]
+  },
+  "lamps": [
+    { "at": [6, 6], "colour": "gold", "way": "north" },
+    { "at": [5, 5], "colour": "emerald", "way": "west" }
+  ],
+  "ablations": ["fold", "second_hinge", "fold_order", "gold", "emerald"],
+  "star": { "col": 26, "row": 6, "land": 1, "sheet": 1 }
+}

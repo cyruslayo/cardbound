@@ -670,7 +670,7 @@ class Stage {
     state = this.#shaped(state, ms);
     for (const one of [...this.#flaps, ...this.#jolts, ...this.#braces]) one.age += ms;
     const [giveA, giveB] = this.#flaps.map(({ age, far, long }) => (this.still ? 0 : far * Math.abs(spring(age, long))));
-    const { island, parts } = this, { half, width, height } = island, fold = state[0], foldB = state[14] || 0, foldState = state[13] | 0, folded = foldState;
+    const { island, parts } = this, { half, width, height } = island, fold = state[0], foldB = state[14] || 0, foldState = state[13] | 0, folded = foldState, turning = (fold > 0 && fold < 1) || (foldB > 0 && foldB < 1);
     if (this.#creasePulse > 0) this.#creasePulse = Math.max(0, this.#creasePulse - ms);
     const pulse = this.#creasePulse > 0 && island.foldMode ? Math.sin((this.#creasePulse / 180) * Math.PI) : 0;
     const isPulseB = this.#creasePulseWhich === "B" && island.hasB;
@@ -764,7 +764,7 @@ class Stage {
           // The glass on the active companion's side shows where it leads. The other side shows where that companion stands.
           const side = across ? state[here + 2] - row : state[here + 1] - col;
           const far = asked ? -side * (Math.sign(side) === way ? 1 : -1) : -2 * way, to = across ? [col, row + far] : [col + far, row];
-          this.panes.push({ model: multiply(own, turn(way > 0 ? 0 : Math.PI)), to: asked && Math.sign(side) !== way ? [state[here + 1], state[here + 2]] : to, tone: echo ? AMETHYST : SILVER, flash: shores[10] * (echo ? 0.6 : 1), awake: asked ? 1 : 0, plain: fold > 0 && fold < 1 });
+          this.panes.push({ model: multiply(own, turn(way > 0 ? 0 : Math.PI)), to: asked && Math.sign(side) !== way ? [state[here + 1], state[here + 2]] : to, tone: echo ? AMETHYST : SILVER, flash: shores[10] * (echo ? 0.6 : 1), awake: asked ? 1 : 0, plain: turning });
         }
       }
       else if (kind === EMITTER) {
@@ -873,7 +873,7 @@ class Stage {
     this.motes?.tick(ms);
     for (const { col, row, group, secret } of island.columns) {
       const own = groups[group];
-      if (own.gone || (group !== "base" && fold > 0 && fold < 1)) continue;
+      if (own.gone || (group !== "base" && turning)) continue;
       const x = col - half[0], z = row - half[1], won = state[5] === 1 && Math.round(state[CAST + 1]) === col && Math.round(state[CAST + 2]) === row;
       this.beams.push({ from: [x, 0.05, z], to: [x, won ? 2.6 : secret ? 1.9 : 1.25, z], wide: won ? 0.42 : 0.3 + (secret ? 0 : 0.07 * this.wake), kind: secret ? 8 : 4, bright: won ? 1.1 : 0.55 + (secret ? 0 : 0.4 * this.wake), start: 0 });
     }

@@ -1,0 +1,72 @@
+{
+  "numeral": "XCIII",
+  "slot": 92,
+  "sheet": 1,
+  "sanctuary": "Hall 6",
+  "title": "The Twin Lamps",
+  "idea": "Act 1: the Mason heaves the twin stones home, and A then B takes Vesper round to the far bank. With B up again she pushes the silver pane out of the emerald light and under the violet lamp. Act 2: both sheets are unwound top-first and laid B then A, so that the crossing leads the other way. Violet throws the pane against the waiting Wraith, emerald falls on the wall, and Vesper changes places across the pane to the Exit.",
+  "epiphany": "One crossing, two roads: the sheet that is laid last says which way it may be walked, so the way home has to be folded in the other order.",
+  "front": [
+    "ppBBM____p____",
+    "______W_______",
+    "X_.._=.B______",
+    "__.|.__C______",
+    "___.._________",
+    "______p_______",
+    "______________",
+    "______________"
+  ],
+  "lands": [
+    "33333333333333",
+    "33333333333333",
+    "33333333333333",
+    "33333333333333",
+    "33333333333333",
+    "33333333333333",
+    "33333333333333",
+    "33333333333333"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "___",
+      "___",
+      "__.",
+      "._#",
+      "@_.",
+      "...",
+      "___",
+      "___"
+    ],
+    "lands": [
+      "000",
+      "000",
+      "000",
+      "000",
+      "000",
+      "000",
+      "000",
+      "000"
+    ]
+  },
+  "fold_b": {
+    "side": "bottom",
+    "back": [
+      "____.___._____",
+      "____....._____"
+    ],
+    "lands": [
+      "11111111111111",
+      "11111111111111"
+    ]
+  },
+  "lamps": [
+    { "at": [2, 2], "colour": "violet", "way": "east" },
+    { "at": [2, 3], "colour": "emerald", "way": "east" }
+  ],
+  "bolted": [[7,2]],
+  "ablations": ["fold", "second_hinge", "fold_order", "mason", "chain", "wraith", "violet", "emerald", "silver"],
+  "allowed_dead_ends": 156,
+  "dead_end_note": "All of them are one mistake: the violet lane was opened over the pane before the Wraith had stepped onto his tile, so the pane flew one tile too far. One Undo mends it.",
+  "star": { "col": 26, "row": 6, "land": 1, "sheet": 1 }
+}

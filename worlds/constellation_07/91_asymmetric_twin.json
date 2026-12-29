@@ -1,0 +1,76 @@
+{
+  "numeral": "XCI",
+  "slot": 90,
+  "sheet": 1,
+  "sanctuary": "Hall 6",
+  "title": "The Asymmetric Twin",
+  "idea": "The Mason heaves the twin stones onto their plates and clear of the hinge. With A below and B above, Vesper walks round over both sheets while a wall on B holds her Echo back one row: so it stands on the last plate just as she comes to the gate.",
+  "epiphany": "A twin that is stopped once is a twin out of step, and out of step is where the plate is.",
+  "front": [
+    "____________",
+    "____________",
+    "____________",
+    "____________",
+    "..._._______",
+    "._.IC@______",
+    ".____=______",
+    "p.___X______",
+    "_.__________",
+    "__ppBBM_____"
+  ],
+  "lands": [
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "___",
+      "___",
+      "___",
+      "@__",
+      ".__",
+      ".__",
+      ".__",
+      "___",
+      "___",
+      "___"
+    ],
+    "lands": [
+      "222",
+      "222",
+      "222",
+      "222",
+      "222",
+      "222",
+      "222",
+      "222",
+      "222",
+      "222"
+    ]
+  },
+  "fold_b": {
+    "side": "top",
+    "back": [
+      "____________",
+      "__#_..._____"
+    ],
+    "lands": [
+      "111111111111",
+      "111111111111"
+    ]
+  },
+  "bolted": [[3,5]],
+  "ablations": ["fold", "second_hinge", "fold_order", "echo", "desync", "mason", "chain"],
+  "allowed_dead_ends": 6,
+  "dead_end_note": "Whoever turns the sheets over from inside the open gate and steps back out finds the gate shut and the crossing gone: one mistake, on the three tiles beyond it.",
+  "star": { "col": 26, "row": 6, "land": 1, "sheet": 1 }
+}

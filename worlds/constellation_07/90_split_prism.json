@@ -1,0 +1,73 @@
+{
+  "numeral": "XC",
+  "slot": 89,
+  "sheet": 1,
+  "sanctuary": "Hall 6",
+  "title": "The Split Prism",
+  "idea": "One prism serves two lamps. In A then B it turns emerald on the wall in the way; from the far bank Vesper pushes it back under the crimson lamp, and then draws the lower sheet out from beneath the upper one to reach the gate.",
+  "epiphany": "The upper sheet was never the trouble. Lift both, and lay back only the one that had been on top.",
+  "front": [
+    "______C.__",
+    "__________",
+    "______./..",
+    "______X_._",
+    "_____.!_._",
+    "__________",
+    "__________",
+    "__________",
+    "__________"
+  ],
+  "lands": [
+    "1111111111",
+    "1111111111",
+    "1111111111",
+    "1111111111",
+    "1111111111",
+    "1111111111",
+    "1111111111",
+    "1111111111",
+    "1111111111"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "...",
+      ".__",
+      "#__",
+      ".__",
+      "._@",
+      "@__",
+      "___",
+      "___",
+      "___"
+    ],
+    "lands": [
+      "000",
+      "000",
+      "000",
+      "000",
+      "000",
+      "000",
+      "000",
+      "000",
+      "000"
+    ]
+  },
+  "fold_b": {
+    "side": "bottom",
+    "back": [
+      "___._.__._",
+      "___......_"
+    ],
+    "lands": [
+      "2222222222",
+      "2222222222"
+    ]
+  },
+  "lamps": [
+    { "at": [7, 0], "colour": "emerald", "way": "south" },
+    { "at": [9, 2], "colour": "crimson", "way": "west" }
+  ],
+  "ablations": ["fold", "second_hinge", "fold_order", "crimson", "emerald", "prisms"],
+  "star": { "col": 26, "row": 6, "land": 1, "sheet": 1 }
+}
