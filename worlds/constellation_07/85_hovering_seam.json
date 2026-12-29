@@ -1,0 +1,71 @@
+{
+  "numeral": "LXXXV",
+  "slot": 84,
+  "sheet": 1,
+  "sanctuary": "Hall 5",
+  "title": "The Hovering Seam",
+  "idea": "The Wraith crosses open sea and hovers as a brake, so the raft stops beside the islet that no flap touches; with A already down, B is laid over it and its floor at the crossing completes the long walk to the Exit.",
+  "epiphany": "A raft with nothing to stop it never touches the islet; one hovering friend holds it there, and the seam laid last is the road and not the wall.",
+  "front": [
+    "_________",
+    "_________",
+    "_________",
+    "_________",
+    "_________",
+    "__C______",
+    "X_R__~___",
+    "___..w___",
+    "_~~~~~___"
+  ],
+  "lands": [
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333"
+  ],
+  "fold": {
+    "side": "top",
+    "back": [
+      ".....____",
+      ".________",
+      "._~~~~___"
+    ],
+    "lands": [
+      "111111111",
+      "111111111",
+      "111111111"
+    ]
+  },
+  "fold_b": {
+    "side": "right",
+    "back": [
+      "__",
+      "__",
+      "__",
+      "..",
+      "_.",
+      "_.",
+      "..",
+      "._",
+      "~~"
+    ],
+    "lands": [
+      "22",
+      "22",
+      "22",
+      "22",
+      "22",
+      "22",
+      "22",
+      "22",
+      "22"
+    ]
+  },
+  "ablations": ["fold", "second_hinge", "fold_order", "wraith", "braking", "rafts"],
+  "star": { "col": 17, "row": 20, "land": 3, "sheet": 1 }
+}

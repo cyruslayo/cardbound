@@ -1,0 +1,61 @@
+{
+  "numeral": "LXXXVI",
+  "slot": 85,
+  "sheet": 1,
+  "sanctuary": "Hall 5",
+  "title": "The Sunken Lock",
+  "idea": "The Mason heaves twin stones up his rail onto the plate, the Gilded Gate opens the way to the raft, and B then A leaves the current at the crossing that carries it west to the far dock.",
+  "epiphany": "The stones open the lock but the water still goes nowhere: only the sheet that falls last decides whether the canal turns the corner or meets a wall.",
+  "front": [
+    "p__C=R____",
+    "._________",
+    "B_X~______",
+    "B_________",
+    "M_________",
+    "__________",
+    "__________"
+  ],
+  "lands": [
+    "3333333333",
+    "3333333333",
+    "3333333333",
+    "3333333333",
+    "3333333333",
+    "3333333333",
+    "3333333333"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "~_",
+      "~_",
+      "~_",
+      "<_",
+      "~_",
+      "__",
+      "__"
+    ],
+    "lands": [
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11"
+    ]
+  },
+  "fold_b": {
+    "side": "bottom",
+    "back": [
+      "___~~~#___",
+      "__________"
+    ],
+    "lands": [
+      "2222222222",
+      "2222222222"
+    ]
+  },
+  "ablations": ["fold", "second_hinge", "fold_order", "mason", "chain", "currents", "rafts"],
+  "star": { "col": 17, "row": 20, "land": 3, "sheet": 1 }
+}

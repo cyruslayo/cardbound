@@ -1,0 +1,59 @@
+{
+  "numeral": "LXXXIII",
+  "slot": 82,
+  "sheet": 1,
+  "sanctuary": "Hall 5",
+  "title": "The Folded Reef",
+  "idea": "The Mason dredges the sunken boulder ashore, walks round behind it over the stacked flaps (B then A, so his lane is floor and not wall), and pushes it into the gap that keeps Vesper from the Exit.",
+  "epiphany": "The boulder has to leave one gap to fill another, and the only ground behind it is a lane whose crossing tile is a wall unless the reef is folded last.",
+  "front": [
+    "__C_____",
+    ".X~.q.__",
+    ".....M__",
+    "________",
+    "________",
+    "________"
+  ],
+  "lands": [
+    "33333333",
+    "33333333",
+    "33333333",
+    "33333333",
+    "33333333",
+    "33333333"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "__",
+      "..",
+      "_.",
+      "..",
+      "__",
+      "__"
+    ],
+    "lands": [
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11"
+    ]
+  },
+  "fold_b": {
+    "side": "bottom",
+    "back": [
+      "._______",
+      "....#___"
+    ],
+    "lands": [
+      "22222222",
+      "22222222"
+    ]
+  },
+  "ablations": ["fold", "second_hinge", "fold_order", "mason", "boulders", "dredging"],
+  "allowed_dead_ends": 15,
+  "dead_end_note": "Dredging the boulder east, against the A crease, puts it where a push can only drop it back into its own hole; one Undo mends it.",
+  "star": { "col": 17, "row": 20, "land": 3, "sheet": 1 }
+}

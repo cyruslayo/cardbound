@@ -1268,7 +1268,7 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 - **Hit-stop:** `Feel.pass(ms)` holds time back and repays it at up to half a frame per frame. Blood clamps a tick to `50 ms`, so the repayment goes in as a second tick.
 - **Input:** Blood already queues a second press. The page only adds a held key's repeat in the last `45%` of a step, dropped when the key is let go. Undo in mid-step slides back over `90 ms` where it used to jump.
 - **Fixed on the way:** gates outside the base sheet never swung open to the eye (`gate.folded === folded` compared a boolean with a number); `Island.shows(group, foldState)` decides now.
-- **Par:** `PARS` in `feel.js` is a static table from `folded_referee_deepen`. **Regenerate it whenever rooms are added or changed.**
+- **Par:** `PARS` in `feel.js` came from `folded_referee_deepen` by hand; since Phase 12B `tools/build_pack.mjs --all` writes it to `web/packs/pars.js`.
 - **Audio (`OfflineAudioContext`, 44.1 kHz, worst of 6 random takes, 2 for beds):** all Folded foley and chimes go through a 6th-order low-pass (`ceilingOf`, 1950 Hz corner). `0` clips everywhere.
 
 | Sound | Peak before limiter | Peak heard | Energy > 2200 Hz |
@@ -1309,3 +1309,31 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 - **Toolbar:** below `1000px` the companions wrap above the buttons (`wrap-reverse`) once they no longer fit beside them. With two flaps the icons go below `720px`, and below `440px` the six buttons stand in two rows of three. Before, rooms with companions ran off the side below about `900px`.
 - **Refused files:** `python -m http.server` has a listen queue of only `5`, so a burst of parallel requests can get `ERR_CONNECTION_REFUSED`. Wasm, models and packs are asked for up to 5 times (`insist` in `room_play.js`); a refused pack used to go missing without a word.
 - **A failed module cannot be asked for again from the same page:** in Edge, `import()` of it fails at once without a request. The entry script's `onerror` reloads the page instead, at most 4 times, counted in `sessionStorage` (`folded_atlas_tries`), before `#trouble` shows.
+
+## Phase 12B — Reverse Hall 5 (*The Sunken Seam*, `LXXXII`–`LXXXVII`), automatic Pars & Mason's Post State 2 (`?v=53`)
+
+- **Sizes:** `web/cardbound.wasm` `557,385 B`; `constellation_07.foldpack` `1,868 B` (12 rooms, `LXXVI`–`LXXXVII`, slots `75`–`86`, `sheet: 1`, `PACK v4`). `constellation_01`–`06.foldpack`, every older room and `core/folded_*.blood` are unchanged.
+- **Pars:** `tools/build_pack.mjs --all` writes `web/packs/pars.js` (`ROOM_PARS`, by slot) from the referee; `--strict` fails if it differs, has a gap, or a Par is missing. `feel.js` hands it on as `PARS`.
+- **Trial 17** keeps its synthetic room at slot `105` (`CVI`), so no new hall can run into it.
+- **Way in:** `GRANT_HALL5_CAUSEWAY = 256`, hall at `(17, 20)` on the Reverse, up with `freed_halls & 8` or 12 Reverse stars, for Vesper only. No ground of the Reverse changed but one VOID cell, `(18, 20)`, which is Conch #12 (`voice: 11`). So the mark of the Reverse is new, and `Journey.read` tries `phase_12a_reverse_world()` too.
+- **Hall 5 at `(17, 20)`** lies under Obverse `(15, 20)`, which is a wall, so the page can not be turned onto it.
+- **`freed_halls & 16`** went to the Mason's Post (`MENDING_LANDMARKS[0]`). The Confluence Cairn (`[5]`) is kept for Hall 6 (`& 32`).
+- **Water on two flaps:** where both flaps meet (`crossed*` groups) water sinks with whichever flap carries it, and a raft or boulder on a flap rides at the height of the water there. **Fixed on the way:** a causeway that rose during a session was not drawn until the page was loaded again.
+- **What to know when drawing with tide and two flaps:** a raft or an awake boulder on a landing pins a flap as a companion does, a hovering Wraith too. A current entered against its flow sends the raft back. A flap that covers the Exit is only allowed if the room can not be won without unfolding.
+- **`tools/build_pack.mjs` without `--no-tests`** ends with `blood test -k <title of the pack>`, which finds no test for `constellation_06` and `07`. The files are written before that.
+- **Testing:** `Browser.close` can leave headless Edge running for minutes. Look for `--user-data-dir` of the test profile before measuring.
+
+**Interleaved UHD 620 timer A/B** (`main` @ `82296cc` against 12B, Crisp, `main -> 12B -> main -> 12B`, 30 warm-up + 60 non-disjoint frames a block, medians, same save):
+
+| Scene | Resolution | `main` | 12B | Draws (`main` / 12B) |
+| --- | --- | --- | --- | --- |
+| Obverse Dawn (+ Mason's Post State 2) | `1280×800` | `13.57 / 13.47 ms` | `15.07 / 14.22 ms` | `213`–`214` / same |
+| Obverse Dawn (+ Mason's Post State 2), 4 blocks each | `1920×1080` | `14.07 / 18.46 / 16.14 / 17.28 ms` | `14.75 / 14.61 / 16.60 / 13.89 ms` | `231`–`233` / same |
+| Reverse Spire (+ Hall 5 and causeway in sight) | `1280×800` | `6.94 / 7.08 ms` | `7.69 / 8.21 ms` | `83` / `90` |
+| Reverse Spire (+ Hall 5 and causeway in sight) | `1920×1080` | `9.49 / 8.46 ms` | `9.06 / 8.17 ms` | `89` / `96` |
+| `LXXXI` idle | `1920×1080` | `8.03 / 7.97 ms` | `7.17 / 8.47 ms` | `34` / `34` |
+| `LXXXVII` idle | `1920×1080` | — | `7.49 / 7.50 ms` | — / `39` |
+| `LXXXVII`, particles going up | `1920×1080` | — | `7.46 / 7.20 ms` | — / `40` |
+| Open Map | `1920×1080` | `0.00 ms` | `0.00 ms` | `0` / `0` |
+
+  One 12B block of Dawn at 1080p came to `16.60 ms`, over the `16.42 ms` wished for, and two of `main` came to more. A first run that waited only 2.5 s after loading gave `18.23 / 32.19` for `main` and `18.99 / 21.19` for 12B, and is not in the table. Other programs were running.
