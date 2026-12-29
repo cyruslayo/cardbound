@@ -112,7 +112,9 @@ The overworld is a calm, legible lobby that rewards puzzle mastery without trapp
 - **Obverse Sheet (`57` rooms):** Built-in `I`–`XII` (`12`) + Wave 1 `XIII`–`XX` (`8`) + Wave 2 `XXI`–`XXX` (`10`) + Wave 3 `XXXI`–`XXXIX` (`9`) + Wave 4 `XL`–`LI` (`12`) + Wave 5 Obverse `LII`–`LVII` (`6`).
 - **Reverse Sheet (`48` rooms — 8 Halls of 6):**
   - **Hall 1 — *The Loosed River* (`LVIII`–`LXIII`):** `Fold × Current × Raft` (frees Tiderunner Shoals Lighthouse State 2).
-  - **Halls 2–8 (`LXIV`–`CV`, 42 rooms):** Planned across the remaining Reverse Sanctuary knots and the final synthesis halls.
+  - **Halls 2–8 (`LXIV`–`CV`, 42 rooms):** All raised; `105/105` strict-clean. Hall 8 (*The Folded Atlas*, `C`–`CV`) stands at the end of the Spine.
+- **Finale:** Freeing Hall 8 mends the Atlas (`freed_halls & 128`): Mended Dawn on both sheets, one burst and chord, then the epilogue once. It is shown to anyone who frees Hall 8, and its tally names what is still unlit without blame.
+- **Free roam:** Nothing closes after the finale. Every room, letter and page stays open, and the epilogue can be read again from the drawer.
 
 ---
 

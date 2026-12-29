@@ -1398,3 +1398,41 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 | Open Map | `1920×1080` | `0.00 ms` | `0.00 ms` | `0` / `0` |
 
   The two builds can not be told apart where both have the scene. After this run only the two numbers of the Obverse's twilight tint (`SPINE_SKY`, `SPINE_LEAN`) were changed, as it could not be seen before; the draws are the same with it and without it (`221`).
+
+## Phase 13B — Reverse Hall 8 (*The Folded Atlas*, `C`–`CV`), the Full Atlas Mending and the epilogue (`?v=56`): 105/105
+
+- **Sizes:** `web/cardbound.wasm` `562,777 B`; `constellation_08.foldpack` `2,190 B` (12 rooms, slots `93`–`104`, `PACK v4`). `constellation_01`–`07.foldpack`, rooms `I`–`XCIX` and `core/folded_*.blood` are unchanged.
+- **Way in:** `GRANT_HALL8_SPINE = 2048`, hall at `(14, 6)`, spans `(14, 9)`–`(14, 7)`, up with `freed_halls & 64` or 24 Reverse stars, for Vesper only.
+- **`freed_halls & 128`:** both skies and lights lean to the Mended Dawn, by uniforms only, with no draw added. The finale is a state and not an event: it is due while the bit is set, `seenFinale` is false and Vesper stands on the Reverse. So a reload at the last win card does not lose it. `seenFinale` is saved when the overlay is really open.
+- **Without Hall 7:** the way in by 24 stars can mend the Atlas with other halls still unfinished. The tally then says so.
+- **The overlay** is a native `<dialog>`. WebGL draws nothing while it is open. Under Gentle Motion and `prefers-reduced-motion` the credits stand still and can be scrolled.
+- **File order:** `100_*.json` sorts before `94_*.json` as text. `tools/build_pack.mjs` now sorts the drawings by number; the other seven packs come out the same to the byte.
+- **What to know when drawing with everything at once:**
+  - A raft always stops at the ends of its water, so floor beside an end makes the Wraith needless. Braking needs a landing in the middle.
+  - A raft or a companion that stands where a page comes down holds the page up. That is a cheap way to make an order matter.
+  - Put a lamp behind the place a prism is pushed to, and it can not be pushed too far. The exit must also be out of reach without the prism, as it is not solid when its law is off.
+  - The Mason is only REQUIRED if something has to be held down or pushed two at a time: with his law off he is not there at all.
+  - Void cells beside a rail keep a heaved stone from being lost, and brought `CII` from 23% dead ends to none.
+  - Dual-hinge rooms with all three companions reach 200,000 states at once if the raft can be fetched back. `CV` took 17 drawings.
+- **Draws in a room (1080p Crisp, at rest):** `CV` `65` flat, `72` A→B, `70` B→A.
+- **Finale chord** (`OfflineAudioContext`): peak `0.275`, no clipped or NaN samples, RMS `0.029`, `0.0012%` of the energy above 2,200 Hz, silent after `8.86 s`.
+- **Live isolated Edge D3D11 QA:** a 99-room save written by `main` is taken up unchanged (`seenFinale: false`, no moment told, no finale). All six rooms at exact Par with real keys (`★ Par`, `winKind 1`). `rev20` once, `rev21` once, no Drawer on the way out of the last room. Unlocked during a session by freeing Hall 7 (6 Reverse stars) and by the 24th star (Hall 7 unfinished; 23 stay locked). Tallies `105/105 · 0/12` and `105/105 · 12/12`; a reload does not play it again, and one before it was seen plays it once. `studio.html` has 106 options and shows every mechanic it finds in the six rooms REQUIRED, but for Mason Chain Push in `CI`, which is not declared and is OPTIONAL there: that room has nothing to push two at a time. Classic loads without errors.
+- **Proof gate:** `BLOOD_NO_VERDICT_CACHE=1 blood test --timeout=180`, alone and in series, passed `631/631` in 184 s with none skipped or cached. `--all --strict` exits `0` (`105 clean / 0 quarantined`); plain `--all` writes every file and then still stops at the title filter noted under 12B, so it was run with `--no-tests`, and `tools/enforcer_test.mjs` holds `17 of 17`.
+
+**Interleaved UHD 620 timer A/B** (`main` @ `9b3f92d` against 13B, Crisp, `main -> 13B -> main -> 13B`, the same save planted before every block, 40 warm-up + at least 60 non-disjoint frames a block, medians):
+
+| Scene | Resolution | `main` | 13B | Draws (`main` / 13B) |
+| --- | --- | --- | --- | --- |
+| Obverse Dawn | `1280×800` | `14.11 / 13.41 ms` | `12.01 / 13.40 ms` | `218`–`219` / same |
+| Obverse Dawn | `1920×1080` | `14.90 / 15.25 ms` | `17.26 / 15.95 ms` | `237`–`238` / same |
+| Obverse, Mended Dawn on 13B | `1280×800` | `10.39 / 11.20 ms` | `11.40 / 13.49 ms` | `218`–`219` / same |
+| Obverse, Mended Dawn on 13B | `1920×1080` | `16.74 / 13.55 ms` | `15.36 / 12.69 ms` | `237`–`238` / same |
+| Reverse Spire (+ Hall 8 and its Spine in sight) | `1280×800` | `6.73 / 7.78 ms` | `7.45 / 8.49 ms` | `96` / `101` |
+| Reverse Spire (+ Hall 8 and its Spine in sight) | `1920×1080` | `8.12 / 7.35 ms` | `7.86 / 8.61 ms` | `103` / `108` |
+| On the Spine, mended | `1920×1080` | — | `8.98 ms` | — / `119` |
+| `CV` flat | `1920×1080` | — | `12.99 / 12.27 ms` | — / `65` |
+| `CV`, both pages down (A→B / B→A) | `1920×1080` | — | `16.04 / 15.51 ms` | — / `72` / `70` |
+| Finale overlay open | `1920×1080` | — | nothing drawn | — / `0` |
+| Open Map | `1920×1080` | — | nothing drawn | — / `0` |
+
+  Blocks of one build differ by up to 3.2 ms, which is more than the builds differ from each other. On average 13B is 0.4 ms slower over the twelve pairs, so a small cost can not be ruled out. One earlier run at `1280×800` was thrown away, as the browser of the run before it was still closing.

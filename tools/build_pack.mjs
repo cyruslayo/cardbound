@@ -40,7 +40,7 @@ const own = await wake(module), { blood, out, give } = own, ROOM = 65536;
 
 const drawings = Object.fromEntries([...new Set([...everyPack, ...targetsNames])].filter((name) => existsSync(at(`worlds/${name}`))).map((name) => [
   name,
-  readdirSync(at(`worlds/${name}`)).filter((file) => file.endsWith(".json")).sort().map((file) => {
+  readdirSync(at(`worlds/${name}`)).filter((file) => file.endsWith(".json")).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).map((file) => {
     const source = JSON.parse(readFileSync(at(`worlds/${name}/${file}`), "utf8"));
     return { ...source, file: writeRoom(fromDrawing(source)) };
   }),

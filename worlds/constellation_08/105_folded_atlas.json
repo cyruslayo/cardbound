@@ -1,0 +1,90 @@
+{
+  "numeral": "CV",
+  "slot": 104,
+  "sheet": 1,
+  "title": "The Folded Atlas",
+  "sanctuary": "Hall 8",
+  "idea": "Walk in over one order of the pages, take them both up, and sail out over the other.",
+  "epiphany": "Everyone she has travelled with holds one thing still so that she can move: the Mason clears the ground, the Wraith marks the pier, and the paper lets go before it holds again.",
+  "front": [
+    "###~w~~##__",
+    "p##.u.ms=__",
+    "B##.!X##C__",
+    "B#RN#####__",
+    "M########__",
+    "#########__",
+    "___________",
+    "___________"
+  ],
+  "lands": [
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "~~",
+      ".~",
+      ".~",
+      ".~",
+      "#~",
+      "~~",
+      "__",
+      "__"
+    ],
+    "lands": 1
+  },
+  "fold_b": {
+    "side": "bottom",
+    "back": [
+      "##~.....###",
+      "##~~~~~####"
+    ],
+    "lands": 2
+  },
+  "lamps": [
+    {
+      "at": [
+        3,
+        1
+      ],
+      "colour": "crimson",
+      "way": "south"
+    },
+    {
+      "at": [
+        5,
+        1
+      ],
+      "colour": "gold",
+      "way": "east"
+    }
+  ],
+  "ablations": [
+    "fold",
+    "second_hinge",
+    "fold_order",
+    "mason",
+    "chain",
+    "wraith",
+    "rafts",
+    "braking",
+    "gold",
+    "crimson",
+    "prisms",
+    "forbid_ab",
+    "forbid_ba"
+  ],
+  "star": {
+    "col": 14,
+    "row": 6,
+    "land": 0,
+    "sheet": 1
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "numeral": "CI",
+  "slot": 100,
+  "sheet": 1,
+  "title": "The Turning Tide",
+  "sanctuary": "Hall 8",
+  "idea": "The river only bends where the right-hand page lies on top.",
+  "epiphany": "Water goes where the last page sends it. Clear the channel, lay the river, and let the page above it turn the stream to her door.",
+  "front": [
+    "#R.C#X#p__",
+    "#~###=##__",
+    "~q..p###__",
+    "####M###__",
+    "########__",
+    "__________",
+    "__________"
+  ],
+  "lands": [
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "#~",
+      ".~",
+      "#^",
+      "#^",
+      ">^",
+      "__",
+      "__"
+    ],
+    "lands": 1
+  },
+  "fold_b": {
+    "side": "bottom",
+    "back": [
+      "#~########",
+      "#~~~~~~###"
+    ],
+    "lands": 2
+  },
+  "ablations": [
+    "fold",
+    "second_hinge",
+    "fold_order",
+    "mason",
+    "boulders",
+    "dredging",
+    "currents",
+    "rafts",
+    "forbid_ba"
+  ],
+  "allowed_dead_ends": 3,
+  "dead_end_note": "Let her step ashore on the sunken boulder and give the Mason the raft, and the river that sets him down on the far bank will not bring it back to her.",
+  "star": {
+    "col": 14,
+    "row": 6,
+    "land": 0,
+    "sheet": 1
+  }
+}

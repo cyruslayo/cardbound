@@ -1,0 +1,84 @@
+{
+  "numeral": "CIII",
+  "slot": 102,
+  "sheet": 1,
+  "title": "The Green-Violet Crossing",
+  "sanctuary": "Hall 8",
+  "idea": "The Wraith takes the far island so that she comes down on the near one.",
+  "epiphany": "Violet carries her as far as there is ground. Fill the last piece of ground, and she lands at the green door in the middle.",
+  "front": [
+    "___________",
+    "___________",
+    "#########__",
+    "#########__",
+    "######X##__",
+    ".._._.###__",
+    "#C#.#.###__",
+    "#.W...###__"
+  ],
+  "lands": [
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "__",
+      "__",
+      ".#",
+      ".#",
+      ".#",
+      "##",
+      "##",
+      "##"
+    ],
+    "lands": 1
+  },
+  "fold_b": {
+    "side": "top",
+    "back": [
+      "#####..####",
+      "###...#####"
+    ],
+    "lands": 2
+  },
+  "lamps": [
+    {
+      "at": [
+        0,
+        5
+      ],
+      "colour": "violet",
+      "way": "east"
+    },
+    {
+      "at": [
+        3,
+        6
+      ],
+      "colour": "emerald",
+      "way": "north"
+    }
+  ],
+  "ablations": [
+    "fold",
+    "second_hinge",
+    "fold_order",
+    "wraith",
+    "violet",
+    "emerald",
+    "forbid_ba"
+  ],
+  "star": {
+    "col": 14,
+    "row": 6,
+    "land": 0,
+    "sheet": 1
+  }
+}
