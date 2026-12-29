@@ -42,6 +42,8 @@ const REALM_ANCHORS = [
 ];
 /** Warm Unfolded Dawn palette tints (applied via existing uSkyMood / uWaterMood with zero shader cost). */
 const DAWN_SKY = [1.14, 1.05, 0.90], DAWN_WATER = [1.08, 1.06, 0.98];
+/** What the sky of the Obverse leans towards once Hall 7 is freed (`freed_halls & 64`): twilight gold, by the same uniform, and how far. */
+const SPINE_SKY = [1.30, 1.00, 0.80], SPINE_LEAN = 0.45;
 /** How high the bloom over a star hangs. */
 const BLOOM_HIGH = 0.60;
 
@@ -741,7 +743,9 @@ class TorusStage {
       const flutter = this.still ? 0 : 0.024 * Math.sin(time * 2.1);
       this.needleTarget = target ? { ...target, angle: targetAngle } : null;
       add(parts.needle, multiply(translate(x, globe.high[cell], z), turn(this.#needleAngle + flutter)), { shadow: false, big: 2 });
-      this.glints.push({ at: [x, 3.02, z], size: 0.75, look: [...GOLDEN, 0.55], seed: 3 });
+      // On the Reverse it burns brighter once Hall 7 is freed, as the Spine is open then. It is the same one glint.
+      const spineAwake = this.activeSheet === 1 && (this.freedHalls & 64) !== 0, spineBeat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.3);
+      this.glints.push({ at: [x, 3.02, z], size: spineAwake ? 2.1 + 0.25 * spineBeat : 0.75, look: spineAwake ? [1.50, 1.06, 0.46, 1] : [...GOLDEN, 0.55], seed: 3 });
     }
     world.vaults.forEach(({ col, row, cell, stars }, i) => {
       if (!stars.length) return;
@@ -972,7 +976,8 @@ class TorusStage {
 
     const hereBiome = world.biome[state[8]] ?? 0;
     const targetWater = dawnActive ? BIOME_WATER[hereBiome].map((n, k) => mix(n, DAWN_WATER[k], 0.62)) : BIOME_WATER[hereBiome];
-    const targetSky = dawnActive ? BIOME_SKY[hereBiome].map((n, k) => mix(n, DAWN_SKY[k], 0.68)) : BIOME_SKY[hereBiome];
+    const daySky = dawnActive ? BIOME_SKY[hereBiome].map((n, k) => mix(n, DAWN_SKY[k], 0.68)) : BIOME_SKY[hereBiome];
+    const targetSky = this.activeSheet === 0 && (this.freedHalls & 64) ? daySky.map((n, k) => mix(n, SPINE_SKY[k], SPINE_LEAN)) : daySky;
     const moodEase = this.still ? 1 : 1 - Math.exp(-ms / 420);
     for (let k = 0; k < 3; k++) {
       this.waterMood[k] += (targetWater[k] - this.waterMood[k]) * moodEase;
