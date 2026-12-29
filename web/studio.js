@@ -3,18 +3,18 @@
 
 import { DEEDS, Foley, Meadow, playFolded } from "./audio.js";
 import { LEFT_FLAP, canBolt, floorOf, landing, lay, lift, put, reshape, sideOf, spin, thingAt, tint, trimTitle, turnedOver } from "./draft.js";
+import { forceCalm, isCalm } from "./feel.js";
 import { ALL_LAWS_MASK, BOTTOM_FLAP, LAW_BITS, LAW_LABELS, RIGHT_FLAP, SECRET_EXIT, TOP_FLAP, blank, detectMechanics, fromDrawing, readPack, readRoom, toDrawing, writePack, writeRoom } from "./fold_file.js";
 import { Camera } from "./gl_camera.js";
 import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
 import { loadGlb } from "./gl_gltf.js";
 import { apply } from "./gl_math.js";
-import { ASKING, CAST, CHOOSE, CYCLE, FOLD, FOLD_B, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
+import { ASKING, CAST, CHOOSE, CYCLE, FOLD, FOLD_B, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, fetchPack, nameLands, wakeBlood } from "./room_play.js";
 import { PACKS, roman } from "./packs/manifest.js";
 import { FLOORS, LANDS, THINGS } from "./studio_icons.js";
 
 const FIRST_SLOT = 12, EMITTER = 6, WALL = 2, MOST_UNDO = 200;
 const $ = (selector) => document.querySelector(selector), canvas = $("#island");
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const setText = (element, text) => { if (element.textContent !== text) element.textContent = text; };
 
 // ---- What is kept: the drawing and the constellation, under a key of the Studio's own. The game's progress is only looked at, for its settings. ----
@@ -38,7 +38,7 @@ async function start() {
   const foley = new Foley(playFolded, Meadow), camera = new Camera();
   const soundMode = ["full", "foley", "muted"].includes(game.sound) ? game.sound : (game.muted === true ? "muted" : "full");
   foley.setMode(soundMode);
-  const [heart, files, ...packs] = await Promise.all([wakeBlood(), fetchModels(FOLDED_MODELS, loadGlb, version), ...PACKS.map((name) => fetch(`./packs/${name}.foldpack${version}`).then((response) => (response.ok ? response.arrayBuffer() : null)).then((data) => data && new Uint8Array(data)).catch(() => null))]);
+  const [heart, files, ...packs] = await Promise.all([wakeBlood(), fetchModels(FOLDED_MODELS, loadGlb, version), ...PACKS.map((name) => fetchPack(name, version))]);
   const { blood, give } = heart, parts = readFoldedParts(files), play = new RoomPlay({ ...heart, foley, camera, canvas }), links = codes(heart), pace = new Pace(canvas);
   play.renderer = new FoldedRenderer(canvas, parts);
   const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map((element) => [element.id, element]));
@@ -496,6 +496,7 @@ async function start() {
   function stop() {
     if (!testing) return;
     testing = false;
+    foley.setDeep(false);
     clearFoldCue();
     document.body.classList.remove("playing");
     ui.verdict.hidden = ui.making.hidden = ui.visuals.hidden = false;
@@ -536,6 +537,9 @@ async function start() {
     }
     if (state[5] !== 1 || state[10] || won) return;
     won = true;
+    const mastered = play.crown(par ?? 0);
+    ui.won.classList.toggle("par", mastered);
+    ui.par.hidden = !mastered;
     const secret = play.winKind === 2, best = secret ? verdict?.secret : par;
     ui.won.classList.toggle("secret", secret);
     setText(ui["won-title"], secret ? "The Obelisk is claimed" : "The way is open");
@@ -697,6 +701,9 @@ async function start() {
     else if (cursor && key === "r") { const spot = spotOf(cursor); if (spot) change(() => { if (spin(draft, spot)) dir = draft.things[thingAt(draft, spot.col, spot.row, spot.back)].dir; }); }
   });
 
+  addEventListener("keyup", (event) => { const action = KEYS[event.key.toLowerCase()]; if (action) play.release(action); });
+  addEventListener("blur", () => play.release());
+
   const at = (event) => { const box = canvas.getBoundingClientRect(); return [event.clientX - box.left, event.clientY - box.top]; };
   const cellUnder = (place) => { const { col, row, inside } = play.cellAt(place); return inside ? { col, row } : null; };
   const fingers = new Map();
@@ -788,12 +795,12 @@ async function start() {
     requestAnimationFrame(frame);
     if (lost) return;
     pace.tick(ms);
-    if (!calm.matches) clock += Math.min(ms, 100) / 1000;
+    if (!isCalm()) clock += Math.min(ms, 100) / 1000;
     if (dirty && !testing) redraw();
     const state = testing ? play.tick(ms * glimpse.rate) : play.readState();
     if (testing) showPlay(state);
     // While drawing, nobody is about to move.
-    if (play.draw(ms, clock, calm.matches, state) || !marked) mark();
+    if (play.draw(ms, clock, isCalm(), state) || !marked) mark();
   }
 
   // ---- To begin with: the room in the address, or the drawing that was left, or a new one ----
@@ -810,13 +817,15 @@ async function start() {
   }
   followLink();
   addEventListener("hashchange", followLink);
+  document.body.classList.toggle("calm", isCalm());
+  matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => document.body.classList.toggle("calm", isCalm()));
   showSettings();
   showShelf();
   openTab("terrain");
   redraw();
   camera.look(false);
   margins();
-  Object.assign(glimpse, { play, camera, links, roman, exportRepoJson, importRepoJson, checkAblations, draft: () => draft, meta: () => meta, verdict: () => verdict, testing: () => testing, folded: () => folded, size: () => [canvas.width, canvas.height], draw: () => play.renderer.draw(camera, clock), redraw,
+  Object.assign(glimpse, { play, camera, calm: (want) => { forceCalm(want); document.body.classList.toggle("calm", isCalm()); }, isCalm, links, roman, exportRepoJson, importRepoJson, checkAblations, draft: () => draft, meta: () => meta, verdict: () => verdict, testing: () => testing, folded: () => folded, size: () => [canvas.width, canvas.height], draw: () => play.renderer.draw(camera, clock), redraw,
     /** Where the middle of a cell is on the page. */
     where: (col, row, high = 0) => { const [x, y] = point(col - (draft.width - 1) / 2, high, row - (draft.height - 1) / 2).split(" ").map(Number), box = canvas.getBoundingClientRect(); return [x + box.left, y + box.top]; } });
   requestAnimationFrame(frame);

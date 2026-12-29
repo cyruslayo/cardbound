@@ -1260,3 +1260,52 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 | Reverse Spire | `1920×1080` | `6.75 ms` (`6.75 / 6.74`) | **`6.13 ms`** (`6.13 / 6.13`) | `77` / `79` |
 | Dual-hinge `LXXXI` | `1920×1080` | — | **`6.87 ms`** | `34` / `34` |
 | Open Map | `1920×1080` | `0.00 ms` | **`0.00 ms`** | **`0` / `0`** |
+
+## Game Feel & Juice Pass (`?v=51`)
+
+- **Shape:** `web/feel.js` (new) holds `Feel` and `Motes`. `Stage.#watch` / `TorusStage.#watch` compare what is drawn with the frame before, and answer to that; event bits fire at input time, long before anything lands. `core/`, `worlds/`, `web/packs/`, `tools/`, `cardbound.wasm` and `classic.html` are untouched.
+- **Particle pool:** `96` motes in typed arrays, `9` floats each, one `drawArraysInstanced`, `0` draws when empty; kinds `DUST, DROP, GILT, SEAMING, SHIMMER, RIPPLE`. When full, the oldest makes room. It replaced the old dust, splash and launch-flash patches, which cost one draw each.
+- **Hit-stop:** `Feel.pass(ms)` holds time back and repays it at up to half a frame per frame. Blood clamps a tick to `50 ms`, so the repayment goes in as a second tick.
+- **Input:** Blood already queues a second press. The page only adds a held key's repeat in the last `45%` of a step, dropped when the key is let go. Undo in mid-step slides back over `90 ms` where it used to jump.
+- **Fixed on the way:** gates outside the base sheet never swung open to the eye (`gate.folded === folded` compared a boolean with a number); `Island.shows(group, foldState)` decides now.
+- **Par:** `PARS` in `feel.js` is a static table from `folded_referee_deepen`. **Regenerate it whenever rooms are added or changed.**
+- **Audio (`OfflineAudioContext`, 44.1 kHz, worst of 6 random takes, 2 for beds):** all Folded foley and chimes go through a 6th-order low-pass (`ceilingOf`, 1950 Hz corner). `0` clips everywhere.
+
+| Sound | Peak before limiter | Peak heard | Energy > 2200 Hz |
+| --- | --- | --- | --- |
+| Step / push | `0.140` / `0.201` | `0.094` / `0.216` | `0.089%` / `0.001%` |
+| HEAVE, 1 / 2 stones | `0.248` / `0.296` | `0.228` / `0.258` | `0.002%` |
+| Dredge / splash | `0.257` / `0.209` | `0.222` / `0.226` | `0.063%` / `0.317%` |
+| Fold single / stacked | `0.536` / `0.592` | `0.561` / `0.601` | `0.154%` / `0.084%` |
+| Chain of 6 | `0.139` | `0.149` | `0.001%` |
+| Fold + 4 gates + chain (worst) | `0.552` | `0.668` | `0.043%` |
+| Win / exact-Par win | `0.205` / `0.294` | `0.224` / `0.267` | `0.019%` / `0.015%` |
+| Page turn / snap | `0.090` / `0.163` | `0.105` / `0.103` | `0.097%` / `0.080%` |
+| Beam strike / distant bell | `0.062` / `0.099` | `0.064` / `0.106` | `0.000%` |
+| Speaker chimes (loudest: Mason) | `0.061` | `0.055` | `0.001%` |
+| Bed flat / deep fifth + warm lift | `0.036` / `0.051` | `0.042` / `0.066` | `0.003%` / `0.011%` |
+| Reflect (highest share) | `0.077` | `0.084` | `0.992%` |
+
+- **Interleaved UHD 620 timer A/B (`main` @ `67b32a0` vs. juice, Crisp, 30 warm-up + 60 non-disjoint frames a block, medians):**
+
+| Scene | Resolution | `main` | Juice | Draws (`main` / juice) |
+| --- | --- | --- | --- | --- |
+| Obverse Dawn idle | `1280×800` | `12.63 / 11.91 ms` | `13.20 / 12.91 ms` | `214`–`216` / same |
+| Obverse Dawn idle (4 blocks each) | `1920×1080` | `15.40 / 13.25 / 15.24 / 15.39 ms` | `16.12 / 15.08 / 15.75 / 15.49 ms` | `233`–`234` / same |
+| Reverse Spire idle | `1280×800` | `5.98 / 6.11 ms` | `5.99 / 6.02 ms` | `83` / `83` |
+| Reverse Spire idle | `1920×1080` | `7.40 / 7.39 ms` | `7.42 / 7.56 ms` | `89` / `89` |
+| `LXXXI` idle | `1280×800` | `5.46 / 6.11 ms` | `5.36 / 5.37 ms` | `34` / `34` |
+| `LXXXI` idle | `1920×1080` | `7.88 / 7.85 ms` | `7.83 / 8.16 ms` | `34` / `34` |
+| `LXXXI`, pool held at 96 | `1280×800` | `5.33 / 5.96 ms` | `5.41 / 5.70 ms` | `34` / `35` |
+| `LXXXI`, pool held at 96 | `1920×1080` | `7.81 / 6.89 ms` | `8.82 / 7.16 ms` | `34` / `35` |
+| `LXXXI`, Flap B turning | `1280×800` | `7.20 / 7.27 ms` | `8.80 / 8.64 ms` | `42`–`95` / `43`–`96` |
+| `LXXXI`, Flap B turning | `1920×1080` | `8.64 / 8.52 ms` | `9.27 / 9.02 ms` | `42`–`95` / `43`–`96` |
+| Open Map | `1920×1080` | `0.00 ms` | `0.00 ms` | `0` / `0` |
+
+  Obverse Dawn at 1080p keeps under `16.42 ms` but misses the `13.5 ms` wished for, and so did `main` in the same run. An earlier 2-block run gave `16.73 / 17.12` for `main` and `16.13 / 14.36` for juice: the chip's clock moves more than this change does. The Reverse shows `+1` draw for a second after a Book-Turn, until its motes settle.
+
+### Narrow windows and refused files (`?v=52`)
+
+- **Toolbar:** below `1000px` the companions wrap above the buttons (`wrap-reverse`) once they no longer fit beside them. With two flaps the icons go below `720px`, and below `440px` the six buttons stand in two rows of three. Before, rooms with companions ran off the side below about `900px`.
+- **Refused files:** `python -m http.server` has a listen queue of only `5`, so a burst of parallel requests can get `ERR_CONNECTION_REFUSED`. Wasm, models and packs are asked for up to 5 times (`insist` in `room_play.js`); a refused pack used to go missing without a word.
+- **A failed module cannot be asked for again from the same page:** in Edge, `import()` of it fails at once without a request. The entry script's `onerror` reloads the page instead, at most 4 times, counted in `sessionStorage` (`folded_atlas_tries`), before `#trouble` shows.

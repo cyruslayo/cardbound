@@ -6,6 +6,7 @@
 // jump at. What has a pattern of its own, such as the swell, the clouds and the haze, follows the endless place; what belongs to a cell is
 // looked up in charts that repeat.
 
+import { DROP, DUST, GILT, Motes, RIPPLE, SEAMING, SHIMMER, TINTS, spring } from "./feel.js";
 import { createFigure, poseHeroNodes, stepFigure } from "./gl_animator.js";
 import { BEAM_HIGH, BIOME_SKY, BIOME_WATER, CELLS, CHART, CRIMSON_GATE, EXIT, GILDED_GATE, LIP, PILLAR, PLATE, PREFIXES, SHADOW_SIZE, SIDES, SILVER, SUNK, TILE, TO_SUN, VOID, WALL, WATER, block, chance, fromAbove, stitch } from "./gl_folded.js";
 import { DAY_SOLID, PATCH, RIBBON, SKY, onTorus } from "./gl_folded_shaders.js";
@@ -533,7 +534,16 @@ class TorusStage {
   mark = "";
   #open = [];
   #afloat = [];
-  #splashes = [];
+  /** What flies up, how the camera takes a blow, and whether both keep quiet, as while a move is taken back. */
+  motes = null;
+  feel = null;
+  hush = false;
+  /** Told of everything that lands, opens or strikes: (what, how hard). */
+  onImpact = null;
+  /** What everything was doing a frame ago, how far she leans into a turn, and how she still gives after a landing. */
+  #was = null;
+  #bank = 0;
+  #landed = 1e9;
   #bloom = [];
   #belfryStand = 0;
   landmarkStates = [0, 0, 0, 0, 0, 0];
@@ -543,7 +553,6 @@ class TorusStage {
   #figure = createFigure();
   #prevProps = [];
   #pushHold = 0;
-  #dust = [];
   #needleAngle = null;
   #risen = 0;
   needleTarget = null;
@@ -651,8 +660,13 @@ class TorusStage {
           own.top = ROCK_TOP;
           if (rocks < ROCKS) this.rocks.set([col, row, 0.33, 1], rocks++ * 4);
         } else {
-          if (water && moving && !this.still && lift < 0.09 && own.lift >= 0.09) this.#splashes.push({ x: col, z: row, age: 0, size: 0.75 });
-          if (water && !moving && own.moved) this.#splashes.push({ x: col, z: row, age: 0, size: 1.05 });
+          const plunge = water && !moving && own.moved && ms > 0;
+          if (this.motes && !this.hush && (plunge || (water && moving && lift < 0.09 && own.lift >= 0.09))) {
+            const [x, z] = this.#nearest(state, col, row);
+            this.motes.emit(DROP, plunge ? 16 : 10, x, LEVEL + 0.04, z, 0, plunge ? 2.1 : 1.6, 0, 0.8, TINTS.sea, LEVEL, 0.2);
+            this.motes.emit(RIPPLE, 1, x, LEVEL + 0.03, z, 0, 0, 0, 0, TINTS.sea, -9, 0, plunge ? 1.7 : 1.2);
+            if (plunge) { this.feel?.blow("medium"); this.onImpact?.("splash", 1); }
+          }
           const wanted = water && !moving && lift < 0.004 ? 1 : 0;
           own.sunk += (wanted - own.sunk) * (moving && !water ? 1 : ease(110));
           if (Math.abs(wanted - own.sunk) < 0.004) own.sunk = wanted;
@@ -681,6 +695,8 @@ class TorusStage {
     }
 
     this.#cartographer(state, ms, time, ease, add, things);
+    this.#watch(state, things, cells, marks, ms, slowly);
+    this.motes?.tick(ms);
 
     // The needle of the Spire points smoothly along the shortest wrapped toroidal vector to Room I until it wakes,
     // and thereafter toward the nearest reachable sleeping star (respecting locked gates and sealed Sanctuaries).
@@ -954,14 +970,6 @@ class TorusStage {
       this.beams.push({ from: [col, y, row], to: [col + x * long, y, row + z * long], wide: 0.2, kind: 3, bright: 1, start: 0 });
       this.patches.push({ at: [col + x * long, y + 0.01, row + z * long], size: 0.28, kind: 6, seed: i, look: [1.3, 0.25, 0.25, 0.85] });
     }
-    for (const splash of this.#splashes) {
-      splash.age += ms / 620;
-      const { x, z, age, size } = splash, gone = 1 - age;
-      if (gone <= 0) continue;
-      this.patches.push({ at: [x, LEVEL + 0.02, z], size: size * (0.25 + 0.75 * Math.sqrt(age)), kind: 4, look: [1.1, 1.1, 1.05, gone] });
-      for (let i = 0; i < 4; i++) this.puffs.push({ at: [x, LEVEL + 0.05 + i * 0.11 * Math.sin(Math.min(age * 1.7, 1) * Math.PI), z], size: size * (0.5 - i * 0.08), kind: 2, seed: i + 1, look: [1.15, 1.15, 1.12, gone * 0.9] });
-    }
-    this.#splashes = this.#splashes.filter(({ age }) => age < 1);
     for (const [cell, strength] of [[this.hover, 0.55], [this.target, 1]]) if (cell) this.patches.push({ at: [cell.col, this.level(cell.col, cell.row) + 0.035, cell.row], size: 0.5, kind: 1, look: [1.3, 1.05, 0.55, strength] });
     // Key shadow-map cache off static/moving object roots + hero root (ignoring sub-millimeter idle breathing/sway)
     // so the 1024x1024 Torus shadow map stays cached at ~0 ms while standing idle.
@@ -969,6 +977,84 @@ class TorusStage {
     const propMark = items.filter(({ shadow, mesh }) => shadow && mesh !== parts.cartographer).map(({ model }) => Array.from(model, (n) => n.toFixed(3)).join()).join(";");
     const lmMark = `${this.landmarkStates.join("")}:${Math.round(this.#belfryStand * 100)}`;
     this.mark = `${heroMark}|${propMark}|${lmMark}`;
+  }
+
+  /** Where a place of the map is nearest to the Cartographer, who walks on without end. */
+  #nearest(state, col, row) {
+    const { width, height } = this.globe.world;
+    return [state[0] + wrap(col - state[0] + width / 2, width) - width / 2, state[1] + wrap(row - state[1] + height / 2, height) - height / 2];
+  }
+
+  /** Looks at what has changed since the last frame, and lets it be felt. */
+  #watch(state, things, cells, marks, ms, slowly) {
+    if (!ms) return;
+    const { globe, motes } = this, { world } = globe, count = state[22], was = this.#was, gates = globe.gates.map(({ col, row }) => (cells[world.at(col, row)] & 2 ? 1 : 0)), stars = world.stars.map((_, i) => marks[i] & 1), turned = [...(this.turned ?? [])], now = { things: things.slice(0, count * 6), go: new Uint8Array(count), lift: state[2], gates, stars, turned };
+    this.#was = now;
+    if (!was || !motes || was.go.length !== count) return;
+    const quiet = this.hush || !slowly, near = (x, z) => Math.hypot(x - state[0], z - state[1]) < 14;
+    let ended = 0;
+    for (let i = 0; i < count; i++) {
+      const at = i * 6, kind = things[at], dx = things[at + 1] - was.things[at + 1], dz = things[at + 2] - was.things[at + 2], step = Math.hypot(dx, dz), moving = step > 0.0005 && step < 1.5, rested = Math.abs(things[at + 1] - Math.round(things[at + 1])) + Math.abs(things[at + 2] - Math.round(things[at + 2])) < 0.003;
+      now.go[i] = moving ? 1 : rested ? 0 : was.go[i];
+      if (quiet || kind === BOULDER) continue;
+      const [x, z] = this.#nearest(state, things[at + 1], things[at + 2]), y = this.ground(things[at + 1], things[at + 2]);
+      if (moving && !was.go[i]) motes.emit(DUST, 6, x - dx / step * 0.42, y + 0.03, z - dz / step * 0.42, -dx / step * 1.1, 0.55, -dz / step * 1.1, 0.45, world.biome[world.at(Math.round(x), Math.round(z))] === CANYON ? TINTS.sand : TINTS.chalk, y, 0.16);
+      if (!moving && was.go[i] && rested) {
+        ended++;
+        const plate = world.floorAt(Math.round(x), Math.round(z)) === PLATE;
+        if (plate) { motes.ring(DUST, 6, x, y + 0.03, z, 0.75, 0.25, TINTS.chalk, y, 0.4); this.feel?.blow("light"); this.onImpact?.("plate", 1); }
+      }
+    }
+    if (quiet) {
+      // Once all of it is back where it was, things are felt again.
+      if (this.hush && !state[5] && !now.go.some(Boolean)) this.hush = false;
+      return;
+    }
+    if (ended >= 2) this.feel?.blow("medium");
+    if (was.lift > 0.02 && state[2] <= 0.02) {
+      const y = this.footing(state[0], state[1]);
+      motes.emit(DUST, 8, state[0], y + 0.03, state[1], 0, 0.6, 0, 1.0, TINTS.chalk, y, 0.2);
+      this.#landed = 0;
+      this.feel?.blow("medium");
+      this.onImpact?.("land", 2);
+    } else if (state[2] > 0.02) motes.emit(SHIMMER, 1, state[0], this.footing(state[0], state[1]) + state[2] + 0.2, state[1], 0, 0.1, 0, 0.2, TINTS.violet, -9, 0.12);
+    gates.forEach((open, i) => {
+      if (!open || was.gates[i]) return;
+      const gate = globe.gates[i], [x, z] = this.#nearest(state, gate.col, gate.row);
+      if (!near(x, z)) return;
+      const y = this.ground(gate.col, gate.row);
+      motes.emit(GILT, 10, x, y + 0.12, z, 0, 0.85, 0, 0.4, gate.kind === CRIMSON_GATE ? TINTS.crimson : TINTS.gold, y, 0.36);
+      this.feel?.blow("medium", 0, 0, 0.8);
+      this.onImpact?.(gate.kind === CRIMSON_GATE ? "crimson" : "gilded", 1);
+    });
+    turned.forEach((over, i) => {
+      if ((over !== 0 && over !== 1) || was.turned[i] === over || was.turned[i] === 0 || was.turned[i] === 1) return;
+      const bridge = world.bridges[i], [sx, sz] = SIDES[bridge.dir], way = over === 1 ? 1 : -1, [x, z] = this.#nearest(state, bridge.col - sx * 0.5, bridge.row - sz * 0.5);
+      motes.emit(SEAMING, 14, x, 0.06, z, 0, 0.9, 0, 0.5, TINTS.amber, 0.01, 0.3);
+      for (let k = 1; k <= bridge.long; k++) motes.emit(DUST, 2, x + sx * way * k, 0.05, z + sz * way * k, 0, 0.35, 0, 0.6, TINTS.chalk, 0, 0.3);
+      this.feel?.blow("light");
+      this.onImpact?.("flapA", 1);
+    });
+    stars.forEach((awake, i) => {
+      if (!awake || was.stars[i]) return;
+      const { col, row } = world.stars[i], [x, z] = this.#nearest(state, col, row);
+      if (!near(x, z)) return;
+      const y = this.ground(col, row);
+      motes.emit(GILT, 18, x, y + 0.4, z, 0, 1.2, 0, 0.4, TINTS.gold, y, 0.2, 1.2);
+      motes.ring(GILT, 20, x, y + 0.2, z, 1.7, 0.4, TINTS.gold, y, 0.2);
+      this.feel?.kick(1.6, 350);
+    });
+  }
+
+  /** The leaf has turned over, and she stands on its other side. */
+  arrive([col, row]) {
+    if (!this.motes) return;
+    const y = this.ground(col, row);
+    this.motes.clear();
+    this.motes.ring(SEAMING, 18, col, y + 0.05, row, 1.5, 0.9, TINTS.amber, y, 0.2);
+    this.motes.ring(SEAMING, 18, col, y + 0.05, row, 2.3, 0.6, TINTS.indigo, y, 0.3);
+    this.motes.emit(DUST, 6, col, y + 0.03, row, 0, 0.4, 0, 0.9, TINTS.chalk, y, 0.25);
+    this.#landed = 0;
   }
 
   #apart = new Uint8Array(0);
@@ -1028,6 +1114,7 @@ class TorusStage {
     if (isPushing) this.#pushHold = 0.24;
     else if (this.#pushHold > 0) this.#pushHold = Math.max(0, this.#pushHold - ms / 1000);
 
+    const faced = own.facing;
     stepFigure(own, {
       col, row, leanX, leanZ, ms,
       pushing: this.#pushHold > 0 && lift < 0.02,
@@ -1040,7 +1127,7 @@ class TorusStage {
     });
 
     const foot = this.footing(col, row), y = foot + lift;
-    const baseModel = multiply(translate(col + leanX, y, row + leanZ), turn(own.facing), scale(1.18));
+    const baseModel = multiply(translate(col + leanX, y, row + leanZ), turn(own.facing), this.#bearing(own, col, row, lift, faced, ms, time), scale(1.18));
     const mesh = parts.cartographer, ranges = mesh.ranges ?? {};
     for (const { node, model } of poseHeroNodes(0, own, baseModel, time)) {
       const range = ranges[node];
@@ -1048,14 +1135,7 @@ class TorusStage {
     }
     // Grounded contact shadow beneath plinth-free boots.
     this.patches.push({ at: [col + leanX, foot + 0.012, row + leanZ], size: 0.36, kind: 5, look: [0.08, 0.09, 0.16, Math.max(0.14, 0.40 - lift * 0.6)] });
-    if ((own.footstep || (isPushing && Math.random() < 0.12)) && !this.still && !wet(world.floorAt(Math.round(col), Math.round(row))) && this.#dust.length < 10) {
-      this.#dust.push({ x: col + Math.sin(own.facing) * 0.08 * own.stepFoot, y: foot + 0.03, z: row + Math.cos(own.facing) * 0.08 * own.stepFoot, age: 0, size: own.pushBlend > 0.3 ? 0.24 : 0.16 });
-    }
-    for (const puff of this.#dust) {
-      puff.age += ms / 420;
-      if (puff.age < 1) this.patches.push({ at: [puff.x, puff.y + puff.age * 0.14, puff.z], size: puff.size * (0.65 + puff.age * 0.95), kind: 2, seed: puff.x + puff.z, look: [0.92, 0.88, 0.80, (1 - puff.age) * 0.42] });
-    }
-    this.#dust = this.#dust.filter(({ age }) => age < 1);
+    if (own.footstep && this.motes && !this.hush && lift < 0.02 && !wet(world.floorAt(Math.round(col), Math.round(row)))) this.motes.emit(DUST, 1, col + Math.cos(own.facing) * 0.08 * own.stepFoot, foot + 0.02, row + Math.sin(own.facing) * 0.08 * own.stepFoot, 0, 0.22, 0, 0.12, TINTS.chalk, foot, 0.03, 0.8);
     this.patches.push({ at: [col, foot + 0.03, row], size: this.still ? 0.66 : 0.66 + 0.015 * Math.sin(time * 3), kind: 0, look: [1.25, 0.6, 0.02, 0.95] });
     this.foot = [col, foot, row];
 
@@ -1070,6 +1150,17 @@ class TorusStage {
     this.patches.push({ at: [to[0], high + 0.028, to[1]], size: 0.56, kind: 3, look: [0.36, 0.68, 1.16, 0.95] });
     for (const drop of [0, 0.11]) this.beams.push({ from: [col, 0.5 + foot - drop, row], to: [to[0], high + 0.5 - drop, to[1]], wide: 0.1, kind: 5, bright: 0.75, start: drop });
     this.ghost = { col: to[0], row: to[1], mirror: { col: mirror[1], row: mirror[2] } };
+  }
+
+  /** How she carries herself over what her joints already do: a breath, a little skip, and a lean into every turn. */
+  #bearing(own, col, row, lift, faced, ms, time) {
+    this.#landed += ms;
+    if (this.still) { this.#bank = 0; return identity(); }
+    const round = Math.atan2(Math.sin(own.facing - faced), Math.cos(own.facing - faced)), speed = clamp(own.speed);
+    if (ms) this.#bank += (clamp(round / ms * 14, -0.13, 0.13) * speed - this.#bank) * (1 - Math.exp(-ms / 90));
+    if (Math.abs(this.#bank) < 1e-4) this.#bank = 0;
+    const off = Math.max(Math.abs(col - Math.round(col)), Math.abs(row - Math.round(row))), stride = lift > 0.02 ? 0 : Math.sin(off * Math.PI) * speed, push = own.pushBlend, squash = 0.045 * push + 0.14 * spring(this.#landed, 380, 1.1) - 0.006 * Math.sin(time * 2.1) * (1 - speed) - 0.02 * stride;
+    return multiply(translate(0, 0.03 * stride * (1 - push), 0), nod(-(0.05 * push + 0.04 * stride)), roll(-this.#bank), scale(1 + squash * 0.5, 1 - squash, 1 + squash * 0.5));
   }
 }
 
@@ -1111,6 +1202,7 @@ export class TorusRenderer {
     gl.readBuffer(gl.NONE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.#shadow = { texture: stex, frame: sframe };
+    this.motes = new Motes(gl);
     this.swapSheet(0, world, summits);
   }
 
@@ -1141,6 +1233,8 @@ export class TorusRenderer {
     this.#activeSheet = sheetId;
     this.globe = slot.globe;
     this.stage = slot.stage;
+    this.stage.motes = this.motes;
+    this.motes.clear();
     this.#cells = slot.cells;
     this.#seen = slot.seen;
     this.#chart = slot.chart;
@@ -1419,6 +1513,7 @@ export class TorusRenderer {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       countDraw(gl.TRIANGLE_STRIP, 4);
     });
+    if (stage.motes.draw(view, crisp)) countDraw(gl.TRIANGLE_STRIP, 4);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     this.told = { squares: list.length, items: items.length, draws, tris: Math.round(tris) };
@@ -1458,6 +1553,7 @@ export class TorusRenderer {
       for (const texture of [slot.cells, slot.seen, slot.chart, slot.waterField]) gl.deleteTexture(texture);
     }
     this.#sheets.clear();
+    this.motes.free();
     gl.deleteTexture(this.#shadow.texture);
     gl.deleteFramebuffer(this.#shadow.frame);
     if (this.#cloud) { gl.deleteFramebuffer(this.#cloud.frame); gl.deleteTexture(this.#cloud.texture); }

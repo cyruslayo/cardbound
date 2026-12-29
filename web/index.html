@@ -111,8 +111,8 @@
     #drawer { position: absolute; top: 72px; right: var(--side); display: grid; gap: 10px; width: 360px; max-width: calc(100% - 20px); max-height: calc(100% - 150px); overflow: auto; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 14px; background: rgb(255 250 238 / 0.97); box-shadow: 0 10px 40px rgb(35 52 79 / 0.3); animation: settle 0.18s ease-out; }
     #drawer h2 { margin: 0; font: 600 19px/1.2 Georgia, serif; }
     #drawer p { margin: 0; color: var(--soft); font-size: 14px; }
-    #toggle-lines { justify-content: space-between; width: 100%; box-shadow: none; font-size: 14px; }
-    #toggle-lines[aria-pressed="true"] { border-color: #c8922e; background: #fff9e6; }
+    :is(#toggle-lines, #toggle-calm) { justify-content: space-between; width: 100%; box-shadow: none; font-size: 14px; }
+    :is(#toggle-lines, #toggle-calm)[aria-pressed="true"] { border-color: #c8922e; background: #fff9e6; }
     #ways { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     #ways .button { box-shadow: none; }
     #ways #classic { grid-column: 1 / -1; }
@@ -297,6 +297,13 @@
     #hint { position: absolute; left: 50%; bottom: calc(var(--bar, 60px) + 26px); transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); margin: 0; padding: 7px 16px; border-radius: 18px; background: rgb(35 52 79 / 0.8); color: #fff6df; text-align: center; text-wrap: balance; pointer-events: none; }
     #reflect:not([hidden]) ~ #hint { bottom: calc(var(--bar, 60px) + 82px); }
     #won { position: absolute; left: 50%; top: 15%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: 16px 24px 18px; border: 1px solid #c8922e; border-radius: 16px; background: rgb(255 250 238 / 0.96); box-shadow: 0 10px 40px rgb(35 52 79 / 0.32); text-align: center; animation: arrive 0.35s ease-out; }
+    /* As few moves as it takes: a band of light goes over the card once, and it keeps a golden badge. */
+    #won.par { border-color: #b98216; box-shadow: 0 0 0 3px rgb(255 214 120 / 0.55), 0 10px 40px rgb(120 84 16 / 0.38); }
+    #won.par::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(105deg, transparent 38%, rgb(255 206 96 / 0.42) 47%, rgb(255 236 178 / 0.60) 51%, rgb(255 206 96 / 0.42) 55%, transparent 64%) no-repeat 180% 0 / 220% 100%; pointer-events: none; animation: gild 1.15s 0.3s ease-in-out both; }
+    #par { display: inline-block; margin: 0 0 12px; padding: 3px 14px 4px; border: 1px solid #b98216; border-radius: 13px; background: linear-gradient(180deg, #ffeeb8, #f3c95f); color: #5c3d05; font-weight: 700; letter-spacing: 0.04em; animation: seal 0.42s 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+    #par[hidden] { display: none; }
+    @keyframes gild { from { background-position: 180% 0; } to { background-position: -80% 0; } }
+    @keyframes seal { from { opacity: 0; transform: scale(0.5); } }
     #won h2 { margin: 0; font: 600 25px/1.2 Georgia, serif; }
     #won p { margin: 4px 0 13px; color: var(--soft); }
     #won div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
@@ -311,6 +318,13 @@
     @media (max-width: 1260px) {
       #settings .word, kbd { display: none; }
     }
+    @media (max-width: 1000px) {
+      /* In a room, the companions go above the buttons as soon as they do not fit beside them. */
+      .roomy #bottom { flex-wrap: wrap-reverse; }
+      .roomy #bottom > div { flex: 1 1 auto; }
+      .roomy #cast { justify-content: center; }
+    }
+    @media (max-width: 720px) { #tools:has(#fold-b:not([hidden])) svg { display: none; } }
     @media (max-width: 560px) {
       :root { --side: max(10px, env(safe-area-inset-left), env(safe-area-inset-right)); }
       #top { gap: 6px; }
@@ -355,9 +369,15 @@
       #book h2 { font-size: 20px; }
       #book header { padding-left: 16px; }
     }
+    @media (max-width: 440px) {
+      /* Two flaps make six buttons: two rows of three, whatever they say. */
+      #tools:has(#fold-b:not([hidden])) { flex-wrap: wrap; }
+      #tools:has(#fold-b:not([hidden])) button { flex-basis: 30%; }
+    }
     @media (max-width: 400px) { :is(#tools, #charts) svg { display: none; } #plaque p { gap: 2px 8px; } #biome { padding-inline: 7px; font-size: 12px; } }
     @media (max-height: 480px) { #won { top: 6px; } #hint { display: none; } }
-    @media (prefers-reduced-motion: reduce) { .nudge, #atlas-map, #won, #reflect, #act, #whisper, #book, #drawer, #journal.news, #shared, #notice, #sanctum, #sky :is(.speck, em), #ribbon .mystery::before, .web .insight.fresh, #crest, body.solving #settings, body.solving #tools, body.solving #view { animation: none; transition: none; } }
+    body.calm :is(.nudge, #atlas-map, #won, #par, #reflect, #act, #whisper, #book, #drawer, #journal.news, #shared, #notice, #sanctum, #sky :is(.speck, em), .web .insight.fresh, #crest, body.solving :is(#settings, #tools, #view)), body.calm #ribbon .mystery::before { animation: none; transition: none; }
+    body.calm #won.par::after { display: none; }
   </style>
 </head>
 <body>
@@ -388,6 +408,7 @@
   <section id="won" aria-labelledby="won-title" hidden>
     <h2 id="won-title">The way is open</h2>
     <p id="tally"></p>
+    <strong id="par" hidden>★ Par</strong>
     <p id="more" hidden></p>
     <div><button type="button" id="next">Return to the world</button><button type="button" id="again">Play again</button><button type="button" id="wonder" hidden>Remix in Studio</button></div>
   </section>
@@ -414,6 +435,7 @@
     <p>One press goes to a star and right into its room. What is shut says what opens it.</p>
     <nav id="ribbon" aria-label="Rooms"></nav>
     <button type="button" id="toggle-lines" aria-pressed="true"><span>Companion Lines</span><strong id="lines-state">On</strong></button>
+    <button type="button" id="toggle-calm" aria-pressed="false" title="No shake, no lens kicks, and softer motion"><span>Gentle Motion</span><strong id="calm-state">Off</strong></button>
     <section id="shelf" aria-labelledby="shelf-title">
       <h3 id="shelf-title">Brought along</h3>
       <div id="guests" hidden></div>
@@ -455,28 +477,45 @@
   <p id="aloud" class="aloud" role="status"></p>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./atlas_map.js": "./atlas_map.js?v=50",
-    "./audio.js": "./audio.js?v=50",
-    "./fold_file.js": "./fold_file.js?v=50",
-    "./gl_animator.js": "./gl_animator.js?v=50",
-    "./gl_camera.js": "./gl_camera.js?v=50",
-    "./gl_folded.js": "./gl_folded.js?v=50",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=50",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=50",
-    "./gl_gltf.js": "./gl_gltf.js?v=50",
-    "./gl_math.js": "./gl_math.js?v=50",
-    "./gl_meshes.js": "./gl_meshes.js?v=50",
-    "./gl_shaders.js": "./gl_shaders.js?v=50",
-    "./gl_torus.js": "./gl_torus.js?v=50",
-    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=50",
-    "./journal_folded.js": "./journal_folded.js?v=50",
-    "./overworld.js": "./overworld.js?v=50",
-    "./packs/manifest.js": "./packs/manifest.js?v=50",
-    "./room_play.js": "./room_play.js?v=50",
-    "./sanctuary.js": "./sanctuary.js?v=50",
-    "./save.js": "./save.js?v=50",
-    "./story.js": "./story.js?v=50"
+    "./atlas_map.js": "./atlas_map.js?v=52",
+    "./audio.js": "./audio.js?v=52",
+    "./feel.js": "./feel.js?v=52",
+    "./fold_file.js": "./fold_file.js?v=52",
+    "./gl_animator.js": "./gl_animator.js?v=52",
+    "./gl_camera.js": "./gl_camera.js?v=52",
+    "./gl_folded.js": "./gl_folded.js?v=52",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=52",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=52",
+    "./gl_gltf.js": "./gl_gltf.js?v=52",
+    "./gl_math.js": "./gl_math.js?v=52",
+    "./gl_meshes.js": "./gl_meshes.js?v=52",
+    "./gl_shaders.js": "./gl_shaders.js?v=52",
+    "./gl_torus.js": "./gl_torus.js?v=52",
+    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=52",
+    "./journal_folded.js": "./journal_folded.js?v=52",
+    "./overworld.js": "./overworld.js?v=52",
+    "./packs/manifest.js": "./packs/manifest.js?v=52",
+    "./room_play.js": "./room_play.js?v=52",
+    "./sanctuary.js": "./sanctuary.js?v=52",
+    "./save.js": "./save.js?v=52",
+    "./story.js": "./story.js?v=52"
   } }</script>
-  <script type="module" src="./folded.js?v=50" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script>
+    // If a script does not arrive, start over, a few times and a little later each time. A browser remembers which script failed for as long as the page is open, so asking for it again from here does not help. Nothing has begun by then, so nothing is lost.
+    const TRIES = "folded_atlas_tries";
+    function again() {
+      try {
+        const tries = Number(sessionStorage.getItem(TRIES)) || 0;
+        if (tries < 4) {
+          sessionStorage.setItem(TRIES, tries + 1);
+          if (Number(sessionStorage.getItem(TRIES)) === tries + 1) return void setTimeout(() => location.reload(), 300 * 2 ** tries);
+        }
+        sessionStorage.removeItem(TRIES);
+      } catch { /* Without a count it could go on for ever. */ }
+      document.querySelector("#trouble").hidden = false;
+    }
+    function arrived() { try { sessionStorage.removeItem(TRIES); } catch { /* Then there was no count either. */ } }
+  </script>
+  <script type="module" src="./folded.js?v=52" onload="arrived()" onerror="again()"></script>
 </body>
 </html>

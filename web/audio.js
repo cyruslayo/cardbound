@@ -380,6 +380,7 @@ export class Foley {
   #land = 0;
   #sheet = 0;
   #lastBeamStrike = 0;
+  #deep = false;
   muted = false;
   mode = "full";
   #voice;
@@ -415,6 +416,7 @@ export class Foley {
       this.#scape.spirit = this.#spirit;
       if ("land" in this.#scape) this.#scape.land = this.#land;
       if ("sheet" in this.#scape) this.#scape.sheet = this.#sheet;
+      if (this.#deep) this.#scape.deepen?.(true);
       // It comes in slowly, as if a window had been opened.
       if (this.mode === "full") this.#coast.gain.setTargetAtTime(this.balance.coast, ctx.currentTime + 0.3, 2.2);
       const plan = () => ctx.state === "running" && this.mode === "full" && this.#scape.plan(ctx.currentTime + 1.6);
@@ -472,17 +474,38 @@ export class Foley {
   /** Crisp tactile parchment-fold sweep for Book-Turn (~450 ms, <= 2200 Hz). */
   playPageTurn() {
     if (!this.#ctx || this.muted) return;
-    playPageTurn(this.#ctx, this.#effects, this.#ctx.currentTime);
+    playPageTurn(this.#ctx, ceilingOf(this.#ctx, this.#effects), this.#ctx.currentTime);
   }
 
   /** Taut paper-snap when Book-Turn is blocked by Void/Water on the opposite sheet. */
   playPageSnap() {
     if (!this.#ctx || this.muted) return;
-    playPageSnap(this.#ctx, this.#effects, this.#ctx.currentTime);
+    playPageSnap(this.#ctx, ceilingOf(this.#ctx, this.#effects), this.#ctx.currentTime);
   }
 
   play(events, opts = undefined) {
     if (events && this.#ctx && !this.muted) this.#voice(this.#ctx, this.#effects, events, this.#ctx.currentTime, opts);
+  }
+
+  /** Something comes to rest where all can see it: "plate", "land", "brake", "dredge" or "stack", with how much weight there is behind it. */
+  thud(kind, energy = 1) {
+    if (this.#ctx && !this.muted) playThud(this.#ctx, this.#effects, kind, energy, this.#ctx.currentTime);
+  }
+  /** One more thing has followed from a single turn: the first, the second, and so on up the scale. */
+  chain(step) {
+    if (this.#ctx && !this.muted) playChain(this.#ctx, this.#effects, step, this.#ctx.currentTime);
+  }
+  /** A room was done in no more moves than it needs. */
+  mastered() {
+    if (this.#ctx && !this.muted) playMastered(this.#ctx, this.#effects, this.#ctx.currentTime);
+  }
+  /** Something has opened, and the music warms for a moment. */
+  warm() { if (this.#ctx && this.mode === "full") this.#scape.warm?.(this.#ctx.currentTime); }
+  /** Both flaps lie on one another, and a low fifth sounds under the music for as long as they do. */
+  setDeep(deep) {
+    if (deep === this.#deep) return;
+    this.#deep = deep;
+    this.#scape?.deepen?.(deep);
   }
 
   /** Emits a soft, debounced crystal strike when a beam newly illuminates a wall, gate, mirror, or seal. */
@@ -491,19 +514,19 @@ export class Foley {
     const now = performance.now();
     if (now - this.#lastBeamStrike < 180) return;
     this.#lastBeamStrike = now;
-    playBeamStrike(this.#ctx, this.#effects, this.#ctx.currentTime);
+    playBeamStrike(this.#ctx, ceilingOf(this.#ctx, this.#effects), this.#ctx.currentTime);
   }
 
   /** Plays a restrained signature chime for a companion or narrator micro-moment. */
   speak(speaker) {
     if (!this.#ctx || this.muted) return;
-    playSpeakerChime(this.#ctx, this.#effects, speaker, this.#ctx.currentTime);
+    playSpeakerChime(this.#ctx, ceilingOf(this.#ctx, this.#effects), speaker, this.#ctx.currentTime);
   }
 
   /** Plays a single distant resonant bell tone when the Paper Citadel Belfry stands upright (State 0 -> State 1). */
   distantBell() {
     if (!this.#ctx || this.muted) return;
-    playDistantBell(this.#ctx, this.#effects, this.#ctx.currentTime);
+    playDistantBell(this.#ctx, ceilingOf(this.#ctx, this.#effects), this.#ctx.currentTime);
   }
 }
 
@@ -569,9 +592,76 @@ export function playDistantBell(ctx, out, now = ctx.currentTime) {
     tone(ctx, out, now + 0.08, { from: hz, type: "sine", gain, attack: 0.022, length }));
 }
 
-/** The sounds of the sunlit islands, for one input's events. */
+const ceilings = new WeakMap();
+/** Everything on the islands is heard through paper and warm air: nothing much above 2200 Hz gets through. One for each place that sound goes to. */
+export function ceilingOf(ctx, out) {
+  if (!ceilings.has(out)) {
+    const stages = [0.518, 0.707, 1.932].map((q) => {
+      const own = ctx.createBiquadFilter();
+      own.type = "lowpass";
+      own.frequency.value = 1950;
+      // For a lowpass, Web Audio takes its Q in decibels.
+      own.Q.value = 20 * Math.log10(q);
+      return own;
+    });
+    stages.reduce((from, to) => from.connect(to)).connect(out);
+    ceilings.set(out, stages[0]);
+  }
+  return ceilings.get(out);
+}
+/** No hand does the same thing twice: up to 4 % of pitch, 6 % of colour, and 8 ms. Chimes are never put out of tune. */
+const human = () => ({ vary: 0.96 + Math.random() * 0.08, fvary: 0.94 + Math.random() * 0.12, late: Math.random() * 0.008 });
+
+/** Things that come to rest, heard when they are seen to. */
+export function playThud(ctx, out, kind, energy = 1, now = ctx.currentTime) {
+  out = ceilingOf(ctx, out);
+  const { vary, fvary, late } = human(), at = now + late, far = Math.min(energy, 6);
+  if (kind === "plate") {
+    tone(ctx, out, at, { from: 168 * vary, to: 92, gain: 0.16, attack: 0.003, length: 0.1 });
+    tone(ctx, out, at + 0.03, { from: 330 * vary, to: 262, type: "triangle", gain: 0.05, attack: 0.003, length: 0.12 });
+  } else if (kind === "land") {
+    tone(ctx, out, at, { from: 128 * vary, to: 54, gain: 0.12 + 0.03 * far, attack: 0.003, length: 0.11 + 0.02 * far });
+    rustle(ctx, out, at, { sweep: [(520 + 60 * far) * fvary, 240], filter: "lowpass", gain: 0.12 + 0.02 * far, length: 0.12 });
+  } else if (kind === "brake") {
+    rustle(ctx, out, at, { sweep: [900 * fvary, 1400 * fvary, 420], q: 0.7, gain: 0.2, attack: 0.01, length: 0.3 });
+    tone(ctx, out, at, { from: 232 * vary, to: 142, type: "triangle", gain: 0.14, attack: 0.003, length: 0.08 });
+    for (const i of [0, 1, 2]) tone(ctx, out, at + 0.1 + i * 0.06 + Math.random() * 0.02, { from: 420 + i * 120, to: 720 + i * 160, gain: 0.028, attack: 0.006, length: 0.06 });
+  } else if (kind === "dredge") {
+    rustle(ctx, out, at, { sweep: [240, 1500 * fvary, 500], q: 0.5, gain: 0.4, attack: 0.03, length: 0.42 });
+    tone(ctx, out, at, { from: 74 * vary, to: 46, type: "triangle", gain: 0.26, attack: 0.012, length: 0.28 });
+    for (let i = 0; i < 5; i++) tone(ctx, out, at + 0.14 + i * 0.055 + Math.random() * 0.03, { from: 360 + i * 95, to: 640 + i * 120, gain: 0.036, attack: 0.006, length: 0.06 });
+  } else if (kind === "stack") {
+    tone(ctx, out, at, { from: 72 * vary, to: 36, gain: 0.3, attack: 0.004, length: 0.36 });
+    rustle(ctx, out, at, { sweep: [620 * fvary, 220], filter: "lowpass", gain: 0.2, length: 0.2 });
+  }
+}
+
+const RUNGS = [587.3, 659.3, 784, 880, 987.8, 1174.7, 1318.5];
+/** One thing leads to the next: a glass chime for each, up five notes that always agree. */
+export function playChain(ctx, out, step, now = ctx.currentTime) {
+  out = ceilingOf(ctx, out);
+  const hz = RUNGS[Math.min(step, RUNGS.length) - 1], full = Math.min(1 + 0.1 * step, 1.5);
+  tone(ctx, out, now, { from: hz, gain: 0.05 * full, attack: 0.006, length: 0.7 });
+  tone(ctx, out, now, { from: hz / 2, type: "triangle", gain: 0.03 * full, attack: 0.008, length: 0.5 });
+  if (step > 2) tone(ctx, out, now + 0.012, { from: hz * 1.5, gain: 0.012 * full, attack: 0.01, length: 0.55 });
+}
+
+/** In as few moves as it takes: over the chime of any solved room, gold leaf that settles on a wide chord. */
+export function playMastered(ctx, out, now = ctx.currentTime) {
+  out = ceilingOf(ctx, out);
+  [[98, 0.09], [146.8, 0.06], [196, 0.045]].forEach(([hz, gain]) => tone(ctx, out, now + 0.3, { from: hz, type: "triangle", gain, attack: 0.05, length: 2.6 }));
+  [587.3, 784, 987.8, 1174.7, 1568, 1174.7, 1568, 1760].forEach((hz, i) => {
+    tone(ctx, out, now + 0.34 + i * 0.075, { from: hz, gain: 0.046 - i * 0.003, attack: 0.008, length: 1.7 });
+    tone(ctx, out, now + 0.34 + i * 0.075, { from: hz / 2, type: "triangle", gain: 0.022, attack: 0.01, length: 1.1 });
+  });
+  rustle(ctx, out, now + 0.34, { sweep: [900, 1900, 1200], q: 1.6, gain: 0.03, attack: 0.3, length: 1.1 });
+}
+
+/** The sounds of the sunlit islands, for one input's events. `opts` tells who did it and with how much weight: { wraith, foldB, stones, stacked }. */
 export function playFolded(ctx, out, events, now = ctx.currentTime, opts = {}) {
-  const vary = 0.96 + Math.random() * 0.08, fvary = 0.95 + Math.random() * 0.10, E = DEEDS;
+  out = ceilingOf(ctx, out);
+  const { vary, fvary, late } = human(), E = DEEDS, { stones = 1, stacked = false } = opts ?? {};
+  now += late;
   const ring = (at, notes, attack = 0.008) => { for (const [from, gain, length] of notes) tone(ctx, out, at, { from, gain, attack, length }); };
   if (events & E.STEP && !(events & (E.PUSH | E.HEAVE))) {
     if (opts && opts.wraith) {
@@ -590,10 +680,11 @@ export function playFolded(ctx, out, events, now = ctx.currentTime, opts = {}) {
   }
   if (events & E.HEAVE) {
     // The Mason: stone grinding on stone, a groan of iron, and each block of the chain settling against the next.
-    rustle(ctx, out, now, { sweep: [130, 260, 150], q: 0.7, gain: 0.75, attack: 0.04, length: 0.27 });
-    rustle(ctx, out, now + 0.02, { sweep: [700, 1100, 620], q: 1.4, gain: 0.12, attack: 0.04, length: 0.22 });
-    tone(ctx, out, now, { from: 62 * vary, to: 48, type: "triangle", gain: 0.3, attack: 0.02, length: 0.26 });
-    for (const [delay, gain] of [[0.15, 0.24], [0.19, 0.15], [0.225, 0.09]]) tone(ctx, out, now + delay, { from: 150 * vary, to: 70, gain, attack: 0.002, length: 0.08 });
+    const mass = Math.min(Math.max(stones, 1), 3), heavy = 0.7 + 0.15 * mass, low = 1.06 - 0.06 * mass;
+    rustle(ctx, out, now, { sweep: [130 * low * fvary, 260 * low * fvary, 150 * low], q: 0.7, gain: 0.75 * heavy, attack: 0.04, length: 0.27 });
+    rustle(ctx, out, now + 0.02, { sweep: [700 * fvary, 1100 * fvary, 620 * fvary], q: 1.4, gain: 0.12 * heavy, attack: 0.04, length: 0.22 });
+    tone(ctx, out, now, { from: 62 * vary * low, to: 48 * low, type: "triangle", gain: 0.3 * heavy, attack: 0.02, length: 0.26 });
+    for (const [delay, gain] of [[0.15, 0.24], [0.19, 0.15], [0.225, 0.09]].slice(0, mass + 1)) tone(ctx, out, now + delay, { from: 150 * vary, to: 70, gain, attack: 0.002, length: 0.08 });
   }
   if (events & E.BUMP) {
     tone(ctx, out, now, { from: 104 * vary, to: 62, gain: 0.26, attack: 0.006, length: 0.13 });
@@ -613,12 +704,13 @@ export function playFolded(ctx, out, events, now = ctx.currentTime, opts = {}) {
   }
   if (events & E.FOLD) {
     // A whole quarter of an island turns over and lands. Flap B uses a subtle lower pitch (~0.88x).
-    const pitch = opts && opts.foldB ? 0.88 : 1.0;
+    const pitch = (opts && opts.foldB ? 0.88 : 1.0) * (stacked ? 0.92 : 1) * fvary;
     rustle(ctx, out, now, { sweep: [160 * pitch, 420 * pitch, 200 * pitch], q: 0.6, gain: 0.5, attack: 0.15, length: 0.6 });
     rustle(ctx, out, now + 0.05, { sweep: [900 * pitch, 2100 * pitch, 700 * pitch], q: 0.8, gain: 0.09, attack: 0.2, length: 0.5 });
     tone(ctx, out, now + 0.57, { from: 96 * pitch, to: 44 * pitch, gain: 0.5, attack: 0.004, length: 0.3 });
     rustle(ctx, out, now + 0.57, { sweep: [900 * pitch, 300 * pitch], filter: "lowpass", gain: 0.34, attack: 0.003, length: 0.16 });
-    ring(now + 0.6, [[523.3 * pitch, 0.03, 0.9], [784 * pitch, 0.022, 0.8]]);
+    const note = opts && opts.foldB ? 0.88 : 1;
+    ring(now + 0.6, [[523.3 * note, 0.03, 0.9], [784 * note, 0.022, 0.8]]);
   }
   if (events & E.PINNED) {
     playPageSnap(ctx, out, now);
@@ -729,6 +821,8 @@ export class Meadow {
   #at;
   #beat = 0;
   #dawnAt = 0;
+  #low = null;
+  #warmed = -9;
   spirit = 0;
   land = 0;
   sheet = 0;
@@ -764,6 +858,43 @@ export class Meadow {
     slow.start(begin);
     this.#at = begin + 1.2;
     this.#dawnAt = begin + 1.0;
+  }
+
+  /** Something has opened: a few high strings, one after another, as when the sun comes out. */
+  warm(now) {
+    if (now - this.#warmed < 0.6) return;
+    this.#warmed = now;
+    [69, 74, 78, 81].forEach((note, i) => this.#harp(now + 0.12 + i * 0.13, this.sheet === 1 && note === 78 ? 77 : note, 0.022 - i * 0.003));
+  }
+
+  /** A low D and the A over it, for as long as both flaps lie on one another. It comes slowly, and goes slower still. */
+  deepen(deep) {
+    const ctx = this.#ctx, now = ctx.currentTime;
+    if (deep && !this.#low) {
+      const level = ctx.createGain(), soft = ctx.createBiquadFilter();
+      level.gain.value = 0.0001;
+      soft.type = "lowpass";
+      soft.frequency.value = 420;
+      soft.connect(level).connect(this.#out);
+      const voices = [[38, 0.6, -3], [38, 0.6, 3], [45, 0.42, 2], [57, 0.12, -2]].map(([note, share, cents]) => {
+        const osc = ctx.createOscillator(), own = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.value = midi(note);
+        osc.detune.value = cents;
+        own.gain.value = share;
+        osc.connect(own).connect(soft);
+        osc.start(now);
+        return osc;
+      });
+      this.#low = { level, voices };
+      level.gain.setTargetAtTime(0.045, now, 0.7);
+    } else if (!deep && this.#low) {
+      const { level, voices } = this.#low;
+      this.#low = null;
+      level.gain.cancelScheduledValues(now);
+      level.gain.setTargetAtTime(0.0001, now, 0.9);
+      for (const osc of voices) osc.stop(now + 7);
+    }
   }
 
   /** Plans everything that begins before `until`. */
