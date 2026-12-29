@@ -32,7 +32,7 @@ const spiritOf = (awake, dawn) => (dawn || awake >= 39 ? 5 : awake >= 24 ? 4 : a
 /** The secret finale bound onto the Antipode Arch once Room XII and all 6 Obelisks are complete. */
 const ZERO_SEAM_SLOT = 38;
 /** What the Sanctuaries are called, by where they stand. One from another pack goes by its land. */
-const VAULTS = { "21,4": "The Paper Sanctuary", "11,13": "The Prism Sanctuary", "21,13": "The Mirror Sanctuary", "19,18": "The Tidal Sanctuary", "24,8": "The Crimson Court", "8,21": "The Bridgehead", "16,15": "The Loosed River", "27,13": "The Green Lock", "5,10": "The Thrown Glass", "16,5": "The Crossed Crease", "17,20": "The Sunken Seam" };
+const VAULTS = { "21,4": "The Paper Sanctuary", "11,13": "The Prism Sanctuary", "21,13": "The Mirror Sanctuary", "19,18": "The Tidal Sanctuary", "24,8": "The Crimson Court", "8,21": "The Bridgehead", "16,15": "The Loosed River", "27,13": "The Green Lock", "5,10": "The Thrown Glass", "16,5": "The Crossed Crease", "17,20": "The Sunken Seam", "26,6": "The Twin Lamps" };
 /** From this slot on lie the rooms that a player has brought along. */
 const GUESTS = 512;
 /** Said once on an island that has not been solved yet: with keys, and with a finger. */
@@ -131,10 +131,13 @@ async function start() {
   let wasHall3Freed = (world.freedHalls & 4) !== 0;
   let wasHall4Freed = (world.freedHalls & 8) !== 0;
   let wasHall5Freed = (world.freedHalls & 16) !== 0;
+  let wasHall6Freed = (world.freedHalls & 32) !== 0;
   let pendingHall2Story = false;
   let pendingHall3Story = false;
   let pendingHall4Story = false;
   let pendingHall5Story = false;
+  // Also after a reload on the Reverse: no older save can have Hall 6 free, so this never speaks out of turn.
+  let pendingHall6Story = wasHall6Freed && !story.hasSaid("rev17");
   let wasReverseUnlocked = world.reverseUnlocked;
   let flipping = false;
   let spireSteps = 0;
@@ -706,6 +709,8 @@ async function start() {
   function cross(out) {
     outside = out;
     clearFoldCue();
+    // Nothing that was said out in the world is still up in a room.
+    if (!out) ui.whisper.hidden = true;
     pace.fresh();
     document.body.classList.toggle("roomy", !out);
     for (const id of ["leave", "view"]) ui[id].hidden = out;
@@ -900,11 +905,13 @@ async function start() {
   }
   function whisper(voice) {
     const { name, text } = LETTERS[voice];
-    showLine(SPEAKERS.orin, text, "orin", 5000 + text.length * 62);
+    // Whoever goes straight to a star past a shell hears it on the way down into the room. It waits in the Journal then, and does not hang over the room.
+    const away = !outside || Boolean(passage?.down);
+    if (!away) showLine(SPEAKERS.orin, text, "orin", 5000 + text.length * 62);
     if (save.lore.includes(voice)) return;
     save.lore.push(voice);
     ui.journal.classList.add("news");
-    setText(ui.aloud, `${name}. ${text}`);
+    if (!away) setText(ui.aloud, `${name}. ${text}`);
   }
 
   let place = "", saved = "", told = false, stirred = false, stood = -1;
@@ -950,7 +957,7 @@ async function start() {
     const settled = !passage && !chart, star = settled ? world.star : -1, hinge = settled && state[9] === 2, inside = settled && !vault ? world.vault : null, land = LANDS[world.here];
     const atAntipode = star >= 0 && world.world.stars[star].room === 11;
     const obelisks = world.obelisksClaimed, finaleOpen = world.zeroSeamUnlocked && Boolean(titles[ZERO_SEAM_SLOT]);
-    const revUnlocked = world.reverseUnlocked, eyeletLit = (world.pinFlags & 1) !== 0, hall1Freed = (world.freedHalls & 1) !== 0, hall2Freed = (world.freedHalls & 2) !== 0, hall3Freed = (world.freedHalls & 4) !== 0, hall4Freed = (world.freedHalls & 8) !== 0, hall5Freed = (world.freedHalls & 16) !== 0;
+    const revUnlocked = world.reverseUnlocked, eyeletLit = (world.pinFlags & 1) !== 0, hall1Freed = (world.freedHalls & 1) !== 0, hall2Freed = (world.freedHalls & 2) !== 0, hall3Freed = (world.freedHalls & 4) !== 0, hall4Freed = (world.freedHalls & 8) !== 0, hall5Freed = (world.freedHalls & 16) !== 0, hall6Freed = (world.freedHalls & 32) !== 0;
     if (revUnlocked && !wasReverseUnlocked) { wasReverseUnlocked = true; story.onReverseUnlock(); }
     if (eyeletLit && !wasEyeletLit) { wasEyeletLit = true; story.onFirstEyeletPierced(); }
     if (settled) tellOpenings();
@@ -990,6 +997,15 @@ async function start() {
     if (pendingHall5Story && world.activeSheet === 0 && settled) {
       pendingHall5Story = false;
       story.onHall5Freed();
+    }
+    if (hall6Freed && !wasHall6Freed) {
+      wasHall6Freed = true;
+      pendingHall6Story = true;
+      notify("✦ The Twin Lamps are freed — the Confluence Cairn burns clear on the Obverse.");
+    }
+    if (pendingHall6Story && world.activeSheet === 0 && settled) {
+      pendingHall6Story = false;
+      story.onHall6Freed();
     }
     ui["turn-page"].hidden = !settled || !revUnlocked;
     ui["turn-page"].dataset.sheet = String(world.activeSheet);

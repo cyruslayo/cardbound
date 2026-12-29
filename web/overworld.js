@@ -150,6 +150,8 @@ export class Overworld {
     const { access } = this, own = this.worlds[sheetId].stars[star], lock = this.locks(sheetId)[star];
     // Nothing but its causeway comes to Hall 5, so every way in which it can be out of reach has the one reason.
     if (sheetId === 1 && own.col === 17 && own.row === 20 && (lock === LOCK.GATE || lock === LOCK.SEA || lock === LOCK.LOST)) return "Locked — free The Crossed Crease or wake 12 Reverse stars";
+    // And the same goes for Hall 6.
+    if (sheetId === 1 && own.col === 26 && own.row === 6 && (lock === LOCK.GATE || lock === LOCK.SEA || lock === LOCK.LOST)) return "Locked — free The Sunken Seam or wake 15 Reverse stars";
     switch (lock) {
       case LOCK.NONE: return "";
       case LOCK.VAULT: return `Sealed — wake 1 ${LANDS[this.worlds[sheetId].biome[this.worlds[sheetId].at(own.col, own.row)]]} star first`;

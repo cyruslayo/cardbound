@@ -109,7 +109,7 @@ test "Phase 12A: Constellation 07 (PACK v4, Halls 4 and 5) is intact and all six
     let data = constellation_07()
     let pack = read_pack(data)
     assert data[4] == 4
-    assert pack.fault == FAULT_NONE && pack.title == "Reverse Halls 4–5: Crease & Seam" && pack.rooms.len() == 12 && pack.stars.len() == 12
+    assert pack.fault == FAULT_NONE && pack.title == "Reverse Halls 4-6: Crease, Seam & Lamps" && pack.rooms.len() == 12 && pack.stars.len() == 12
     let files: Vec<Vec<u8>> = []
     let slots: Vec<u32> = []
     for i in 0..pack.rooms.len() {
