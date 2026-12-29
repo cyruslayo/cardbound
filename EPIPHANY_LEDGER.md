@@ -2,7 +2,7 @@
 
 # Cardbound: The Folded Atlas — Epiphany Ledger
 
-- **Total Rooms:** 81 (81 clean / 0 quarantined)
+- **Total Rooms:** 87 (87 clean / 0 quarantined)
 
 | Numeral | Title | Sheet/Sanctuary | Companions | Mechanics | Par | States | Dead Ends | Epiphany / Core Idea | Status |
 | --- | --- | --- | --- | --- | --- | ---: | ---: | --- | --- |
@@ -87,3 +87,9 @@
 | LXXIX | Crossed Sightlines | Reverse / Hall 4 | Vesper | fold, second_hinge, crimson, prisms, fold_order | 8 | 28 | 3 (10.7%) | Rotating the dual hinge to the right and bottom seams turns the overlap into a Crimson aperture: stacking A then B lets the prism bend the north ray west into the gate. | CLEAN |
 | LXXX | The Double Hinge Heave | Reverse / Hall 4 | Vesper, Mason | fold, second_hinge, mason, fold_order | 14 | 338 | 0 (0.0%) | Iron Mason clears twin stones along the lower rail to open the upper Gilded Gate, while both companions stand clear so A then B bridges Vesper across the overlap. | CLEAN |
 | LXXXI | The Crossed Crease | Reverse / Hall 4 | Vesper, Mason | fold, second_hinge, mason, gold, crimson, prisms, fold_order | 22 | 537 | 0 (0.0%) | One overlap tile governs both beams in opposite orders: A then B clears the Crimson sightline to reach the east bastion, and unwinding to B then A drops a pillar across the Gold ray to open the final Umbral Door. | CLEAN |
+| LXXXII | The Split Current | Reverse / Hall 5 | Vesper | fold, second_hinge, currents, rafts, fold_order | 16 | 40 | 0 (0.0%) | One crossing tile is a running current under one order and a dry pier under the other: Vesper needs the current to bring her around, and the pier to carry her home. | CLEAN |
+| LXXXIII | The Folded Reef | Reverse / Hall 5 | Vesper, Mason | fold, second_hinge, mason, boulders, fold_order | 24 | 1278 | 15 (1.2%) | The boulder has to leave one gap to fill another, and the only ground behind it is a lane whose crossing tile is a wall unless the reef is folded last. | CLEAN |
+| LXXXIV | The Reversible Tide | Reverse / Hall 5 | Vesper | fold, second_hinge, currents, rafts, fold_order | 10 | 51 | 0 (0.0%) | Halfway through the voyage the top sheet has done its work: lifting it alone turns the water she came by into the water she leaves by. | CLEAN |
+| LXXXV | The Hovering Seam | Reverse / Hall 5 | Vesper, Wraith | fold, second_hinge, wraith, rafts, fold_order | 26 | 3120 | 0 (0.0%) | A raft with nothing to stop it never touches the islet; one hovering friend holds it there, and the seam laid last is the road and not the wall. | CLEAN |
+| LXXXVI | The Sunken Lock | Reverse / Hall 5 | Vesper, Mason | fold, second_hinge, mason, currents, rafts, fold_order | 11 | 72 | 0 (0.0%) | The stones open the lock but the water still goes nowhere: only the sheet that falls last decides whether the canal turns the corner or meets a wall. | CLEAN |
+| LXXXVII | The Sunken Seam | Reverse / Hall 5 | Vesper, Mason, Wraith | fold, second_hinge, mason, wraith, rafts, fold_order | 22 | 6257 | 0 (0.0%) | The seam has to be laid both ways: once as water to reach the pier, and once, after everyone has stepped clear and both sheets are lifted, as the bridge from it. | CLEAN |

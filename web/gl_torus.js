@@ -633,11 +633,21 @@ class TorusStage {
 
     // The causeways, once enough stars are awake: they come up out of the sea and the sky.
     const up = cells.some((cell) => cell & 8);
-    if (up && !globe.causeways) { globe.causeways = globe.span(cells, (col, row) => this.ground(col, row)); this.#risen = slowly && !this.still ? 0 : 1; }
+    if (up) {
+      // Another hall may have opened since the first ones rose: what already stands stays put, and only what is new comes up.
+      const old = (globe.causeways ??= []), stood = (globe.spanned ??= new Set());
+      if (cells.some((cell, i) => cell & 8 && !stood.has(i))) {
+        const fresh = cells.map((cell, i) => (stood.has(i) ? 0 : cell & 8));
+        for (const piece of old) piece.stands = true;
+        old.push(...globe.span(fresh, (col, row) => this.ground(col, row)));
+        fresh.forEach((is, i) => { if (is) stood.add(i); });
+        this.#risen = slowly && !this.still ? 0 : 1;
+      }
+    }
     if (up) {
       this.#risen = Math.min(this.#risen + ms / 1400, 1);
       const sink = -1.6 * (1 - this.#risen) ** 3;
-      for (const { mesh, col, row, big } of globe.causeways) add(mesh, translate(col, sink, row), { big, shadow: false });
+      for (const { mesh, col, row, big, stands } of globe.causeways) add(mesh, translate(col, stands ? 0 : sink, row), { big, shadow: false });
     }
 
     // The bridges. Each lies face down on the ground behind its hinge until it is turned.
@@ -868,16 +878,18 @@ class TorusStage {
     const belfryLean = 0.165 * (1 - this.#belfryStand);
     const lmBeat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.9);
 
-    // 1. Paper Citadel — Mason's Post: foundry_anvil + lone limestone doorway + worn bootprints.
+    // 1. Paper Citadel — Mason's Post: foundry_anvil + lone limestone doorway + worn bootprints. It takes `freed_halls & 16` as the one landmark that is all
+    // foundation stone: State 2 (Hall 5 The Sunken Seam) stands level a little higher, in tidal gold over indigo (0 extra draw calls). Hall 6 (& 32) keeps the Cairn.
     if (parts.mason_doorway && parts.foundry_anvil) {
       const mY = globe.highAt(Math.round(lmMason.col), Math.round(lmMason.row));
       const aY = globe.highAt(Math.round(lmMason.anvilCol), Math.round(lmMason.anvilRow));
-      const doorM = translate(lmMason.col, mY, lmMason.row);
-      add(parts.mason_doorway, doorM, { big: 1.0 });
-      add(parts.doorway_lamp, doorM, { glow: landAwake[0] ? 1.15 : 0.0, big: 0.8, shadow: false });
-      add(parts.foundry_anvil, multiply(translate(lmMason.anvilCol, aY, lmMason.anvilRow), scale(0.92)), { big: 0.9 });
-      if (landAwake[0] && this.parted[world.at(Math.round(lmMason.col), Math.round(lmMason.row))] > 0.2) {
-        this.glints.push({ at: [lmMason.col + 0.34, mY + 0.52, lmMason.row + 0.05], size: 0.52 + 0.05 * lmBeat, look: [1.35, 0.82, 0.28, 0.88], seed: 111 });
+      const postFreed = this.landmarkStates[0] === 2, postLift = postFreed ? 0.05 : 0;
+      const doorM = multiply(translate(lmMason.col, mY + postLift, lmMason.row), scale(postFreed ? 1.05 : 1));
+      add(parts.mason_doorway, doorM, { big: 1.0, tint: postFreed ? [1.10, 1.02, 1.12] : WHITE, glow: postFreed ? 0.18 : 0 });
+      add(parts.doorway_lamp, doorM, { glow: postFreed ? 1.45 : landAwake[0] ? 1.15 : 0.0, big: 0.8, shadow: false });
+      add(parts.foundry_anvil, multiply(translate(lmMason.anvilCol, aY + postLift * 0.6, lmMason.anvilRow), scale(0.92)), { big: 0.9, tint: postFreed ? [0.92, 0.94, 1.26] : WHITE, glow: postFreed ? 0.14 : 0 });
+      if ((landAwake[0] || postFreed) && this.parted[world.at(Math.round(lmMason.col), Math.round(lmMason.row))] > 0.2) {
+        this.glints.push({ at: [lmMason.col + 0.34, mY + (postFreed ? 0.60 : 0.52), lmMason.row + 0.05], size: (postFreed ? 0.86 : 0.52) + (postFreed ? 0.08 : 0.05) * lmBeat, look: postFreed ? [1.44, 1.02, 0.46, 0.94] : [1.35, 0.82, 0.28, 0.88], seed: 111 });
       }
     }
 

@@ -1,0 +1,61 @@
+{
+  "numeral": "LXXXIV",
+  "slot": 83,
+  "sheet": 1,
+  "sanctuary": "Hall 5",
+  "title": "The Reversible Tide",
+  "idea": "Stack A then B so the current at the crossing lifts the raft to the inner pool, then peel only B back from the deck: the canal returns under A, and the ring leads round to the Exit.",
+  "epiphany": "Halfway through the voyage the top sheet has done its work: lifting it alone turns the water she came by into the water she leaves by.",
+  "front": [
+    "____..___",
+    "____~____",
+    "_____~X_R",
+    "_____^__C",
+    "____>^~~_",
+    "_________",
+    "_________"
+  ],
+  "lands": [
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "__",
+      "~~",
+      "~^",
+      "~_",
+      "~~",
+      "__",
+      "__"
+    ],
+    "lands": [
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11"
+    ]
+  },
+  "fold_b": {
+    "side": "bottom",
+    "back": [
+      "___^~~~~~",
+      "_________"
+    ],
+    "lands": [
+      "222222222",
+      "222222222"
+    ]
+  },
+  "ablations": ["fold", "second_hinge", "fold_order", "currents", "rafts"],
+  "star": { "col": 17, "row": 20, "land": 3, "sheet": 1 }
+}

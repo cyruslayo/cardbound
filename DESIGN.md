@@ -44,6 +44,7 @@ The overworld is a calm, legible lobby that rewards puzzle mastery without trapp
 
 ### Approved Future Addition
 - **Phase 12A — Reverse Hall 4:** First authored campaign hall built on the shipped Phase 12-Engine Second Hinge (`PACK v4`).
+- **Phase 12B — Reverse Hall 5 (*The Sunken Seam*):** Second Hinge × tide. The order of two creases decides whether one crossing tile is current, still water, floor or wall. Emerald, Violet, Silver and Echo stay out; whatever moves starts on the front face.
 
 ### Rejected Forever
 1. No 5th beam color.

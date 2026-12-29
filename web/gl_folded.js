@@ -26,6 +26,8 @@ const CAST = 16, PROPS = 34, RAYS = 130, LIT = 514, PITCH = 16;
 
 export const SHADOW_SIZE = 2048, CELLS = 4, CHART = 5;
 const PICTURE = 2, GLOW = 3;
+/** Flat, A, B, A then B, B then A. */
+const FOLD_STATES = 5;
 export const TO_SUN = normalize([-0.58, 0.74, 0.34]);
 /** How thick a tile is, how far a folded flap lies above the floor round it, the extra lift on an overlapping top flap, and the height it turns about. */
 export const TILE = 0.12, LIP = 0.06, STACK_GAP = 0.035, HINGE = LIP / 2 - TILE;
@@ -207,7 +209,7 @@ class Island {
     this.onFlapB = (col, row) => hasB && onEdgeFlap(foldBMode, foldBFlap, width, height, col, row);
     this.landingB = (col, row) => hasB && onEdgeLanding(foldBMode, foldBFlap, width, height, col, row);
     /** What moves together, each with its floors and decoration, its walls, and its cliffs. Single-hinge rooms allocate zero extra groups. */
-    const groupNames = hasB ? ["base", "covered", "holes", "top", "bare", "back", "backAB", "coveredB", "holesB", "topB", "bareB", "backB", "backBA"] : ["base", "covered", "holes", "top", "bare", "back"];
+    const groupNames = hasB ? ["base", "covered", "holes", "top", "bare", "back", "backAB", "coveredB", "holesB", "topB", "bareB", "backB", "backBA", "crossed", "crossedA", "crossedB", "crossedAB"] : ["base", "covered", "holes", "top", "bare", "back"];
     this.groups = Object.fromEntries(groupNames.map((name) => [name, { floor: new Pencil(), walls: new Pencil(), cliff: new Pencil(), sea: new Pencil() }]));
     this.gates = [];
     this.columns = [];
@@ -233,17 +235,17 @@ class Island {
       if (fs === 4) return this.landing(col, row) ? biomeIn(backs[row * width + col]) : this.landingB(col, row) ? biomeIn(backsB[row * width + col]) : biomeIn(floors[row * width + col]);
       return biomeIn(floors[row * width + col]);
     };
-    /** What the water needs to know: a number for each cell of the open island, and under that for each of the folded one. */
-    this.chart = new Uint8Array(16 * 24);
+    /** What the water needs to know: a number for each cell of the open island, and under that for each of the folded ones, one chart to a fold state. */
+    this.chart = new Uint8Array(16 * 12 * FOLD_STATES);
     for (let row = 0; row < height; row++) {
       for (let col = 0; col < width; col++) {
-        [floor, afterA].forEach((look, side) => {
-          const kind = look(col, row);
+        for (let side = 0; side < (hasB ? FOLD_STATES : 2); side++) {
+          const kind = afterState(col, row, side);
           this.chart[(side * 12 + row) * 16 + col] = (kind === VOID ? 1 : isWet(kind) ? kind - WATER + 3 : 2) * 32 - 1;
-        });
+        }
       }
     }
-    this.hasWater = this.chart.some((n) => n > 64) || (hasB && backsB.some((c) => isWet(floorIn(c))));
+    this.hasWater = this.chart.some((n) => n > 64);
     // Dominant biome tint for water and sky atmosphere.
     const counts = [0, 0, 0, 0];
     for (let i = 0; i < floors.length; i++) if (floorIn(floors[i])) counts[biomeIn(floors[i])]++;
@@ -343,7 +345,8 @@ class Island {
     for (let row = 0; row < height; row++) {
       for (let col = 0; col < width; col++) {
         const onA = this.onFlap(col, row), onB = this.onFlapB(col, row), landA = this.landing(col, row), landB = this.landingB(col, row);
-        const group = onA ? "top" : onB ? "topB" : landA ? (back(col, row) === VOID ? "holes" : "covered") : landB ? (backB(col, row) === VOID ? "holesB" : "coveredB") : "base";
+        // Ground that both flaps can come down on goes under with whichever does: right away where that flap has nothing to cover it with.
+        const group = onA ? "top" : onB ? "topB" : landA && landB ? `crossed${back(col, row) === VOID ? "A" : ""}${backB(col, row) === VOID ? "B" : ""}` : landA ? (back(col, row) === VOID ? "holes" : "covered") : landB ? (backB(col, row) === VOID ? "holesB" : "coveredB") : "base";
         if (floor(col, row) !== VOID) lay(group, col, row, floor, 0);
         if (landA && back(col, row) !== VOID) {
           const grp = hasB && landB ? "backAB" : "back";
@@ -360,13 +363,15 @@ class Island {
     // The cliffs under a covered floor stay where they are.
     if (live) {
       this.groups.base.cliff.join(this.groups.covered.cliff);
-      if (hasB) this.groups.base.cliff.join(this.groups.coveredB.cliff);
+      if (hasB) for (const name of ["coveredB", "crossed"]) this.groups.base.cliff.join(this.groups[name].cliff);
     } else {
       this.groups.base.cliff.floats = this.groups.base.cliff.floats.concat(this.groups.covered.cliff.floats);
       this.groups.covered.cliff.floats = [];
       if (hasB) {
-        this.groups.base.cliff.floats = this.groups.base.cliff.floats.concat(this.groups.coveredB.cliff.floats);
-        this.groups.coveredB.cliff.floats = [];
+        for (const name of ["coveredB", "crossed"]) {
+          this.groups.base.cliff.floats = this.groups.base.cliff.floats.concat(this.groups[name].cliff.floats);
+          this.groups[name].cliff.floats = [];
+        }
       }
     }
 
@@ -454,8 +459,26 @@ class Island {
       out.bareB = { model: overB, walls: 1, cliff: 1 - 0.45 * smooth(0.35, 0.92, pB) };
       out.backB = { model: backBModel, walls: Math.max(riseB, 0.02), cliff: 1, rise: riseB, gone: pB === 0 };
       out.backBA = { model: backBModel, walls: Math.max(riseB, 0.02), cliff: 1, rise: riseB, gone: pB === 0 || aTop };
+      const sunkA = [0.21 * settle, 7 * settle * settle], sunkB = [0.21 * settleB, 7 * settleB * settleB];
+      for (const [name, a, b] of [["crossed", 0, 0], ["crossedA", 1, 0], ["crossedB", 0, 1], ["crossedAB", 1, 1]]) {
+        out[name] = { model: translate(0, -Math.max(sunkA[a], sunkB[b]), 0), walls: 1 - Math.max(a ? 0 : settle, b ? 0 : settleB) * 0.98, cliff: 1, gone: (a && p === 1) || (b && pB === 1) };
+      }
     }
     return out;
+  }
+
+  /** Which chart the water of a group goes by: the one of the state it is seen in. What is on its way out keeps to the chart of the state that is ending,
+   *  and what is on its way in already goes by that of the state to come. */
+  seaSide(group, fs) {
+    const a = fs === 1 || fs === 3 || fs === 4, b = fs === 2 || fs === 3 || fs === 4;
+    switch (group) {
+      case "top": case "covered": case "holes": return !a ? fs : fs === 1 ? 0 : 2;
+      case "topB": case "coveredB": case "holesB": return !b ? fs : fs === 2 ? 0 : 1;
+      case "crossed": case "crossedA": case "crossedB": case "crossedAB": return 0;
+      case "back": case "backAB": return a ? fs : fs === 0 ? 1 : 4;
+      case "backB": case "backBA": return b ? fs : fs === 0 ? 2 : 3;
+      default: return fs;
+    }
   }
 
   /** Whether what a group holds is what lies on top, for a logical `foldState`. */
@@ -465,6 +488,7 @@ class Island {
       case "base": return true;
       case "top": case "covered": case "holes": return !a;
       case "topB": case "coveredB": case "holesB": return !b;
+      case "crossed": case "crossedA": case "crossedB": case "crossedAB": return !a && !b;
       case "back": return a;
       case "backAB": return a && fs !== 3;
       case "backB": return b;
@@ -572,7 +596,7 @@ class Stage {
 
   /** The height of whatever lies at a place, floor or water. */
   level(col, row, folded) {
-    const { island } = this, [x, z] = [Math.floor(col), Math.floor(row)], at = (c, r) => (isWet(island.floorAt(c, r, folded)) ? LEVEL : this.ground(c, folded, r));
+    const { island } = this, [x, z] = [Math.floor(col), Math.floor(row)], at = (c, r) => (isWet(island.floorAt(c, r, folded)) ? LEVEL : 0) + this.ground(c, folded, r);
     return mix(mix(at(x, z), at(Math.ceil(col), z), col - x), mix(at(x, Math.ceil(row)), at(Math.ceil(col), Math.ceil(row)), col - x), row - z);
   }
 
@@ -683,7 +707,7 @@ class Stage {
       const own = groups[name];
       if (own.gone) continue;
       if (floor) add(floor, own.model, { still: true });
-      if (sea) this.seas.push({ mesh: sea, model: own.model, side: name === "back" || (name === "base" && fold > 0.5) ? 1 : 0, still: true });
+      if (sea) this.seas.push({ mesh: sea, model: own.model, side: island.seaSide(name, foldState), still: true });
       if (cliff) add(cliff, multiply(own.model, translate(0, -TILE, 0), scale(1, own.cliff, 1), translate(0, TILE, 0)), { late: true, still: true });
       if (walls) {
         const model = multiply(own.model, scale(1, own.walls, 1));
@@ -1114,17 +1138,20 @@ class Stage {
       if (kind !== BOULDER && kind !== RAFT) continue;
       const below = (flags & 2) !== 0, fixed = (flags & 1) !== 0, was = this.#afloat[i];
       const wet = isWet(island.floorAt(Math.round(col), Math.round(row), folded || below)), x = col - half[0], z = row - half[1];
-      const own = (this.#afloat[i] = was ?? { at: null, sunk: wet ? 1 : 0, rolled: 0, speed: [0, 0], high: 0, top: null, lift: 0, pitch: 0, dipX: 0, dipZ: 0, rock: 1e9, rockLong: 1, rockX: 0, rockZ: 0, dredged: false, raft: kind === RAFT });
+      const own = (this.#afloat[i] = was ?? { at: null, sunk: wet ? 1 : 0, rolled: 0, speed: [0, 0], high: 0, top: null, bed: null, lift: 0, pitch: 0, dipX: 0, dipZ: 0, rock: 1e9, rockLong: 1, rockX: 0, rockZ: 0, dredged: false, raft: kind === RAFT });
       const go = own.at ? [col - own.at[0], row - own.at[1]] : [0, 0], step = Math.hypot(...go), moving = step > 0.0005 && step < 1.5;
       own.at = [col, row];
       const ease = this.still ? 1 : 1 - Math.exp(-ms / 110);
+      // Water on the back of a flap lies as much higher as that flap does, and so does all that floats on it.
+      const bed = below ? 0 : this.ground(col, folded, row);
+      own.bed = own.bed === null ? bed : own.bed + (bed - own.bed) * ease;
       if (own.raft) {
         for (const k of [0, 1]) own.speed[k] = mix(own.speed[k], moving ? go[k] / seconds : 0, ease);
         const bob = this.still ? 0 : 0.015 * Math.sin(time * 1.7 + i * 2.1) + 0.006 * Math.sin(time * 2.9 + i), rock = this.still ? 0 : spring(own.rock += ms, own.rockLong, 1.6);
         own.dipX = -own.rockX * rock;
         own.dipZ = own.rockZ * rock;
-        own.high = RAFT_LOW + bob;
-        own.top = DECK + bob;
+        own.high = RAFT_LOW + bob + own.bed;
+        own.top = DECK + bob + own.bed;
         own.pitch = this.still ? 0 : 0.014 * Math.sin(time * 1.3 + i * 2);
         if (rafts < RAFTS) this.rafts.set([x, z, ...own.speed.map((n) => clamp(n / 8, -1, 1))], rafts++ * 4);
         continue;
@@ -1149,9 +1176,8 @@ class Stage {
       if (moving) own.rolled += step * 0.11;
       own.moved = moving;
       own.lift = lift;
-      const ground = below ? 0 : this.ground(col, folded);
-      own.high = lift + mix(wet && moving ? LEVEL * 0.6 : ground, SUNK, own.sunk);
-      own.top = wet && own.sunk > 0.5 ? BOULDER_TOP : null;
+      own.high = lift + own.bed + mix(wet && moving ? LEVEL * 0.6 : 0, SUNK, own.sunk);
+      own.top = wet && own.sunk > 0.5 ? BOULDER_TOP + own.bed : null;
       if (own.sunk > 0.01 && rocks < ROCKS) this.rocks.set([x, z, 0.34, own.sunk], rocks++ * 4);
     }
   }
@@ -1222,7 +1248,7 @@ export class FoldedRenderer {
     this.#noise = this.#makeNoise();
     this.#shadow = this.#makeShadow();
     this.#cells = this.#texture(gl.RGBA8, 16, 12);
-    this.#chart = this.#texture(gl.R8, 16, 24, gl.NEAREST);
+    this.#chart = this.#texture(gl.R8, 16, 12 * FOLD_STATES, gl.NEAREST);
     this.#parts = Object.fromEntries(Object.entries(corners).map(([name, builder]) => {
       const uploaded = this.#upload(builder);
       if (builder.ranges) uploaded.ranges = builder.ranges;
@@ -1250,7 +1276,7 @@ export class FoldedRenderer {
     this.#cuts.clear();
     this.#bind(CHART, this.#chart);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 16, 24, gl.RED, gl.UNSIGNED_BYTE, this.stage.island.chart);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 16, 12 * FOLD_STATES, gl.RED, gl.UNSIGNED_BYTE, this.stage.island.chart);
   }
 
   /** What the overworld is drawn with too: the same canvas, programs, shadow map and picture. */

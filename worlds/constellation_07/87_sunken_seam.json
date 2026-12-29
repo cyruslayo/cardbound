@@ -1,0 +1,69 @@
+{
+  "numeral": "LXXXVII",
+  "slot": 86,
+  "sheet": 1,
+  "sanctuary": "Hall 5",
+  "title": "The Sunken Seam",
+  "idea": "Act 1: the Mason heaves the stones clear of the landing, A then B lays a ring canal, and the Wraith brakes the raft at the staging pier. Act 2: unwind both flaps top-first and stack B then A, so the crossing is dry floor and Vesper walks to the Exit.",
+  "epiphany": "The seam has to be laid both ways: once as water to reach the pier, and once, after everyone has stepped clear and both sheets are lifted, as the bridge from it.",
+  "front": [
+    "_________",
+    "_________",
+    "_________",
+    "________~",
+    "_______W~",
+    "______X_~",
+    "_________",
+    "_____CR__",
+    "____MBB.."
+  ],
+  "lands": [
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333",
+    "333333333"
+  ],
+  "fold": {
+    "side": "top",
+    "back": [
+      "____~~~~~",
+      "_____...~"
+    ],
+    "lands": [
+      "111111111",
+      "111111111"
+    ]
+  },
+  "fold_b": {
+    "side": "left",
+    "back": [
+      "___",
+      "___",
+      "~~~",
+      "~__",
+      "~_.",
+      "~_.",
+      "~__",
+      "~~~",
+      "___"
+    ],
+    "lands": [
+      "222",
+      "222",
+      "222",
+      "222",
+      "222",
+      "222",
+      "222",
+      "222",
+      "222"
+    ]
+  },
+  "ablations": ["fold", "second_hinge", "fold_order", "mason", "chain", "wraith", "braking", "rafts"],
+  "star": { "col": 17, "row": 20, "land": 3, "sheet": 1 }
+}

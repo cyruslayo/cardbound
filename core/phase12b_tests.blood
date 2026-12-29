@@ -1,0 +1,214 @@
+/// Phase 12B proofs: Reverse Hall 5 (The Sunken Seam) and its Option 2 dynamic causeway (`GRANT_HALL5_CAUSEWAY = 256`), Reverse Conch #12,
+/// `freed_halls & 16`, zero dead ends on both sheets, and lossless TP migration of every older Reverse.
+namespace cardbound.folded
+
+const HALL_5_SLOTS: (u32, u32) = (81, 87)
+
+/// An Atlas with Halls 4 and 5 put up and their stars bound, as the pack binds them.
+fn atlas_with_hall_5() -> Atlas {
+    let a = Atlas.begin()
+    let hall4 = a.sheets[1].world.cell(REVERSE_HALL4_CELL.0, REVERSE_HALL4_CELL.1)
+    let hall5 = a.sheets[1].world.cell(REVERSE_HALL5_CELL.0, REVERSE_HALL5_CELL.1)
+    let mark = a.sheets[1].world.mark()
+    assert a.sheets[1].world.ground[hall5] == VOID
+    assert a.sheets[1].world.raise(hall4) && a.sheets[1].world.raise(hall5)
+    assert a.sheets[1].world.ground[hall5] == SANCTUARY
+    for slot in 75..81u32 { assert a.sheets[1].bind(Star { at: hall4, room: slot, land: CITADEL }) }
+    for slot in HALL_5_SLOTS.0..HALL_5_SLOTS.1 { assert a.sheets[1].bind(Star { at: hall5, room: slot, land: SHOALS }) }
+    // Neither a hall that was put up nor its stars change what world this is.
+    assert a.sheets[1].world.mark() == mark
+    a
+}
+
+fn walks_to(a: Atlas, col: u64, row: u64) -> bool {
+    let j = a.sheets[1].clone()
+    j.world.way(j.place, j.world.glow(j.place), j.world.cell(col, row)).len() > 0
+}
+
+test "Phase 12B: Hall 5 causeway stays down until The Crossed Crease is freed, and then carries only Vesper" {
+    let a = atlas_with_hall_5()
+    a.sync_through()
+    assert !has(a.sheets[1].place.granted, GRANT_HALL5_CAUSEWAY)
+    assert !walks_to(a, REVERSE_HALL5_CELL.0, REVERSE_HALL5_CELL.1)
+    for slot in 75..80u32 { assert a.sheets[1].awaken(slot) }
+    a.sync_through()
+    assert a.through.freed_halls == 0 && !has(a.sheets[1].place.granted, GRANT_HALL5_CAUSEWAY)
+    for place in REVERSE_HALL5_CAUSEWAY { assert !a.sheets[1].world.is_raised(a.sheets[1].place, a.sheets[1].world.cell(place.0, place.1)) }
+
+    assert a.sheets[1].awaken(80)
+    a.sync_through()
+    assert a.through.freed_halls == 8 && has(a.sheets[1].place.granted, GRANT_HALL5_CAUSEWAY)
+    assert walks_to(a, REVERSE_HALL5_CELL.0, REVERSE_HALL5_CELL.1)
+    let light = a.sheets[1].world.glow(a.sheets[1].place)
+    for place in REVERSE_HALL5_CAUSEWAY {
+        let cell = a.sheets[1].world.cell(place.0, place.1)
+        assert a.sheets[1].world.ground[cell] == VOID
+        assert a.sheets[1].world.is_raised(a.sheets[1].place, cell) && a.sheets[1].world.allows(a.sheets[1].place, light, CARTOGRAPHER, cell)
+        assert !a.sheets[1].world.allows(a.sheets[1].place, light, PUSH_BLOCK, cell) && !a.sheets[1].world.allows(a.sheets[1].place, light, BOULDER, cell)
+    }
+
+    // The first five leave it bound, and the sixth sets it free.
+    for slot in HALL_5_SLOTS.0..HALL_5_SLOTS.1 - 1 { assert a.sheets[1].awaken(slot) }
+    a.sync_through()
+    assert a.through.freed_halls == 8
+    assert a.sheets[1].awaken(HALL_5_SLOTS.1 - 1)
+    a.sync_through()
+    assert a.through.freed_halls == 24 && a.through.freed_halls / 16 % 2 == 1
+}
+
+test "Phase 12B: twelve Reverse stars raise the Hall 5 causeway too, and eleven do not" {
+    let a = atlas_with_hall_5()
+    let hall1 = a.sheets[1].world.cell(REVERSE_HALL1_CELL.0, REVERSE_HALL1_CELL.1)
+    let hall2 = a.sheets[1].world.cell(REVERSE_HALL2_CELL.0, REVERSE_HALL2_CELL.1)
+    for slot in 57..63u32 { assert a.sheets[1].bind(Star { at: hall1, room: slot, land: SHOALS }) }
+    for slot in 63..69u32 { assert a.sheets[1].bind(Star { at: hall2, room: slot, land: CANYON }) }
+    for slot in 57..68u32 { assert a.sheets[1].awaken(slot) }
+    a.sync_through()
+    assert a.sheets[1].stars_awake() == 11 && !has(a.sheets[1].place.granted, GRANT_HALL5_CAUSEWAY)
+    assert !walks_to(a, REVERSE_HALL5_CELL.0, REVERSE_HALL5_CELL.1)
+    assert a.sheets[1].awaken(68)
+    a.sync_through()
+    assert a.sheets[1].stars_awake() == 12 && a.through.freed_halls / 8 % 2 == 0
+    assert has(a.sheets[1].place.granted, GRANT_HALL5_CAUSEWAY) && walks_to(a, REVERSE_HALL5_CELL.0, REVERSE_HALL5_CELL.1)
+}
+
+test "Phase 12B: Conch #12 is heard only from the causeway, and no Book-Turn comes down past the lock" {
+    let a = atlas_with_hall_5()
+    let w = a.sheets[1].world.clone()
+    let conch = w.cell(REVERSE_CONCH_12.0, REVERSE_CONCH_12.1)
+    assert w.ground[conch] == CONCH && w.conches.len() == 3 && w.conches[2].at == conch && w.conches[2].voice == 11
+    a.sync_through()
+    for dir in 0..4u8 {
+        let beside = w.next(conch, dir)
+        assert w.ground[beside] == VOID || w.ground[beside] == SANCTUARY
+        assert !walks_to(a, w.col(beside), w.row(beside))
+    }
+    // What lies under the hall on the Obverse is rock.
+    let ob = a.sheets[0].world.clone()
+    assert ob.ground[ob.cell(32 - REVERSE_HALL5_CELL.0, REVERSE_HALL5_CELL.1)] == WALL
+    for slot in 75..81u32 { assert a.sheets[1].awaken(slot) }
+    a.sync_through()
+    let spur = REVERSE_HALL5_CAUSEWAY[5]
+    assert walks_to(a, spur.0, spur.1)
+    // She comes down the causeway, turns off it to the east, and hears it there.
+    a.sheets[1].place.at = w.cell(17, 18)
+    a.sheets[1].shown = a.sheets[1].place.clone()
+    a.sheets[1].walk(SOUTH)
+    a.sheets[1].walk(EAST)
+    a.sheets[1].hurry()
+    assert a.sheets[1].place.at == w.cell(spur.0, spur.1) && a.sheets[1].heard[2]
+}
+
+test "Phase 12B: Obverse survey has zero dead ends" {
+    let w = obverse_world()
+    let found = w.survey(w.start(), 8000)
+    assert !found.cut_short && found.dead_ends == 0
+}
+
+test "Phase 12B: Reverse survey has zero dead ends, before and after the causeway rises" {
+    let w = reverse_world()
+    let found = w.survey(w.start(), 8000)
+    assert !found.cut_short && found.dead_ends == 0
+    let a = atlas_with_hall_5()
+    for slot in 75..81u32 { assert a.sheets[1].awaken(slot) }
+    a.sync_through()
+    let risen = a.sheets[1].world.survey(a.sheets[1].place, 8000)
+    assert !risen.cut_short && risen.dead_ends == 0
+}
+
+test "Phase 12B: every older Reverse TP save is taken up without loss" {
+    // As the 81 rooms of Phase 12A left it: both older conches heard, a room visited, and Vesper off the Spire.
+    let old = Journey.begin(phase_12a_reverse_world())
+    let hall4 = old.world.cell(REVERSE_HALL4_CELL.0, REVERSE_HALL4_CELL.1)
+    assert old.world.raise(hall4)
+    for slot in 75..81u32 { assert old.bind(Star { at: hall4, room: slot, land: CITADEL }) }
+    old.place.at = old.world.cell(21, 14)
+    old.heard[0] = true
+    old.heard[1] = true
+    old.visited[3] = true
+    let bytes = old.write()
+    let now = atlas_with_hall_5().sheets[1].clone()
+    assert now.read(bytes)
+    assert now.place.at == now.world.cell(21, 14)
+    assert now.heard.len() == 3 && now.heard[0] && now.heard[1] && !now.heard[2]
+    assert now.visited[3] && !now.visited[4]
+    // Every cloud that had parted stays parted.
+    for i in 0..old.world.area() { assert now.seen[i] || !old.seen[i] }
+
+    // Phase 11A's, which had one conch.
+    let first = Journey.begin(phase_11a_reverse_world())
+    first.heard[0] = true
+    let later = Journey.begin(reverse_world())
+    assert later.read(first.write()) && later.heard[0] && !later.heard[1] && !later.heard[2]
+
+    // And its own, with all three.
+    now.heard[2] = true
+    let again = atlas_with_hall_5().sheets[1].clone()
+    assert again.read(now.write()) && again.heard[2] && again.place.at == now.place.at
+    // No older Reverse is mistaken for an Obverse.
+    let obverse = Journey.begin(obverse_world())
+    assert !obverse.read(bytes)
+}
+
+// ---- The six rooms of Hall 5 ----
+
+const HALL_5_ROOMS: u64 = 6
+/// Hall 4 lies before it in the same pack.
+const HALL_5_FROM: u64 = 6
+const HALL_5_PARS: [u32; 6] = [16, 24, 10, 26, 11, 22]
+const HALL_5_DEAD: [u64; 6] = [0, 15, 0, 0, 0, 0]
+
+fn hall_5_file(i: u64) -> Vec<u8> {
+    let data = constellation_07()
+    let entry = read_pack(data).rooms[HALL_5_FROM + i]
+    data[entry.from..entry.from + entry.long].to_vec()
+}
+
+test "Phase 12B: all six rooms of Hall 5 have their Par and at most 15% dead ends" {
+    let pack = read_pack(constellation_07())
+    assert pack.fault == FAULT_NONE && pack.rooms.len() == HALL_5_FROM + HALL_5_ROOMS
+    for i in 0..HALL_5_ROOMS {
+        let slot = HALL_5_SLOTS.0 + i.to_u32()
+        assert pack.rooms[HALL_5_FROM + i].slot == slot && pack.stars[HALL_5_FROM + i].slot == slot && pack.stars[HALL_5_FROM + i].sheet == 1
+        let file = hall_5_file(i)
+        assert file[4] == VERSION_DUAL_FOLD
+        let .Some(room) = decode(file) else {
+            assert false
+            return
+        }
+        let report = room.explore(true, 200000)
+        assert report.solvable && !report.cut_short && report.unsteady == 0
+        assert report.min_moves == HALL_5_PARS[i] && report.dead_ends == HALL_5_DEAD[i]
+        assert report.states > 20 && report.states < 12000 && report.dead_ends * 100 <= report.states * 15
+    }
+}
+
+test "Phase 12B: no room of Hall 5 can be solved without any one of its laws, and The Sunken Seam needs both orders" {
+    let masks: [(u64, [u32; 9]); 6] = [
+        (0, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_NO_BA, LAW_CURRENTS, LAW_RAFTS, 0, 0, 0]),
+        (1, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_BA, LAW_MASON, LAW_BOULDERS, LAW_DREDGING, 0, 0, 0]),
+        (2, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_CURRENTS, LAW_RAFTS, 0, 0, 0, 0]),
+        (3, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_WRAITH, LAW_RAFTS, LAW_BRAKING, 0, 0, 0]),
+        (4, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_BA, LAW_MASON, LAW_CHAIN, LAW_CURRENTS, LAW_RAFTS, 0, 0]),
+        (5, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_NO_BA, LAW_MASON, LAW_CHAIN, LAW_WRAITH, LAW_RAFTS, LAW_BRAKING]),
+    ]
+    for entry in masks {
+        let file = hall_5_file(entry.0)
+        for bit_off in entry.1 {
+            if bit_off == 0 { continue }
+            assert verify_with_laws(file, 200000, ALL_LAWS_MASK - bit_off).status == UNSOLVABLE
+        }
+    }
+}
+
+test "Phase 12B: all seven packs bind 87 Shrines, and the sixth star of Hall 5 sets freed_halls bit 4" {
+    let h = torus_init(0)
+    let bound = torus_bind_pack(h, constellation_01()) + torus_bind_pack(h, constellation_02()) + torus_bind_pack(h, constellation_03()) + torus_bind_pack(h, constellation_04())
+        + torus_bind_pack(h, constellation_05()) + torus_bind_pack(h, constellation_06()) + torus_bind_pack(h, constellation_07())
+    assert bound + 12 == 87
+    let info: [f32; 8] = [0.0; 8]
+    for slot in HALL_5_SLOTS.0..HALL_5_SLOTS.1 - 1 { assert torus_awaken(h, slot) == 1 }
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 0.0
+    assert torus_awaken(h, HALL_5_SLOTS.1 - 1) == 1
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 16.0
+}

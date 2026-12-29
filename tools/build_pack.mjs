@@ -3,7 +3,7 @@
 // carry it.
 //
 //   node tools/build_pack.mjs constellation_02   build that one, then prove it with `blood test` (constellation_01, if none is named)
-//   node tools/build_pack.mjs --all              the same for every pack in web/packs/manifest.js
+//   node tools/build_pack.mjs --all              the same for every pack in web/packs/manifest.js, and write web/packs/pars.js, the Par of every slot
 //   node tools/build_pack.mjs --all --check      write nothing; fail if a pack is not what its drawings say, or a room fails that is not in quarantine
 //   node tools/build_pack.mjs --audit            the same, and tell of each room what every mechanic in it is worth
 //   node tools/build_pack.mjs --all --strict     the same as --check, and fail as long as anything is in quarantine
@@ -102,6 +102,28 @@ if (writeLedger) {
 }
 
 if (!ledgerOnly) {
+// ---- The Par of every room ----
+
+// What the referee found, by slot, for the game to praise by. A slot without a room, or a room without a Par, would shift or blank whatever comes after it.
+if (args.includes("--all")) {
+  const pars = Array.from({ length: Math.max(...bySlot.keys()) + 1 }, (_, slot) => bySlot.get(slot)?.par);
+  const gap = pars.findIndex((par) => !Number.isInteger(par) || par < 1);
+  if (gap >= 0) fail(`Slot ${gap} has no Par: the slots have to run from 0 to ${pars.length - 1} without a gap`);
+  const text = `// Made by tools/build_pack.mjs --all, and not to be changed by hand.
+
+/** The fewest moves for each room of the Atlas, by its slot, as \`folded_referee_deepen\` in cardbound.wasm finds them. A room that is not here has no par to beat. */
+export const ROOM_PARS = Object.freeze([${pars.join(", ")}]);
+`;
+  if (check) {
+    let there = "";
+    try { there = readFileSync(at("web/packs/pars.js"), "utf8").replaceAll("\r\n", "\n"); } catch { /* Not there at all. */ }
+    if (there !== text) fail("web/packs/pars.js is not what the referee says: run tools/build_pack.mjs --all");
+  } else {
+    writeFileSync(at("web/packs/pars.js"), text);
+  }
+  console.log(`pars.js: ${pars.length} Pars, slots 0 to ${pars.length - 1}`);
+}
+
 // ---- The packs ----
 
 for (const name of targetsNames) {

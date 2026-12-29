@@ -1,0 +1,71 @@
+{
+  "numeral": "LXXXII",
+  "slot": 81,
+  "sheet": 1,
+  "sanctuary": "Hall 5",
+  "title": "The Split Current",
+  "idea": "Stack B then A so the current runs through the crossing and carries the raft around the ring; step off at the quay, unwind top-first, and stack A then B so the same tile is a dry pier to the Exit.",
+  "epiphany": "One crossing tile is a running current under one order and a dry pier under the other: Vesper needs the current to bring her around, and the pier to carry her home.",
+  "front": [
+    "________",
+    "________",
+    "________",
+    "________",
+    "________",
+    "_______C",
+    "_____X_R",
+    "____.___",
+    "___~~~__"
+  ],
+  "lands": [
+    "33333333",
+    "33333333",
+    "33333333",
+    "33333333",
+    "33333333",
+    "33333333",
+    "33333333",
+    "33333333",
+    "33333333"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "__",
+      "__",
+      "__",
+      "v<",
+      "v_",
+      "v_",
+      "v.",
+      "v.",
+      ">>"
+    ],
+    "lands": [
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11"
+    ]
+  },
+  "fold_b": {
+    "side": "top",
+    "back": [
+      "____~~~~",
+      "__~____~",
+      "__~..._~"
+    ],
+    "lands": [
+      "22222222",
+      "22222222",
+      "22222222"
+    ]
+  },
+  "ablations": ["fold", "second_hinge", "fold_order", "currents", "rafts"],
+  "star": { "col": 17, "row": 20, "land": 3, "sheet": 1 }
+}
