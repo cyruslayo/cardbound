@@ -197,6 +197,13 @@ export class StoryMachine {
       }
     }
 
+    // Reverse Hall 8 micro-moment (rev20): his last word on two sheets.
+    if (roomId >= 99 && roomId <= 104) {
+      if ((events & DEEDS.FOLD) && (after[1] === 3 || after[1] === 4)) {
+        if (this.#commit("rev20", "orin", "One last crossing—fold both sheets true, and the atlas heals itself.", { inRoom: true, who: 0 })) return;
+      }
+    }
+
     // Reverse Hall 3 micro-moments (rev6-rev10, strictly <= 1 per room visit via #roomSpoke latch).
     if (roomId >= 69 && roomId <= 74) {
       if ((events & DEEDS.LAUNCH) && before?.state) {
@@ -400,5 +407,9 @@ export class StoryMachine {
   /** Said at the Spire of the Reverse, and not on the Obverse as those before it. */
   onSpineAwake() {
     this.#commit("rev19", "orin", "The unstitched vault yields; the spine lies open to the final hall.");
+  }
+  /** Said on the Reverse Spine, on coming up from the last room of Hall 8. */
+  onAtlasMended() {
+    this.#commit("rev21", "orin", "Both sheets hold as one—the folded atlas is whole at last.");
   }
 }

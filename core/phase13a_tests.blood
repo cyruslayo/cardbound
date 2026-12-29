@@ -1,5 +1,5 @@
 /// Phase 13A proofs: Reverse Hall 7 (The Unstitched Vault) and its Option 2 dynamic causeway (`GRANT_HALL7_CAUSEWAY = 1024`), `freed_halls & 64`, room in
-/// both fields for Hall 8, the end of the Spine that is kept free for it, and lossless TP migration of the 93-room Reverse.
+/// both fields for Hall 8, the end of the Spine that Phase 13B has claimed for it, and lossless TP migration of the 93-room Reverse.
 namespace cardbound.folded
 
 const HALL_7_SLOTS: (u32, u32) = (93, 99)
@@ -79,14 +79,14 @@ test "Phase 13A: nothing but its causeway comes beside Hall 7, and no Book-Turn 
     for place in REVERSE_HALL7_CAUSEWAY { assert w.ground[w.cell(place.0, place.1)] == VOID }
 }
 
-test "Phase 13A: the end of the Spine is kept free for Hall 8, with a straight way to it" {
+test "Phase 13A: the end of the Spine is still bare void until Hall 7 is freed, with a straight way to Hall 8" {
     let a = atlas_with_hall_7()
     for slot in 87..93u32 { assert a.sheets[1].awaken(slot) }
     a.sync_through()
     let w = a.sheets[1].world.clone()
     let hall = w.cell(REVERSE_HALL8_CELL.0, REVERSE_HALL8_CELL.1)
-    // It can not be raised before its time.
-    assert w.ground[hall] == VOID && !w.raise(hall)
+    // Phase 13B raises the hall here. It takes that one cell and no other.
+    assert w.ground[hall] == VOID && !w.raise(w.next(hall, NORTH)) && !w.raise(w.next(hall, SOUTH))
     // One straight line from open floor to the hall.
     let at = w.cell(14, 10)
     assert w.ground[at] == FLOOR
@@ -95,7 +95,7 @@ test "Phase 13A: the end of the Spine is kept free for Hall 8, with a straight w
         assert at == w.cell(place.0, place.1) && w.ground[at] == VOID && !w.is_raised(a.sheets[1].place, at)
         for side in [EAST, WEST] { assert w.ground[w.next(at, side)] == VOID && !w.is_raised(a.sheets[1].place, w.next(at, side)) }
     }
-    assert w.next(at, NORTH) == hall
+    assert w.next(at, NORTH) == hall && !has(a.sheets[1].place.granted, GRANT_HALL8_SPINE) && w.raise(hall) && w.ground[hall] == SANCTUARY
     for dir in [NORTH, EAST, WEST] { assert w.ground[w.next(hall, dir)] == VOID && !w.is_raised(a.sheets[1].place, w.next(hall, dir)) }
     let ob = obverse_world()
     assert ob.ground[ob.cell(32 - REVERSE_HALL8_CELL.0, REVERSE_HALL8_CELL.1)] == WALL

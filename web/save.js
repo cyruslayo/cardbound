@@ -46,6 +46,7 @@ export function blankSaveV2() {
     lines: true,
     fullSights: false,
     crisp: false,
+    seenFinale: false,
   };
 }
 
@@ -236,6 +237,8 @@ export function readSaveV2(storage = localStorage, obverseWorld = null, validVoi
         save.crisp = parsed.crisp === true;
         save.lines = parsed.lines !== false;
         save.fullSights = parsed.fullSights === true;
+        // Saves from before Phase 13B do not have it, and none of them can have Hall 8 freed.
+        save.seenFinale = parsed.seenFinale === true;
         for (const list of ["lore", "read"]) {
           if (Array.isArray(parsed[list])) save[list] = [...new Set(parsed[list].filter((v) => Number.isInteger(v) && v >= 0 && (!validVoices || validVoices(v))))];
         }
