@@ -190,6 +190,13 @@ export class StoryMachine {
       }
     }
 
+    // Reverse Hall 7 micro-moment (rev18): Orin again, the first time that both sheets lie on each other there.
+    if (roomId >= 93 && roomId <= 98) {
+      if ((events & DEEDS.FOLD) && (after[1] === 3 || after[1] === 4)) {
+        if (this.#commit("rev18", "orin", "Tide, light, and twin crease—here the atlas tests everything you know.", { inRoom: true, who: 0 })) return;
+      }
+    }
+
     // Reverse Hall 3 micro-moments (rev6-rev10, strictly <= 1 per room visit via #roomSpoke latch).
     if (roomId >= 69 && roomId <= 74) {
       if ((events & DEEDS.LAUNCH) && before?.state) {
@@ -389,5 +396,9 @@ export class StoryMachine {
   }
   onHall6Freed() {
     this.#commit("rev17", "orin", "The confluence cairn burns clear—twin beams meet where the waters divide.");
+  }
+  /** Said at the Spire of the Reverse, and not on the Obverse as those before it. */
+  onSpineAwake() {
+    this.#commit("rev19", "orin", "The unstitched vault yields; the spine lies open to the final hall.");
   }
 }

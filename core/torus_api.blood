@@ -528,7 +528,7 @@ pub fn torus_read_finale(handle: u64, mut out: [f32]) -> u32 {
 ///   4 target_col (`(32 - col) % 32`)
 ///   5 target_row (`row`)
 ///   6 pin_flags (Bit 0: Light Eyelet pierced from Obverse -> Reverse)
-///   7 freed_halls (Bit 0: Reverse Hall 1 The Loosed River cleared)
+///   7 freed_halls (a bit for each Reverse Hall that is cleared: bit 0 is Hall 1 The Loosed River, bit 6 Hall 7 The Unstitched Vault, and bit 7 is for Hall 8)
 @export("torus_sheet_info")
 pub fn torus_sheet_info(handle: u64, mut out: [f32]) -> u32 {
     if out.len() < TORUS_SHEET_INFO_LEN { return 0 }

@@ -1,0 +1,81 @@
+{
+  "numeral": "XCVII",
+  "slot": 96,
+  "sheet": 1,
+  "title": "The Sunken Aperture",
+  "sanctuary": "Hall 7",
+  "idea": "The top page first and the right page over it, or the footing stays under the crease.",
+  "epiphany": "The overlap is a well. Laid the right way round it holds a boulder that can be raised for a step; laid the other way it only holds the boulder.",
+  "front": [
+    "____________",
+    "____________",
+    "############",
+    "############",
+    "#.##q#####__",
+    "#!~~OM.###__",
+    "#C##X#.B##__",
+    "##w~~~~R##__"
+  ],
+  "lands": [
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "##",
+      "##",
+      "##",
+      ".#",
+      ".#",
+      ".#",
+      ".#",
+      "##"
+    ],
+    "lands": 1
+  },
+  "fold_b": {
+    "side": "top",
+    "back": [
+      "############",
+      "#...~...####"
+    ],
+    "lands": 2
+  },
+  "lamps": [
+    {
+      "at": [
+        6,
+        5
+      ],
+      "colour": "crimson",
+      "way": "west"
+    }
+  ],
+  "ablations": [
+    "fold",
+    "second_hinge",
+    "fold_order",
+    "mason",
+    "wraith",
+    "boulders",
+    "dredging",
+    "rafts",
+    "braking",
+    "crimson"
+  ],
+  "allowed_dead_ends": 132,
+  "dead_end_note": "Raising the footing while the pages lie the other way round leaves the boulder on the crease, and it pins both pages in the order that has no road.",
+  "star": {
+    "col": 18,
+    "row": 5,
+    "land": 0,
+    "sheet": 1
+  }
+}

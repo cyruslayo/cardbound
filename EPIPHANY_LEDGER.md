@@ -2,7 +2,7 @@
 
 # Cardbound: The Folded Atlas — Epiphany Ledger
 
-- **Total Rooms:** 93 (93 clean / 0 quarantined)
+- **Total Rooms:** 99 (99 clean / 0 quarantined)
 
 | Numeral | Title | Sheet/Sanctuary | Companions | Mechanics | Par | States | Dead Ends | Epiphany / Core Idea | Status |
 | --- | --- | --- | --- | --- | --- | ---: | ---: | --- | --- |
@@ -99,3 +99,9 @@
 | XCI | The Asymmetric Twin | Reverse / Hall 6 | Vesper, Mason | fold, second_hinge, mason, echo, fold_order | 14 | 223 | 6 (2.7%) | A twin that is stopped once is a twin out of step, and out of step is where the plate is. | CLEAN |
 | XCII | The Chasm Catch | Reverse / Hall 6 | Vesper, Wraith | fold, second_hinge, wraith, emerald, violet, fold_order | 25 | 148 | 5 (3.4%) | Nobody lands on the islet alone. A friend on the last tile makes the one before it a place to stand. | CLEAN |
 | XCIII | The Twin Lamps | Reverse / Hall 6 | Vesper, Mason, Wraith | fold, second_hinge, mason, wraith, emerald, violet, silver, fold_order | 34 | 1362 | 156 (11.5%) | One crossing, two roads: the sheet that is laid last says which way it may be walked, so the way home has to be folded in the other order. | CLEAN |
+| XCIV | The Submerged Prism | Reverse / Hall 7 | Vesper, Mason | fold, second_hinge, mason, crimson, prisms, boulders, fold_order | 23 | 1188 | 0 (0.0%) | The canal gives up two boulders: one to walk on, and one to stand on where the two sheets meet. The prism is only there for the gate. | CLEAN |
+| XCV | The Phased Canal | Reverse / Hall 7 | Vesper, Wraith | fold, second_hinge, wraith, emerald, rafts, fold_order | 14 | 1905 | 14 (0.7%) | A wall under the emerald lamp is water to a raft. Stop her inside the light, and let the sheets lay the rest of the canal. | CLEAN |
+| XCVI | The Living Shadow | Reverse / Hall 7 | Vesper, Wraith | fold, second_hinge, wraith, gold, echo, rafts, fold_order | 24 | 2579 | 0 (0.0%) | The shadow opens the door, but only once it is out of step: the wall that stops one of the two is worth more than the floor. | CLEAN |
+| XCVII | The Sunken Aperture | Reverse / Hall 7 | Vesper, Mason, Wraith | fold, second_hinge, mason, wraith, crimson, boulders, rafts, fold_order | 22 | 1344 | 132 (9.8%) | The overlap is a well. Laid the right way round it holds a boulder that can be raised for a step; laid the other way it only holds the boulder. | CLEAN |
+| XCVIII | The Thrown Pier | Reverse / Hall 7 | Vesper, Mason, Wraith | fold, second_hinge, mason, wraith, violet, silver, boulders, currents, rafts, fold_order | 23 | 5757 | 191 (3.3%) | One raft has to serve two people: stop it where she can leave it, then let the river take it on, empty, to the one who needs it next. | CLEAN |
+| XCIX | The Unstitched Vault | Reverse / Hall 7 | Vesper, Mason, Wraith | fold, second_hinge, mason, wraith, emerald, prisms, rafts, fold_order | 28 | 6539 | 0 (0.0%) | The vault is sewn twice. The order that lets her in is not the order that lets her out, so everything has to be unpicked in between. | CLEAN |

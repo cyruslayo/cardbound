@@ -1,0 +1,83 @@
+{
+  "numeral": "XCV",
+  "slot": 94,
+  "sheet": 1,
+  "title": "The Phased Canal",
+  "sanctuary": "Hall 7",
+  "idea": "The lower page first, the right page over it: only that corner is water.",
+  "epiphany": "A wall under the emerald lamp is water to a raft. Stop her inside the light, and let the sheets lay the rest of the canal.",
+  "front": [
+    "#####.#####",
+    "##X#~#~##..",
+    "##~.~W###..",
+    "C.##~######",
+    "R~~~~~#####",
+    "___________",
+    "___________"
+  ],
+  "lands": [
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "##",
+      "~#",
+      "~#",
+      "~#",
+      "~#",
+      "##",
+      "__"
+    ],
+    "lands": 1
+  },
+  "fold_b": {
+    "side": "bottom",
+    "back": [
+      "##~##@#####",
+      "##~#~~~####"
+    ],
+    "lands": 2
+  },
+  "lamps": [
+    {
+      "at": [
+        3,
+        2
+      ],
+      "colour": "emerald",
+      "way": "south"
+    },
+    {
+      "at": [
+        5,
+        0
+      ],
+      "colour": "emerald",
+      "way": "south"
+    }
+  ],
+  "ablations": [
+    "fold",
+    "second_hinge",
+    "fold_order",
+    "wraith",
+    "rafts",
+    "braking",
+    "emerald"
+  ],
+  "allowed_dead_ends": 14,
+  "dead_end_note": "The Wraith can be shut in the pool above the crease by lifting the lower page. If the raft then leaves the bend, nobody is left who could stop it there again.",
+  "star": {
+    "col": 18,
+    "row": 5,
+    "land": 0,
+    "sheet": 1
+  }
+}
