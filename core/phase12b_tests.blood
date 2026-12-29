@@ -166,7 +166,7 @@ fn hall_5_file(i: u64) -> Vec<u8> {
 
 test "Phase 12B: all six rooms of Hall 5 have their Par and at most 15% dead ends" {
     let pack = read_pack(constellation_07())
-    assert pack.fault == FAULT_NONE && pack.rooms.len() == HALL_5_FROM + HALL_5_ROOMS
+    assert pack.fault == FAULT_NONE && pack.rooms.len() >= HALL_5_FROM + HALL_5_ROOMS
     for i in 0..HALL_5_ROOMS {
         let slot = HALL_5_SLOTS.0 + i.to_u32()
         assert pack.rooms[HALL_5_FROM + i].slot == slot && pack.stars[HALL_5_FROM + i].slot == slot && pack.stars[HALL_5_FROM + i].sheet == 1
@@ -201,11 +201,11 @@ test "Phase 12B: no room of Hall 5 can be solved without any one of its laws, an
     }
 }
 
-test "Phase 12B: all seven packs bind 87 Shrines, and the sixth star of Hall 5 sets freed_halls bit 4" {
+test "Phase 12B: all seven packs bind 93 Shrines, and the sixth star of Hall 5 sets freed_halls bit 4" {
     let h = torus_init(0)
     let bound = torus_bind_pack(h, constellation_01()) + torus_bind_pack(h, constellation_02()) + torus_bind_pack(h, constellation_03()) + torus_bind_pack(h, constellation_04())
         + torus_bind_pack(h, constellation_05()) + torus_bind_pack(h, constellation_06()) + torus_bind_pack(h, constellation_07())
-    assert bound + 12 == 87
+    assert bound + 12 == 93
     let info: [f32; 8] = [0.0; 8]
     for slot in HALL_5_SLOTS.0..HALL_5_SLOTS.1 - 1 { assert torus_awaken(h, slot) == 1 }
     assert torus_sheet_info(h, mut info) == 8 && info[7] == 0.0

@@ -1,0 +1,71 @@
+{
+  "numeral": "XCII",
+  "slot": 91,
+  "sheet": 1,
+  "sanctuary": "Hall 6",
+  "title": "The Chasm Catch",
+  "idea": "The Wraith takes the last tile of the violet lane. A then B brings Vesper round to the brink, the lamp throws her over the Void, and the Wraith stops her on the islet; there she peels B off again, and emerald falls on the wall beneath it.",
+  "epiphany": "Nobody lands on the islet alone. A friend on the last tile makes the one before it a place to stand.",
+  "front": [
+    "____W__.____",
+    "____..____..",
+    "_____..___._",
+    "____C_._X_._",
+    "______.#.___",
+    "____________",
+    "____________",
+    "____________"
+  ],
+  "lands": [
+    "222222222222",
+    "222222222222",
+    "222222222222",
+    "222222222222",
+    "222222222222",
+    "222222222222",
+    "222222222222",
+    "222222222222"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "__",
+      "__",
+      "__",
+      "_.",
+      "_@",
+      "__",
+      "__",
+      "__"
+    ],
+    "lands": [
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11",
+      "11"
+    ]
+  },
+  "fold_b": {
+    "side": "bottom",
+    "back": [
+      "___.______._",
+      "___........_"
+    ],
+    "lands": [
+      "333333333333",
+      "333333333333"
+    ]
+  },
+  "lamps": [
+    { "at": [11, 1], "colour": "violet", "way": "west" },
+    { "at": [7, 0], "colour": "emerald", "way": "south" }
+  ],
+  "ablations": ["fold", "second_hinge", "fold_order", "violet", "emerald", "wraith"],
+  "allowed_dead_ends": 5,
+  "dead_end_note": "Whoever flies before the Wraith is in place takes the last tile, and shuts the Wraith out of it: one mistake, seen at once, in each of the five ways that the sheets can lie.",
+  "star": { "col": 26, "row": 6, "land": 1, "sheet": 1 }
+}

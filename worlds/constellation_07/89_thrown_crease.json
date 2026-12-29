@@ -1,0 +1,56 @@
+{
+  "numeral": "LXXXIX",
+  "slot": 88,
+  "sheet": 1,
+  "sanctuary": "Hall 6",
+  "title": "The Thrown Crease",
+  "idea": "Vesper pushes a silver pane off the bottom sheet to the brink, lays A so that the violet lamp throws it into a framed pocket on the far side, and changes places across it; B, laid last, is the road home.",
+  "epiphany": "The mirror goes over the chasm first, and she goes after it: the pane has to be thrown away before it can carry anybody.",
+  "front": [
+    "X._.#_______",
+    "___.________",
+    "___|________",
+    "_C..________",
+    "____________"
+  ],
+  "lands": [
+    "333333333333",
+    "333333333333",
+    "333333333333",
+    "333333333333",
+    "333333333333"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "_.@.",
+      "@@@@",
+      "____",
+      "____",
+      "____"
+    ],
+    "lands": [
+      "1111",
+      "1111",
+      "1111",
+      "1111",
+      "1111"
+    ]
+  },
+  "fold_b": {
+    "side": "bottom",
+    "back": [
+      ".______.____",
+      "........____"
+    ],
+    "lands": [
+      "222222222222",
+      "222222222222"
+    ]
+  },
+  "lamps": [
+    { "at": [1, 0], "colour": "violet", "way": "east" }
+  ],
+  "ablations": ["fold", "second_hinge", "fold_order", "violet", "silver"],
+  "star": { "col": 26, "row": 6, "land": 1, "sheet": 1 }
+}

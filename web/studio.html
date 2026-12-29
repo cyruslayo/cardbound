@@ -260,23 +260,23 @@
   <div id="trouble" hidden><div><h2>The Studio did not open</h2><p id="reason">One of its files did not arrive. Check that the local server is running, then reload the page.</p><p><a class="button" href="./">To the Atlas</a></p></div></div>
   <!-- The same number as in index.html, so that a browser never mixes old scripts with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=53",
-    "./draft.js": "./draft.js?v=53",
-    "./feel.js": "./feel.js?v=53",
-    "./fold_file.js": "./fold_file.js?v=53",
-    "./gl_animator.js": "./gl_animator.js?v=53",
-    "./gl_camera.js": "./gl_camera.js?v=53",
-    "./gl_folded.js": "./gl_folded.js?v=53",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=53",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=53",
-    "./gl_gltf.js": "./gl_gltf.js?v=53",
-    "./gl_math.js": "./gl_math.js?v=53",
-    "./gl_meshes.js": "./gl_meshes.js?v=53",
-    "./gl_shaders.js": "./gl_shaders.js?v=53",
-    "./packs/manifest.js": "./packs/manifest.js?v=53",
-    "./packs/pars.js": "./packs/pars.js?v=53",
-    "./room_play.js": "./room_play.js?v=53",
-    "./studio_icons.js": "./studio_icons.js?v=53"
+    "./audio.js": "./audio.js?v=54",
+    "./draft.js": "./draft.js?v=54",
+    "./feel.js": "./feel.js?v=54",
+    "./fold_file.js": "./fold_file.js?v=54",
+    "./gl_animator.js": "./gl_animator.js?v=54",
+    "./gl_camera.js": "./gl_camera.js?v=54",
+    "./gl_folded.js": "./gl_folded.js?v=54",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=54",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=54",
+    "./gl_gltf.js": "./gl_gltf.js?v=54",
+    "./gl_math.js": "./gl_math.js?v=54",
+    "./gl_meshes.js": "./gl_meshes.js?v=54",
+    "./gl_shaders.js": "./gl_shaders.js?v=54",
+    "./packs/manifest.js": "./packs/manifest.js?v=54",
+    "./packs/pars.js": "./packs/pars.js?v=54",
+    "./room_play.js": "./room_play.js?v=54",
+    "./studio_icons.js": "./studio_icons.js?v=54"
   } }</script>
   <script>
     // If a script does not arrive, start over, a few times and a little later each time. A browser remembers which script failed for as long as the page is open, so asking for it again from here does not help. Nothing has begun by then, so nothing is lost.
@@ -294,6 +294,6 @@
     }
     function arrived() { try { sessionStorage.removeItem(TRIES); } catch { /* Then there was no count either. */ } }
   </script>
-  <script type="module" src="./studio.js?v=53" onload="arrived()" onerror="again()"></script>
+  <script type="module" src="./studio.js?v=54" onload="arrived()" onerror="again()"></script>
 </body>
 </html>

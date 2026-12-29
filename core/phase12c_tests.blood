@@ -119,3 +119,64 @@ test "Phase 12C: the TP save of the 87-room Reverse is taken up without loss" {
     let back = Journey.begin(reverse_world())
     assert back.read(now.write())
 }
+
+// ---- The six rooms of Hall 6 ----
+
+const HALL_6_ROOMS: u64 = 6
+/// Halls 4 and 5 lie before it in the same pack.
+const HALL_6_FROM: u64 = 12
+const HALL_6_PARS: [u32; 6] = [18, 19, 36, 14, 25, 34]
+const HALL_6_DEAD: [u64; 6] = [0, 0, 0, 6, 5, 156]
+
+fn hall_6_file(i: u64) -> Vec<u8> {
+    let data = constellation_07()
+    let entry = read_pack(data).rooms[HALL_6_FROM + i]
+    data[entry.from..entry.from + entry.long].to_vec()
+}
+
+test "Phase 12C: all six rooms of Hall 6 have their Par and at most 15% dead ends" {
+    let pack = read_pack(constellation_07())
+    assert pack.fault == FAULT_NONE && pack.rooms.len() == HALL_6_FROM + HALL_6_ROOMS
+    for i in 0..HALL_6_ROOMS {
+        let slot = HALL_6_SLOTS.0 + i.to_u32()
+        assert pack.rooms[HALL_6_FROM + i].slot == slot && pack.stars[HALL_6_FROM + i].slot == slot && pack.stars[HALL_6_FROM + i].sheet == 1
+        let file = hall_6_file(i)
+        assert file[4] == VERSION_DUAL_FOLD
+        let .Some(room) = decode(file) else {
+            assert false
+            return
+        }
+        let report = room.explore(true, 200000)
+        assert report.solvable && !report.cut_short && report.unsteady == 0
+        assert report.min_moves == HALL_6_PARS[i] && report.dead_ends == HALL_6_DEAD[i]
+        assert report.states > 20 && report.states < 12000 && report.dead_ends * 100 <= report.states * 15
+    }
+}
+
+test "Phase 12C: no room of Hall 6 can be solved without any one of its laws, and The Twin Lamps needs both orders" {
+    let masks: [(u64, [u32; 11]); 6] = [
+        (0, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_GOLD, LAW_EMERALD, 0, 0, 0, 0, 0, 0]),
+        (1, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_VIOLET, LAW_SILVER, 0, 0, 0, 0, 0, 0]),
+        (2, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_CRIMSON, LAW_EMERALD, LAW_PRISMS, 0, 0, 0, 0, 0]),
+        (3, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_ECHO, LAW_DESYNC, LAW_MASON, LAW_CHAIN, 0, 0, 0, 0]),
+        (4, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_VIOLET, LAW_EMERALD, LAW_WRAITH, 0, 0, 0, 0, 0]),
+        (5, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_NO_BA, LAW_MASON, LAW_CHAIN, LAW_WRAITH, LAW_VIOLET, LAW_EMERALD, LAW_SILVER, 0]),
+    ]
+    for entry in masks {
+        let file = hall_6_file(entry.0)
+        for bit_off in entry.1 {
+            if bit_off == 0 { continue }
+            assert verify_with_laws(file, 200000, ALL_LAWS_MASK - bit_off).status == UNSOLVABLE
+        }
+    }
+}
+
+test "Phase 12C: the sixth star of Hall 6 sets freed_halls bit 5, and five do not" {
+    let h = torus_init(0)
+    assert torus_bind_pack(h, constellation_07()) == 18
+    let info: [f32; 8] = [0.0; 8]
+    for slot in HALL_6_SLOTS.0..HALL_6_SLOTS.1 - 1 { assert torus_awaken(h, slot) == 1 }
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 0.0
+    assert torus_awaken(h, HALL_6_SLOTS.1 - 1) == 1
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 32.0
+}

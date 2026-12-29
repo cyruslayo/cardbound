@@ -1337,3 +1337,29 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 | Open Map | `1920×1080` | `0.00 ms` | `0.00 ms` | `0` / `0` |
 
   One 12B block of Dawn at 1080p came to `16.60 ms`, over the `16.42 ms` wished for, and two of `main` came to more. A first run that waited only 2.5 s after loading gave `18.23 / 32.19` for `main` and `18.99 / 21.19` for 12B, and is not in the table. Other programs were running.
+
+## Phase 12C — Reverse Hall 6 (*The Twin Lamps*, `LXXXVIII`–`XCIII`) & Confluence Cairn State 2 (`?v=54`)
+
+- **Sizes:** `web/cardbound.wasm` `559,232 B`; `constellation_07.foldpack` `2,985 B` (18 rooms, `LXXVI`–`XCIII`, slots `75`–`92`, `sheet: 1`, `PACK v4`). `constellation_01`–`06.foldpack`, every older room and `core/folded_*.blood` are unchanged.
+- **Way in:** `GRANT_HALL6_CAUSEWAY = 512`, hall at `(26, 6)` on the Reverse, up with `freed_halls & 16` or 15 Reverse stars, for Vesper only. `freed_halls & 32` puts the Confluence Cairn (`MENDING_LANDMARKS[5]`) in State 2.
+- **Title of the pack:** a title has 40 bytes at most, so it is `Reverse Halls 4-6: Crease, Seam & Lamps`, with a hyphen.
+- **Fixed on the way:** beams and flaps of the upper sheet where two flaps lie on each other; Conch #12's letter stayed open over a room entered from the drawer; `celebrate()` can make Blood's memory grow, so the frame that wins a room must read the state again (`Cannot perform Construct on a detached ArrayBuffer`).
+- **What to know when drawing with lamps and two flaps:** a lamp needs floor under it. Emerald goes through `#`, so a sheet that is to shut emerald off needs `@`. Violet throws a thing only from a brink. A throw stops at a stone or a companion, but one can see (and reflect) past both: a bolted stone behind the catcher keeps things from flying on (XCIII). All plates *in sight* must be weighed, so a sheet can open a gate by covering plates that nobody can reach. Hall 6 has nothing on its sheets but floor, `#` and `@`; every plate, gate, lamp, pane and stone is on the front. The Echo goes when a sheet is folded.
+- **After a room** the list of its Sanctuary is open and has the keyboard: a test must press Escape before `T`.
+- **Live isolated Edge D3D11 QA:** an 87-room save made on `main` @ `9abc2df` is taken up unchanged; lock copy on Map and Drawer, and both ways of unlocking during a session; all six rooms at exact Par with real keys (`winKind: 1`, `★ Par`); `rev16` and `rev17` once each; `studio.html` has 94 options and shows every declared law of LXXXVIII, XCI and XCIII REQUIRED. `0` errors there and in Classic.
+- **Proof gate:** `BLOOD_NO_VERDICT_CACHE=1 blood test --timeout=120` passed `596/596`. `Recovery 1: nothing is lost with the causeways up, and the seals off` took `117 s` of its `120 s`.
+
+**Interleaved UHD 620 timer A/B** (`main` @ `9abc2df` against 12C, Crisp, `main -> 12C -> main -> 12C`, at least 30 warm-up + 60 non-disjoint frames a block, medians, same save):
+
+| Scene | Resolution | `main` | 12C | Draws (`main` / 12C) |
+| --- | --- | --- | --- | --- |
+| Obverse Dawn (+ all six landmarks State 2) | `1280×800` | `14.86 / 14.93 / 13.11 ms` | `14.00 / 15.21 / 15.92 ms` | `227`–`228` / same |
+| Obverse Dawn (+ all six landmarks State 2) | `1920×1080` | `15.97 / 17.15 / 18.04 ms` | `18.30 / 16.87 / 14.76 ms` | `248`–`250` / same |
+| Reverse Spire | `1280×800` | `8.32 / 7.64 ms` | `7.05 / 7.31 ms` | `101` / `104` |
+| Reverse Spire | `1920×1080` | `9.25 / 7.34 ms` | `10.99 / 7.58 ms` | `108` / `111` |
+| `LXXXVII` idle | `1920×1080` | `7.13 / 7.21 ms` | `8.27 / 7.41 ms` | `39` / `39` |
+| `XCIII` idle | `1920×1080` | — | `9.65 / 8.73 ms` | — / `82` |
+| `XCIII`, heaving and folding | `1920×1080` | — | `12.25 / 12.21 ms` | — / `82`–`121` |
+| Open Map | both | `0.00 ms` | `0.00 ms` | `0` / `0` |
+
+  Crisp draws fewer pixels than the window has at 1080p (`1536×864` on the Atlas, `1632×918` in a room). Blocks of the same build differ by up to 3.6 ms. The first number of each Dawn row is from an earlier run; its second round is left out, as she stood on the Reverse by then. The two builds can not be told apart at Dawn.

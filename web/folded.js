@@ -1326,11 +1326,15 @@ async function start() {
     overlayKey = "";
     pace.wide = false;
     pace.tick(ms);
-    const state = play.tick(ms * glimpse.rate);
+    let state = play.tick(ms * glimpse.rate);
     play.renderer.stage.obeliskClaimed = Boolean(save.secrets[current]);
     document.body.classList.toggle("solving", !won && !passage && !vault && ui.book.hidden && ui.drawer.hidden);
     showState(state);
-    if (state[5] === 1 && !state[10] && !won) celebrate(state);
+    if (state[5] === 1 && !state[10] && !won) {
+      celebrate(state);
+      // Waking a star and saving can make Blood's memory grow, and that breaks every older view of it.
+      state = play.readState();
+    }
     play.draw(ms, clock, isCalm(), state);
     updateBadges(state);
     requestAnimationFrame(frame);

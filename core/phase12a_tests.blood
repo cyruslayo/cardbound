@@ -105,11 +105,11 @@ fn hall_4_room(i: u64) -> Room {
     room
 }
 
-test "Phase 12A: Constellation 07 (PACK v4, Halls 4 and 5) is intact and all six rooms of Hall 4 match Par, dead ends, and ablations" {
+test "Phase 12A: Constellation 07 (PACK v4, Halls 4 to 6) is intact and all six rooms of Hall 4 match Par, dead ends, and ablations" {
     let data = constellation_07()
     let pack = read_pack(data)
     assert data[4] == 4
-    assert pack.fault == FAULT_NONE && pack.title == "Reverse Halls 4-6: Crease, Seam & Lamps" && pack.rooms.len() == 12 && pack.stars.len() == 12
+    assert pack.fault == FAULT_NONE && pack.title == "Reverse Halls 4-6: Crease, Seam & Lamps" && pack.rooms.len() == 18 && pack.stars.len() == 18
     let files: Vec<Vec<u8>> = []
     let slots: Vec<u32> = []
     for i in 0..pack.rooms.len() {
@@ -119,7 +119,7 @@ test "Phase 12A: Constellation 07 (PACK v4, Halls 4 and 5) is intact and all six
         assert file[4] == VERSION_DUAL_FOLD
         files.push(file)
         slots.push(pack.rooms[i].slot)
-        // Hall 5 has its own proofs, in `phase12b_tests.blood`.
+        // Halls 5 and 6 have their own proofs, in `phase12b_tests.blood` and `phase12c_tests.blood`.
         if i >= HALL_4_ROOMS { continue }
         let report = hall_4_room(i).explore(true, 200000)
         assert report.solvable && !report.cut_short && report.unsteady == 0
@@ -146,7 +146,7 @@ test "Phase 12A: Constellation 07 (PACK v4, Halls 4 and 5) is intact and all six
     }
 }
 
-test "Phase 12A: all 7 constellations bind 87 total Shrines and freeing Hall 4 sets freed_halls bit 3" {
+test "Phase 12A: all 7 constellations bind 93 total Shrines and freeing Hall 4 sets freed_halls bit 3" {
     let h = torus_init(0)
     assert torus_bind_pack(h, constellation_01()) == 8
     assert torus_bind_pack(h, constellation_02()) == 10
@@ -154,7 +154,7 @@ test "Phase 12A: all 7 constellations bind 87 total Shrines and freeing Hall 4 s
     assert torus_bind_pack(h, constellation_04()) == 12
     assert torus_bind_pack(h, constellation_05()) == 12
     assert torus_bind_pack(h, constellation_06()) == 12
-    assert torus_bind_pack(h, constellation_07()) == 12
+    assert torus_bind_pack(h, constellation_07()) == 18
 
     let info: [f32; 8] = [0.0; 8]
     for slot in 75..80u32 { assert torus_awaken(h, slot) == 1 }
