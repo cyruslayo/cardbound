@@ -9,7 +9,7 @@ import { Camera } from "./gl_camera.js";
 import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
 import { loadGlb } from "./gl_gltf.js";
 import { apply } from "./gl_math.js";
-import { ASKING, CAST, CHOOSE, CYCLE, FOLD, FOLD_B, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
+import { ASKING, CAST, CHOOSE, CYCLE, FOLD, FOLD_B, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, fetchPack, nameLands, wakeBlood } from "./room_play.js";
 import { PACKS, roman } from "./packs/manifest.js";
 import { FLOORS, LANDS, THINGS } from "./studio_icons.js";
 
@@ -38,7 +38,7 @@ async function start() {
   const foley = new Foley(playFolded, Meadow), camera = new Camera();
   const soundMode = ["full", "foley", "muted"].includes(game.sound) ? game.sound : (game.muted === true ? "muted" : "full");
   foley.setMode(soundMode);
-  const [heart, files, ...packs] = await Promise.all([wakeBlood(), fetchModels(FOLDED_MODELS, loadGlb, version), ...PACKS.map((name) => fetch(`./packs/${name}.foldpack${version}`).then((response) => (response.ok ? response.arrayBuffer() : null)).then((data) => data && new Uint8Array(data)).catch(() => null))]);
+  const [heart, files, ...packs] = await Promise.all([wakeBlood(), fetchModels(FOLDED_MODELS, loadGlb, version), ...PACKS.map((name) => fetchPack(name, version))]);
   const { blood, give } = heart, parts = readFoldedParts(files), play = new RoomPlay({ ...heart, foley, camera, canvas }), links = codes(heart), pace = new Pace(canvas);
   play.renderer = new FoldedRenderer(canvas, parts);
   const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map((element) => [element.id, element]));

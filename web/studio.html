@@ -260,23 +260,39 @@
   <div id="trouble" hidden><div><h2>The Studio did not open</h2><p id="reason">One of its files did not arrive. Check that the local server is running, then reload the page.</p><p><a class="button" href="./">To the Atlas</a></p></div></div>
   <!-- The same number as in index.html, so that a browser never mixes old scripts with new ones. -->
   <script type="importmap">{ "imports": {
-    "./audio.js": "./audio.js?v=51",
-    "./draft.js": "./draft.js?v=51",
-    "./feel.js": "./feel.js?v=51",
-    "./fold_file.js": "./fold_file.js?v=51",
-    "./gl_animator.js": "./gl_animator.js?v=51",
-    "./gl_camera.js": "./gl_camera.js?v=51",
-    "./gl_folded.js": "./gl_folded.js?v=51",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=51",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=51",
-    "./gl_gltf.js": "./gl_gltf.js?v=51",
-    "./gl_math.js": "./gl_math.js?v=51",
-    "./gl_meshes.js": "./gl_meshes.js?v=51",
-    "./gl_shaders.js": "./gl_shaders.js?v=51",
-    "./packs/manifest.js": "./packs/manifest.js?v=51",
-    "./room_play.js": "./room_play.js?v=51",
-    "./studio_icons.js": "./studio_icons.js?v=51"
+    "./audio.js": "./audio.js?v=52",
+    "./draft.js": "./draft.js?v=52",
+    "./feel.js": "./feel.js?v=52",
+    "./fold_file.js": "./fold_file.js?v=52",
+    "./gl_animator.js": "./gl_animator.js?v=52",
+    "./gl_camera.js": "./gl_camera.js?v=52",
+    "./gl_folded.js": "./gl_folded.js?v=52",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=52",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=52",
+    "./gl_gltf.js": "./gl_gltf.js?v=52",
+    "./gl_math.js": "./gl_math.js?v=52",
+    "./gl_meshes.js": "./gl_meshes.js?v=52",
+    "./gl_shaders.js": "./gl_shaders.js?v=52",
+    "./packs/manifest.js": "./packs/manifest.js?v=52",
+    "./room_play.js": "./room_play.js?v=52",
+    "./studio_icons.js": "./studio_icons.js?v=52"
   } }</script>
-  <script type="module" src="./studio.js?v=51" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script>
+    // If a script does not arrive, start over, a few times and a little later each time. A browser remembers which script failed for as long as the page is open, so asking for it again from here does not help. Nothing has begun by then, so nothing is lost.
+    const TRIES = "folded_atlas_tries";
+    function again() {
+      try {
+        const tries = Number(sessionStorage.getItem(TRIES)) || 0;
+        if (tries < 4) {
+          sessionStorage.setItem(TRIES, tries + 1);
+          if (Number(sessionStorage.getItem(TRIES)) === tries + 1) return void setTimeout(() => location.reload(), 300 * 2 ** tries);
+        }
+        sessionStorage.removeItem(TRIES);
+      } catch { /* Without a count it could go on for ever. */ }
+      document.querySelector("#trouble").hidden = false;
+    }
+    function arrived() { try { sessionStorage.removeItem(TRIES); } catch { /* Then there was no count either. */ } }
+  </script>
+  <script type="module" src="./studio.js?v=52" onload="arrived()" onerror="again()"></script>
 </body>
 </html>

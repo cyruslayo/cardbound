@@ -318,6 +318,13 @@
     @media (max-width: 1260px) {
       #settings .word, kbd { display: none; }
     }
+    @media (max-width: 1000px) {
+      /* In a room, the companions go above the buttons as soon as they do not fit beside them. */
+      .roomy #bottom { flex-wrap: wrap-reverse; }
+      .roomy #bottom > div { flex: 1 1 auto; }
+      .roomy #cast { justify-content: center; }
+    }
+    @media (max-width: 720px) { #tools:has(#fold-b:not([hidden])) svg { display: none; } }
     @media (max-width: 560px) {
       :root { --side: max(10px, env(safe-area-inset-left), env(safe-area-inset-right)); }
       #top { gap: 6px; }
@@ -361,6 +368,11 @@
       #card { min-height: 66px; }
       #book h2 { font-size: 20px; }
       #book header { padding-left: 16px; }
+    }
+    @media (max-width: 440px) {
+      /* Two flaps make six buttons: two rows of three, whatever they say. */
+      #tools:has(#fold-b:not([hidden])) { flex-wrap: wrap; }
+      #tools:has(#fold-b:not([hidden])) button { flex-basis: 30%; }
     }
     @media (max-width: 400px) { :is(#tools, #charts) svg { display: none; } #plaque p { gap: 2px 8px; } #biome { padding-inline: 7px; font-size: 12px; } }
     @media (max-height: 480px) { #won { top: 6px; } #hint { display: none; } }
@@ -465,29 +477,45 @@
   <p id="aloud" class="aloud" role="status"></p>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./atlas_map.js": "./atlas_map.js?v=51",
-    "./audio.js": "./audio.js?v=51",
-    "./feel.js": "./feel.js?v=51",
-    "./fold_file.js": "./fold_file.js?v=51",
-    "./gl_animator.js": "./gl_animator.js?v=51",
-    "./gl_camera.js": "./gl_camera.js?v=51",
-    "./gl_folded.js": "./gl_folded.js?v=51",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=51",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=51",
-    "./gl_gltf.js": "./gl_gltf.js?v=51",
-    "./gl_math.js": "./gl_math.js?v=51",
-    "./gl_meshes.js": "./gl_meshes.js?v=51",
-    "./gl_shaders.js": "./gl_shaders.js?v=51",
-    "./gl_torus.js": "./gl_torus.js?v=51",
-    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=51",
-    "./journal_folded.js": "./journal_folded.js?v=51",
-    "./overworld.js": "./overworld.js?v=51",
-    "./packs/manifest.js": "./packs/manifest.js?v=51",
-    "./room_play.js": "./room_play.js?v=51",
-    "./sanctuary.js": "./sanctuary.js?v=51",
-    "./save.js": "./save.js?v=51",
-    "./story.js": "./story.js?v=51"
+    "./atlas_map.js": "./atlas_map.js?v=52",
+    "./audio.js": "./audio.js?v=52",
+    "./feel.js": "./feel.js?v=52",
+    "./fold_file.js": "./fold_file.js?v=52",
+    "./gl_animator.js": "./gl_animator.js?v=52",
+    "./gl_camera.js": "./gl_camera.js?v=52",
+    "./gl_folded.js": "./gl_folded.js?v=52",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=52",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=52",
+    "./gl_gltf.js": "./gl_gltf.js?v=52",
+    "./gl_math.js": "./gl_math.js?v=52",
+    "./gl_meshes.js": "./gl_meshes.js?v=52",
+    "./gl_shaders.js": "./gl_shaders.js?v=52",
+    "./gl_torus.js": "./gl_torus.js?v=52",
+    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=52",
+    "./journal_folded.js": "./journal_folded.js?v=52",
+    "./overworld.js": "./overworld.js?v=52",
+    "./packs/manifest.js": "./packs/manifest.js?v=52",
+    "./room_play.js": "./room_play.js?v=52",
+    "./sanctuary.js": "./sanctuary.js?v=52",
+    "./save.js": "./save.js?v=52",
+    "./story.js": "./story.js?v=52"
   } }</script>
-  <script type="module" src="./folded.js?v=51" onerror="document.querySelector('#trouble').hidden = false"></script>
+  <script>
+    // If a script does not arrive, start over, a few times and a little later each time. A browser remembers which script failed for as long as the page is open, so asking for it again from here does not help. Nothing has begun by then, so nothing is lost.
+    const TRIES = "folded_atlas_tries";
+    function again() {
+      try {
+        const tries = Number(sessionStorage.getItem(TRIES)) || 0;
+        if (tries < 4) {
+          sessionStorage.setItem(TRIES, tries + 1);
+          if (Number(sessionStorage.getItem(TRIES)) === tries + 1) return void setTimeout(() => location.reload(), 300 * 2 ** tries);
+        }
+        sessionStorage.removeItem(TRIES);
+      } catch { /* Without a count it could go on for ever. */ }
+      document.querySelector("#trouble").hidden = false;
+    }
+    function arrived() { try { sessionStorage.removeItem(TRIES); } catch { /* Then there was no count either. */ } }
+  </script>
+  <script type="module" src="./folded.js?v=52" onload="arrived()" onerror="again()"></script>
 </body>
 </html>

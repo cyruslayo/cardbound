@@ -24,10 +24,24 @@ const ASIDE = -17, ASIDE_NARROW = -10, DEGREE = Math.PI / 180;
 export const WOBBLE = 10, NEAR = 30;
 
 /** Starts Blood, and lends it memory: `alloc` for good, and `give` for the length of one call. */
+/** Asks for a file again, a few times and a little later each time, if the connection itself fails: a small local server turns some away when many are asked for at once. What the server did answer, it is not asked again. */
+export async function insist(ask, waits = [200, 500, 1200, 2500]) {
+  for (const wait of waits) {
+    try { return await ask(); } catch (error) { if (!(error instanceof TypeError)) throw error; }
+    await new Promise((done) => setTimeout(done, wait * (0.8 + Math.random() * 0.4)));
+  }
+  return ask();
+}
+/** A room pack's bytes, or null if there is none to be had. */
+export const fetchPack = (name, version) => insist(async () => {
+  const response = await fetch(`./packs/${name}.foldpack${version}`);
+  return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+}).catch(() => null);
+
 export async function wakeBlood(url = "./cardbound.wasm") {
-  const response = await fetch(url, { cache: "no-store" });
+  const [response, body] = await insist(async () => { const got = await fetch(url, { cache: "no-store" }); return [got, await got.arrayBuffer()]; });
   if (!response.ok) throw new Error(`HTTP ${response.status} loading cardbound.wasm`);
-  const blood = (await WebAssembly.instantiate(await response.arrayBuffer(), {})).instance.exports;
+  const blood = (await WebAssembly.instantiate(body, {})).instance.exports;
   blood.__wasm_call_ctors?.();
   const alloc = (bytes) => {
     const pointer = blood.blood_alloc(bytes, 16) >>> 0;
@@ -502,5 +516,5 @@ export class Pace {
 
 /** Every model that rooms and the world are made of, by name. */
 export async function fetchModels(names, loadGlb, version) {
-  return Object.fromEntries((await Promise.all(names.map((name) => loadGlb(`./assets/${name}.glb${version}`)))).map((model, i) => [names[i], model]));
+  return Object.fromEntries((await Promise.all(names.map((name) => insist(() => loadGlb(`./assets/${name}.glb${version}`))))).map((model, i) => [names[i], model]));
 }

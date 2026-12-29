@@ -1303,3 +1303,9 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 | Open Map | `1920×1080` | `0.00 ms` | `0.00 ms` | `0` / `0` |
 
   Obverse Dawn at 1080p keeps under `16.42 ms` but misses the `13.5 ms` wished for, and so did `main` in the same run. An earlier 2-block run gave `16.73 / 17.12` for `main` and `16.13 / 14.36` for juice: the chip's clock moves more than this change does. The Reverse shows `+1` draw for a second after a Book-Turn, until its motes settle.
+
+### Narrow windows and refused files (`?v=52`)
+
+- **Toolbar:** below `1000px` the companions wrap above the buttons (`wrap-reverse`) once they no longer fit beside them. With two flaps the icons go below `720px`, and below `440px` the six buttons stand in two rows of three. Before, rooms with companions ran off the side below about `900px`.
+- **Refused files:** `python -m http.server` has a listen queue of only `5`, so a burst of parallel requests can get `ERR_CONNECTION_REFUSED`. Wasm, models and packs are asked for up to 5 times (`insist` in `room_play.js`); a refused pack used to go missing without a word.
+- **A failed module cannot be asked for again from the same page:** in Edge, `import()` of it fails at once without a request. The entry script's `onerror` reloads the page instead, at most 4 times, counted in `sessionStorage` (`folded_atlas_tries`), before `#trouble` shows.

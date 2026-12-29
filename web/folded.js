@@ -14,7 +14,7 @@ import { LETTERS, SIGHTS, fillJournal, onCompass } from "./journal_folded.js";
 import { AtlasMap } from "./atlas_map.js";
 import { LOCK, Overworld, WAYS } from "./overworld.js";
 import { OBELISK_ROOM_IDS, PACKS, roman } from "./packs/manifest.js";
-import { ASKING, CAST, CHOOSE, CYCLE, FOLD, FOLD_B, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, nameLands, wakeBlood } from "./room_play.js";
+import { ASKING, CAST, CHOOSE, CYCLE, FOLD, FOLD_B, KEYS, Pace, REFLECT, RESET, RoomPlay, UNDO, WOBBLE, codes, fetchModels, fetchPack, nameLands, wakeBlood } from "./room_play.js";
 import { PAGE, drawConstellation } from "./sanctuary.js";
 import { decodeTPToSheet, readSaveV2, writeSaveV2 } from "./save.js";
 import { SPEAKERS, StoryMachine } from "./story.js";
@@ -71,8 +71,7 @@ export const glimpse = { rate: 1 };
 
 async function start() {
   const foley = new Foley(playFolded, Meadow), camera = new Camera(), version = new URL(import.meta.url).search;
-  const fetchPack = (name) => fetch(`./packs/${name}.foldpack${version}`).then((response) => (response.ok ? response.arrayBuffer() : null)).then((data) => data && new Uint8Array(data)).catch(() => null);
-  const [heart, files, ...packs] = await Promise.all([wakeBlood(), fetchModels([...FOLDED_MODELS, ...TORUS_MODELS], loadGlb, version), ...PACKS.map(fetchPack)]);
+  const [heart, files, ...packs] = await Promise.all([wakeBlood(), fetchModels([...FOLDED_MODELS, ...TORUS_MODELS], loadGlb, version), ...PACKS.map((name) => fetchPack(name, version))]);
   const { blood, alloc, give } = heart, parts = readFoldedParts(files), play = new RoomPlay({ blood, alloc, give, foley, camera, canvas }), links = codes(heart);
   const { game } = play, readState = () => play.readState();
   play.renderer = new FoldedRenderer(canvas, parts);
