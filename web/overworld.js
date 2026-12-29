@@ -154,6 +154,8 @@ export class Overworld {
     if (sheetId === 1 && own.col === 26 && own.row === 6 && (lock === LOCK.GATE || lock === LOCK.SEA || lock === LOCK.LOST)) return "Locked — free The Sunken Seam or wake 15 Reverse stars";
     // And for Hall 7.
     if (sheetId === 1 && own.col === 18 && own.row === 5 && (lock === LOCK.GATE || lock === LOCK.SEA || lock === LOCK.LOST)) return "Locked — free The Twin Lamps or wake 18 Reverse stars";
+    // And for Hall 8, at the end of the Spine.
+    if (sheetId === 1 && own.col === 14 && own.row === 6 && (lock === LOCK.GATE || lock === LOCK.SEA || lock === LOCK.LOST)) return "Locked — free The Unstitched Vault or wake 24 Reverse stars";
     switch (lock) {
       case LOCK.NONE: return "";
       case LOCK.VAULT: return `Sealed — wake 1 ${LANDS[this.worlds[sheetId].biome[this.worlds[sheetId].at(own.col, own.row)]]} star first`;

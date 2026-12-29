@@ -2,7 +2,7 @@
 
 # Cardbound: The Folded Atlas — Epiphany Ledger
 
-- **Total Rooms:** 99 (99 clean / 0 quarantined)
+- **Total Rooms:** 105 (105 clean / 0 quarantined)
 
 | Numeral | Title | Sheet/Sanctuary | Companions | Mechanics | Par | States | Dead Ends | Epiphany / Core Idea | Status |
 | --- | --- | --- | --- | --- | --- | ---: | ---: | --- | --- |
@@ -105,3 +105,9 @@
 | XCVII | The Sunken Aperture | Reverse / Hall 7 | Vesper, Mason, Wraith | fold, second_hinge, mason, wraith, crimson, boulders, rafts, fold_order | 22 | 1344 | 132 (9.8%) | The overlap is a well. Laid the right way round it holds a boulder that can be raised for a step; laid the other way it only holds the boulder. | CLEAN |
 | XCVIII | The Thrown Pier | Reverse / Hall 7 | Vesper, Mason, Wraith | fold, second_hinge, mason, wraith, violet, silver, boulders, currents, rafts, fold_order | 23 | 5757 | 191 (3.3%) | One raft has to serve two people: stop it where she can leave it, then let the river take it on, empty, to the one who needs it next. | CLEAN |
 | XCIX | The Unstitched Vault | Reverse / Hall 7 | Vesper, Mason, Wraith | fold, second_hinge, mason, wraith, emerald, prisms, rafts, fold_order | 28 | 6539 | 0 (0.0%) | The vault is sewn twice. The order that lets her in is not the order that lets her out, so everything has to be unpicked in between. | CLEAN |
+| C | The Twin Folio | Reverse / Hall 8 | Vesper | fold, second_hinge, fold_order | 31 | 96 | 0 (0.0%) | The two pages share a corner, and whichever lies on top owns it. Open one page last and the corner is a stair up; open the other last and it is a stair down. | CLEAN |
+| CI | The Turning Tide | Reverse / Hall 8 | Vesper, Mason | fold, second_hinge, mason, boulders, currents, rafts, fold_order | 15 | 287 | 3 (1.0%) | Water goes where the last page sends it. Clear the channel, lay the river, and let the page above it turn the stream to her door. | CLEAN |
+| CII | The Sunlit Seal | Reverse / Hall 8 | Vesper, Mason | fold, second_hinge, mason, gold, crimson, prisms, fold_order | 24 | 337 | 0 (0.0%) | The same two stones do both: the first stands in the gold light for good, and the second only has to be out of the way. | CLEAN |
+| CIII | The Green-Violet Crossing | Reverse / Hall 8 | Vesper, Wraith | fold, second_hinge, wraith, emerald, violet, fold_order | 18 | 778 | 0 (0.0%) | Violet carries her as far as there is ground. Fill the last piece of ground, and she lands at the green door in the middle. | CLEAN |
+| CIV | The Double Glass | Reverse / Hall 8 | Vesper | fold, second_hinge, silver, echo, fold_order | 24 | 324 | 0 (0.0%) | The page she walked in on is also the wall her Echo walks into. Only the right page on top makes the two of them differ. | CLEAN |
+| CV | The Folded Atlas | Reverse / Hall 8 | Vesper, Mason, Wraith | fold, second_hinge, mason, wraith, gold, crimson, prisms, rafts, fold_order | 28 | 9559 | 0 (0.0%) | Everyone she has travelled with holds one thing still so that she can move: the Mason clears the ground, the Wraith marks the pier, and the paper lets go before it holds again. | CLEAN |

@@ -1,0 +1,61 @@
+{
+  "numeral": "C",
+  "slot": 99,
+  "sheet": 1,
+  "title": "The Twin Folio",
+  "sanctuary": "Hall 8",
+  "idea": "One order of the pages takes her to the stone, and the other takes her home.",
+  "epiphany": "The two pages share a corner, and whichever lies on top owns it. Open one page last and the corner is a stair up; open the other last and it is a stair down.",
+  "front": [
+    "___#######",
+    "___#######",
+    "_#####p###",
+    "##########",
+    "_#####=X#B",
+    "_########p",
+    "_#####C###"
+  ],
+  "lands": [
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "###",
+      "###",
+      "##.",
+      "##.",
+      ".#.",
+      ".##",
+      "..."
+    ],
+    "lands": 1
+  },
+  "fold_b": {
+    "side": "top",
+    "back": [
+      "###.......",
+      "###.#####."
+    ],
+    "lands": 2
+  },
+  "ablations": [
+    "fold",
+    "second_hinge",
+    "fold_order",
+    "forbid_ab",
+    "forbid_ba"
+  ],
+  "star": {
+    "col": 14,
+    "row": 6,
+    "land": 0,
+    "sheet": 1
+  }
+}

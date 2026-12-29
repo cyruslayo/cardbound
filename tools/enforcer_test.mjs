@@ -116,7 +116,7 @@ const verifyNonCommutativeThenMutate = (home) => {
   const path = join(home, "worlds", "constellation_06", "z106_synth_dual.json");
   write(path, syntheticDualHinge(SYNTHETIC_SLOT, { ablations: ["fold", "second_hinge", "fold_order"] }));
   const out = execFileSync(process.execPath, [join(home, "tools/build_pack.mjs"), "constellation_06", "--no-tests"], { encoding: "utf8" });
-  if (!/100 clean \/ 0 quarantined/.test(out)) throw new Error(`Expected non-commutative dual-hinge room to pass cleanly, got:\n${out}`);
+  if (!/106 clean \/ 0 quarantined/.test(out)) throw new Error(`Expected non-commutative dual-hinge room to pass cleanly, got:\n${out}`);
   write(path, syntheticDualHinge(SYNTHETIC_SLOT, { commutative: true, ablations: ["fold", "second_hinge", "fold_order"] }));
 };
 
@@ -126,8 +126,8 @@ const addSyntheticTo = (pack, opts) => (home) => {
 };
 
 const TRIALS = [
-  ["all is clean and zero quarantined", [], ["--all", "--check"], 0, /^99 clean \/ 0 quarantined/m],
-  ["--strict passes when quarantine is empty", [], ["--all", "--strict"], 0, /^99 clean \/ 0 quarantined/m],
+  ["all is clean and zero quarantined", [], ["--all", "--check"], 0, /^105 clean \/ 0 quarantined/m],
+  ["--strict passes when quarantine is empty", [], ["--all", "--strict"], 0, /^105 clean \/ 0 quarantined/m],
   ["--strict fails while there is a synthetic quarantine", [holdFakeXV], ["--all", "--strict"], 1, /--strict: XV still in quarantine/],
   ["a flap that does nothing", [redraw(14, fakeFold)], ["--all", "--check"], 1, /XV "Crossed Spectrum" fails: UNUSED_MECHANIC \(fold\)/],
   ["the same, sworn to in the drawing", [redraw(14, (room) => ({ ...fakeFold(room), ablations: ["fold"] }))], ["--all", "--check"], 1, /XV .* fails: UNUSED_MECHANIC \(fold\)/],

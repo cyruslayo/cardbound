@@ -3,7 +3,7 @@
 // the two together, and everything that stands round the picture.
 
 import { DEEDS, Foley, Meadow, playFolded } from "./audio.js";
-import { chooseCalm, forceCalm, isCalm } from "./feel.js";
+import { PARS, chooseCalm, forceCalm, isCalm } from "./feel.js";
 import { readPack, writePack } from "./fold_file.js";
 import { Camera } from "./gl_camera.js";
 import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
@@ -32,7 +32,7 @@ const spiritOf = (awake, dawn) => (dawn || awake >= 39 ? 5 : awake >= 24 ? 4 : a
 /** The secret finale bound onto the Antipode Arch once Room XII and all 6 Obelisks are complete. */
 const ZERO_SEAM_SLOT = 38;
 /** What the Sanctuaries are called, by where they stand. One from another pack goes by its land. */
-const VAULTS = { "21,4": "The Paper Sanctuary", "11,13": "The Prism Sanctuary", "21,13": "The Mirror Sanctuary", "19,18": "The Tidal Sanctuary", "24,8": "The Crimson Court", "8,21": "The Bridgehead", "16,15": "The Loosed River", "27,13": "The Green Lock", "5,10": "The Thrown Glass", "16,5": "The Crossed Crease", "17,20": "The Sunken Seam", "26,6": "The Twin Lamps", "18,5": "The Unstitched Vault" };
+const VAULTS = { "21,4": "The Paper Sanctuary", "11,13": "The Prism Sanctuary", "21,13": "The Mirror Sanctuary", "19,18": "The Tidal Sanctuary", "24,8": "The Crimson Court", "8,21": "The Bridgehead", "16,15": "The Loosed River", "27,13": "The Green Lock", "5,10": "The Thrown Glass", "16,5": "The Crossed Crease", "17,20": "The Sunken Seam", "26,6": "The Twin Lamps", "18,5": "The Unstitched Vault", "14,6": "The Folded Atlas" };
 /** From this slot on lie the rooms that a player has brought along. */
 const GUESTS = 512;
 /** Said once on an island that has not been solved yet: with keys, and with a finger. */
@@ -141,6 +141,9 @@ async function start() {
   let pendingHall6Story = wasHall6Freed && !story.hasSaid("rev17");
   // The same for Hall 7. It is told at the Spire of the Reverse, whose court lies round where that sheet begins.
   let pendingSpineStory = wasHall7Freed && !story.hasSaid("rev19");
+  // And Hall 8, which mends the whole Atlas. What is due is read off the save, so a reload between the last star and the way up loses nothing.
+  const isMended = () => (world.freedHalls & 128) !== 0;
+  const isFinaleDue = () => isMended() && !save.seenFinale && world.activeSheet === 1;
   const isAtReverseSpire = () => {
     const { home, width } = world.worlds[1], cell = world.state[8];
     return world.activeSheet === 1 && Math.abs((cell % width) - home.col) <= 2 && Math.abs(Math.floor(cell / width) - home.row) <= 2;
@@ -168,6 +171,8 @@ async function start() {
   const tellSeal = (v) => { foley.play(DEEDS.DULL); showLine("Compass Spire", world.why(world.activeSheet, v.stars.find((star) => world.locks()[star])), "orin", 5200); };
   /** Where one is: out in the world, or down in a room. And the way between the two, as { down, t, then }, while on it. */
   let outside = true, passage = null, chart = false;
+  /** The clock of the moment between coming up from the last room and the epilogue, or 0. */
+  let finaleTimer = 0;
 
   // ---- The room in play ----
 
@@ -215,7 +220,7 @@ async function start() {
 
   // ---- What stands round the island ----
 
-  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "fold-b", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "toggle-lines", "lines-state", "toggle-calm", "calm-state", "par", "act", "act-finale", "badges", "crest", "mist", "whisper", "words", "speaker", "hush", "book", "page", "book-footer", "full-sights", "shut", "shared", "remix", "onward", "notice", "notice-count", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder", "turn-page", "vellum-peek", "page-turn", "atlas-map", "atlas-title", "atlas-count", "atlas-turn", "atlas-shut", "chart", "plate", "chart-land", "chart-peek", "nodes", "you", "card", "card-name", "card-status"].map((id) => [id, $(`#${id}`)]));
+  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "fold-b", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "toggle-lines", "lines-state", "toggle-calm", "calm-state", "par", "act", "act-finale", "badges", "crest", "mist", "whisper", "words", "speaker", "hush", "book", "page", "book-footer", "full-sights", "shut", "shared", "remix", "onward", "notice", "notice-count", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder", "turn-page", "vellum-peek", "page-turn", "atlas-map", "atlas-title", "atlas-count", "atlas-turn", "atlas-shut", "chart", "plate", "chart-land", "chart-peek", "nodes", "you", "card", "card-name", "card-status", "mended", "map-mended", "replay", "epilogue", "epilogue-close"].map((id) => [id, $(`#${id}`)]));
 
   /** Unboxed Land Crest + Serif Title flourish when crossing into a new Land or entering a Sanctuary. */
   let crestTimer = 0, lastLand = -1;
@@ -525,6 +530,7 @@ async function start() {
       tidyAddress();
       return notify("That link does not hold a whole room. A letter may have been lost on the way: ask for it again. Your own Atlas is untouched.", true);
     }
+    dropFinale();
     clearNotices();
     ui.whisper.hidden = true;
     openBook(false);
@@ -685,7 +691,7 @@ async function start() {
 
   /** Down into a room. Its island is built while the world is still on screen. */
   function enter(id) {
-    if (passage) return;
+    if (passage || finaleTimer) return;
     openVault(null);
     if (chart) openMap(false);
     ui.whisper.hidden = true;
@@ -738,6 +744,78 @@ async function start() {
     margins();
   }
 
+  // ---- The finale, and what comes after it ----
+
+  /** How long the gold leaf and the chord have to themselves before the epilogue comes up, in ms. */
+  const FINALE_BEAT = 1800;
+  /** The crest on the plaque and on the map, and the way back to the epilogue: there for good once Hall 8 is freed. */
+  function showMended() {
+    ui.mended.hidden = ui["map-mended"].hidden = !isMended();
+    ui.replay.hidden = !isMended() || !save.seenFinale;
+  }
+  function beginFinale() {
+    if (finaleTimer || ui.epilogue.open) return;
+    openBook(false);
+    openDrawer(false);
+    world.halt();
+    world.held = [];
+    for (const bar of [ui.top, ui.bottom, ui.act]) bar.inert = true;
+    story.onAtlasMended();
+    world.renderer.stage.mend([world.state[0], world.state[1]]);
+    foley.mended();
+    finaleTimer = setTimeout(() => {
+      dropFinale();
+      // It counts as seen once it is really there, and not before.
+      openEpilogue();
+      save.seenFinale = true;
+      keep();
+      showMended();
+    }, FINALE_BEAT);
+  }
+  /** Lets go of a finale that has not come up yet, and of an epilogue that has. One that was never seen is still due. */
+  function dropFinale() {
+    clearTimeout(finaleTimer);
+    finaleTimer = 0;
+    for (const bar of [ui.top, ui.bottom, ui.act]) bar.inert = false;
+    if (ui.epilogue.open) ui.epilogue.close();
+  }
+  /** What the player has done, counted off the save each time that it is shown. */
+  function countDeeds() {
+    const awake = atlas.filter((id) => save.best[id]).length, par = atlas.filter((id) => save.best[id] && save.best[id] <= PARS[id]).length;
+    const conches = LETTERS.filter((_, voice) => save.lore.includes(voice)).length;
+    let halls = 0;
+    for (let bits = world.freedHalls; bits; bits >>= 1) halls += bits & 1;
+    return { awake, par, conches, halls, rooms: atlas.length, letters: LETTERS.length };
+  }
+  function openEpilogue() {
+    if (ui.epilogue.open) return;
+    openDrawer(false);
+    openBook(false);
+    openVault(null);
+    ui.whisper.hidden = true;
+    world.halt();
+    world.held = [];
+    play.release();
+    const { awake, par, conches, halls, rooms, letters } = countDeeds(), whole = awake === rooms && conches === letters;
+    for (const [id, text] of [["stars", `${awake} / ${rooms}`], ["pars", `${par} / ${rooms}`], ["conches", `${conches} / ${letters}`], ["halls", `${halls} / 8`]]) setText($(`#deed-${id}`), text);
+    ui.epilogue.classList.toggle("whole", whole);
+    setText($("#epilogue-line"), whole ? "Every crease, shore, and lamp across both sheets stands whole." : "The spine holds true—unlit stars and quiet shores still await your return.");
+    overlayKey = "";
+    ui.epilogue.showModal();
+    ui["epilogue-close"].focus({ preventScroll: true });
+    $("#credits").scrollTop = 0;
+  }
+  /** Back to walking about, with every room, letter and page as free as before. */
+  function closeEpilogue() {
+    if (!ui.epilogue.open) return;
+    ui.epilogue.close();
+    place = "";
+    canvas.focus({ preventScroll: true });
+  }
+  ui["epilogue-close"].addEventListener("click", closeEpilogue);
+  ui.epilogue.addEventListener("cancel", (event) => { event.preventDefault(); closeEpilogue(); });
+  ui.replay.addEventListener("click", () => { foley.unlock(); openEpilogue(); });
+
   function openMap(open) {
     if (!outside || passage || chart === open) return;
     if (open) { openBook(false); openDrawer(false); openVault(null); ui.whisper.hidden = true; }
@@ -770,7 +848,7 @@ async function start() {
   }
   /** Goes to the star of a room and right into it, so that one comes up again there. False if the way is barred. */
   function launch(id) {
-    if (passage) return false;
+    if (passage || finaleTimer) return false;
     const at = world.lockOf(id);
     if (outside && at && !goTo(world.worlds[at.sheetId].stars[at.star], at.sheetId) && !save.best[id]) return false;
     openDrawer(false);
@@ -1023,6 +1101,8 @@ async function start() {
       pendingSpineStory = false;
       story.onSpineAwake();
     }
+    if (settled && !vault && !flipping && isFinaleDue()) beginFinale();
+    if (ui.mended.hidden === isMended()) showMended();
     ui["turn-page"].hidden = !settled || !revUnlocked;
     ui["turn-page"].dataset.sheet = String(world.activeSheet);
     setText(ui["turn-page"].lastElementChild, world.activeSheet === 1 ? "Obverse" : "Turn Page");
@@ -1148,6 +1228,12 @@ async function start() {
 
   window.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    // The epilogue has the keys for as long as it is open, and nothing else is begun in the moment before it.
+    if (ui.epilogue.open) {
+      if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); if (!event.repeat) closeEpilogue(); }
+      return;
+    }
+    if (finaleTimer) return void event.preventDefault();
     const key = event.key.toLowerCase(), on = event.target instanceof Element && event.target.closest("button, a");
     // The map has the keys as long as it is open, wherever the focus went.
     if (chart) return atlasMap.key(event);
@@ -1243,7 +1329,7 @@ async function start() {
     const finger = fingers.get(event.pointerId);
     fingers.delete(event.pointerId);
     spread = 0;
-    if (!finger || moved || passage) return;
+    if (!finger || moved || passage || finaleTimer) return;
     openDrawer(false);
     if (!outside) return play.tap(at(event));
     const tapped = world.tap(at(event), canvas.clientWidth, canvas.clientHeight);
@@ -1309,19 +1395,26 @@ async function start() {
       showCrest(0, "The Unfolded Dawn");
       if (!save.lore.includes(8)) { whisper(8); stash(); }
     }
-    if (!down && world.vault && isVaultUnlocked(world.vault) && roomsOf(world.vault).includes(current)) openVault(world.vault);
+    // Only the finale comes before the constellation, the one time that it is due.
+    if (!down && world.vault && isVaultUnlocked(world.vault) && roomsOf(world.vault).includes(current) && !isFinaleDue()) openVault(world.vault);
   }
   function frame(now) {
     const ms = Math.max(now - previous, 0);
     previous = now;
     if (lost) { overlayKey = ""; return void requestAnimationFrame(frame); }
     if (passage) travelOn(ms);
+    // Behind the epilogue the picture stands still: one frame for each size of the window, and then none.
+    if (ui.epilogue.open && !outside) {
+      const key = `room:${canvas.clientWidth}x${canvas.clientHeight}`;
+      if (key !== overlayKey) { pace.tick(0); play.draw(0, clock, isCalm(), play.readState()); overlayKey = key; }
+      return void requestAnimationFrame(frame);
+    }
     if (!isCalm()) clock += Math.min(ms, 100) / 1000;
     if (outside) {
       document.body.classList.remove("solving");
-      const covered = !passage && (chart || Boolean(vault) || !ui.book.hidden || !ui.drawer.hidden);
+      const covered = !passage && (chart || Boolean(vault) || !ui.book.hidden || !ui.drawer.hidden || ui.epilogue.open);
       if (covered) {
-        const key = `${canvas.clientWidth}x${canvas.clientHeight}:${save.crisp}:${Boolean(vault)}:${!ui.book.hidden}:${!ui.drawer.hidden}:${chart}`;
+        const key = `${canvas.clientWidth}x${canvas.clientHeight}:${save.crisp}:${Boolean(vault)}:${!ui.book.hidden}:${!ui.drawer.hidden}:${chart}:${ui.epilogue.open}`;
         if (key === overlayKey) return void requestAnimationFrame(frame);
         pace.wide = true;
         pace.tick(0);
@@ -1356,12 +1449,13 @@ async function start() {
     requestAnimationFrame(frame);
   }
 
-  Object.assign(glimpse, { blood, game, camera, readState, play, calm: (want) => { forceCalm(want); showSettings(); }, isCalm, story, roman, isVaultUnlocked, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, turnPage, openVault, vault: () => vault, sightlines, save, links, outside: () => outside, busy: () => Boolean(passage), atlasMap, launch, sealedCount: () => world.access.sealed, notify, notices: () => ({ visible: !ui.notice.hidden, current: noticeCurrent?.text ?? null, queued: noticeQueue.length }),
+  Object.assign(glimpse, { blood, game, camera, readState, play, calm: (want) => { forceCalm(want); showSettings(); }, isCalm, story, roman, isVaultUnlocked, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, turnPage, openVault, vault: () => vault, sightlines, save, links, countDeeds, openEpilogue, closeEpilogue, isMended, finaleSoon: () => Boolean(finaleTimer), outside: () => outside, busy: () => Boolean(passage), atlasMap, launch, sealedCount: () => world.access.sealed, notify, notices: () => ({ visible: !ui.notice.hidden, current: noticeCurrent?.text ?? null, queued: noticeQueue.length }),
     deal: (id) => { if (outside) { deal(id); passage = null; world.camera.dive = null; cross(false); } else deal(id); }, draw: () => play.renderer.draw(camera, clock), size: () => [canvas.width, canvas.height], stage: () => play.renderer.stage,
     /** Deals a room from the bytes of any FOLD file. */
     deck(file) { const ok = play.deal(file); if (ok) show(); return ok; } });
   showSettings();
   showRibbon();
+  showMended();
   syncMusic();
   if (save.lore.some((voice) => !save.read.includes(voice)) || sightlines().some(({ i }) => !save.sighted.includes(i))) ui.journal.classList.add("news");
   try { const kept = localStorage.getItem(GUEST_KEY); if (kept) welcome(toBytes(kept)); } catch { /* Unreadable: the shelf starts empty. */ }

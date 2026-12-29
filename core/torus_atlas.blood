@@ -183,11 +183,11 @@ pub const REVERSE_HALL7_CELL: (u64, u64) = (18, 5)
 pub const GRANT_HALL7_CAUSEWAY: u32 = 1024
 pub const REVERSE_HALL7_CAUSEWAY_STARS: u32 = 18
 pub const REVERSE_HALL7_CAUSEWAY: [(u64, u64); 5] = [(18, 10), (18, 9), (18, 8), (18, 7), (18, 6)]
-/// **Kept free for Phase 13B:** the end of the Reverse Spine, where Hall 8 (The Folded Atlas) is to stand, and the straight way to it, three spans north from
-/// the north-west corner of the Spire's court at (14, 10). It mirrors Hall 7 about the crease. The Obverse ground under (14, 6) is rock. Nothing stands on
-/// these cells or beside them, nothing raises them yet, and `phase13a_tests.blood` holds that nothing else is put there.
+/// Reverse Hall 8 (The Folded Atlas) Sanctuary, at the end of the Reverse Spine, & its Vesper-only way: three spans straight north from the north-west corner
+/// of the Spire's court at (14, 10). It mirrors Hall 7 about the crease. The Obverse ground under (14, 6) is rock, so no Book-Turn comes down past the lock.
 pub const REVERSE_HALL8_CELL: (u64, u64) = (14, 6)
 pub const GRANT_HALL8_SPINE: u32 = 2048
+pub const REVERSE_HALL8_SPINE_STARS: u32 = 24
 pub const REVERSE_HALL8_SPINE: [(u64, u64); 3] = [(14, 9), (14, 8), (14, 7)]
 
 /// Shared deterministic cross-sheet state carried by `Atlas`.
@@ -411,7 +411,7 @@ pub fn Atlas.begin() -> Atlas {
 pub fn Atlas.active(a: Atlas) -> Journey { a.sheets[a.active_sheet.to_u64()].clone() }
 
 /// Synchronizes `ThroughState.pin_flags` (Bit 0: Light Eyelet lit, Bit 1: Boulder Pin Eyelet pressed)
-/// and `freed_halls` (Bit 0: Hall 1 The Loosed River, Bit 1: Hall 2 The Green Lock, and so on, up to Bit 6: Hall 7 The Unstitched Vault).
+/// and `freed_halls` (Bit 0: Hall 1 The Loosed River, Bit 1: Hall 2 The Green Lock, and so on, up to Bit 7: Hall 8 The Folded Atlas).
 pub fn Atlas.sync_through(mut a: Atlas) {
     let ob_w = a.sheets[0].world
     let ob_light = ob_w.glow(a.sheets[0].place)
@@ -428,6 +428,7 @@ pub fn Atlas.sync_through(mut a: Atlas) {
     let hall5_cell = rev_w.cell(REVERSE_HALL5_CELL.0, REVERSE_HALL5_CELL.1)
     let hall6_cell = rev_w.cell(REVERSE_HALL6_CELL.0, REVERSE_HALL6_CELL.1)
     let hall7_cell = rev_w.cell(REVERSE_HALL7_CELL.0, REVERSE_HALL7_CELL.1)
+    let hall8_cell = rev_w.cell(REVERSE_HALL8_CELL.0, REVERSE_HALL8_CELL.1)
     let hall1_total: u32 = 0
     let hall1_awake: u32 = 0
     let hall2_total: u32 = 0
@@ -442,6 +443,8 @@ pub fn Atlas.sync_through(mut a: Atlas) {
     let hall6_awake: u32 = 0
     let hall7_total: u32 = 0
     let hall7_awake: u32 = 0
+    let hall8_total: u32 = 0
+    let hall8_awake: u32 = 0
     for i in 0..rev_w.stars.len() {
         let at = rev_w.stars[i].at
         if at == hall1_cell {
@@ -465,6 +468,9 @@ pub fn Atlas.sync_through(mut a: Atlas) {
         } else if at == hall7_cell {
             hall7_total += 1
             if a.sheets[1].awake[i] { hall7_awake += 1 }
+        } else if at == hall8_cell {
+            hall8_total += 1
+            if a.sheets[1].awake[i] { hall8_awake += 1 }
         }
     }
     let freed: u32 = (if hall1_total > 0 && hall1_awake == hall1_total { 1u32 } else { 0u32 })
@@ -474,6 +480,7 @@ pub fn Atlas.sync_through(mut a: Atlas) {
         + (if hall5_total > 0 && hall5_awake == hall5_total { 16u32 } else { 0u32 })
         + (if hall6_total > 0 && hall6_awake == hall6_total { 32u32 } else { 0u32 })
         + (if hall7_total > 0 && hall7_awake == hall7_total { 64u32 } else { 0u32 })
+        + (if hall8_total > 0 && hall8_awake == hall8_total { 128u32 } else { 0u32 })
     a.through = ThroughState { pin_flags: pin, freed_halls: freed }
     a.sheets[1].place.pin_flags = pin
     a.sheets[1].shown.pin_flags = pin
@@ -524,6 +531,14 @@ pub fn Atlas.sync_through(mut a: Atlas) {
         if !has(a.sheets[1].shown.granted, GRANT_HALL7_CAUSEWAY) { a.sheets[1].shown.granted += GRANT_HALL7_CAUSEWAY }
         for scene in mut a.sheets[1].scenes {
             if !has(scene.place.granted, GRANT_HALL7_CAUSEWAY) { scene.place.granted += GRANT_HALL7_CAUSEWAY }
+        }
+    }
+    // Freeing Reverse Hall 7 (or waking >= 24 Reverse stars) raises the Vesper-only end of the Spine, to Reverse Hall 8.
+    if (freed / 64 % 2 == 1 || a.sheets[1].stars_awake() >= REVERSE_HALL8_SPINE_STARS) && !has(a.sheets[1].place.granted, GRANT_HALL8_SPINE) {
+        a.sheets[1].place.granted += GRANT_HALL8_SPINE
+        if !has(a.sheets[1].shown.granted, GRANT_HALL8_SPINE) { a.sheets[1].shown.granted += GRANT_HALL8_SPINE }
+        for scene in mut a.sheets[1].scenes {
+            if !has(scene.place.granted, GRANT_HALL8_SPINE) { scene.place.granted += GRANT_HALL8_SPINE }
         }
     }
 }

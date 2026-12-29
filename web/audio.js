@@ -499,6 +499,16 @@ export class Foley {
   mastered() {
     if (this.#ctx && !this.muted) playMastered(this.#ctx, this.#effects, this.#ctx.currentTime);
   }
+  /** The last hall is freed and the whole Atlas is mended: the music steps back for as long as the chords of it take to settle. */
+  mended() {
+    if (!this.#ctx || this.muted) return;
+    const now = this.#ctx.currentTime;
+    playMended(this.#ctx, this.#effects, now);
+    if (this.mode !== "full" || !this.#coast) return;
+    this.#coast.gain.cancelScheduledValues(now);
+    this.#coast.gain.setTargetAtTime(this.balance.coast * 0.18, now, 0.3);
+    this.#coast.gain.setTargetAtTime(this.balance.coast, now + MENDED_LONG - 2.5, 1.2);
+  }
   /** Something has opened, and the music warms for a moment. */
   warm() { if (this.#ctx && this.mode === "full") this.#scape.warm?.(this.#ctx.currentTime); }
   /** Both flaps lie on one another, and a low fifth sounds under the music for as long as they do. */
@@ -655,6 +665,25 @@ export function playMastered(ctx, out, now = ctx.currentTime) {
     tone(ctx, out, now + 0.34 + i * 0.075, { from: hz / 2, type: "triangle", gain: 0.022, attack: 0.01, length: 1.1 });
   });
   rustle(ctx, out, now + 0.34, { sweep: [900, 1900, 1200], q: 1.6, gain: 0.03, attack: 0.3, length: 1.1 });
+}
+
+/** How long the chords of the finale take to die away, in seconds. */
+export const MENDED_LONG = 9.5;
+/** Both sheets hold as one: from G with its ninth, by way of an open A, home to a wide D with its major seventh and ninth, which blooms in fifths from the bass up. */
+export function playMended(ctx, out, now = ctx.currentTime) {
+  out = ceilingOf(ctx, out);
+  const chord = (at, notes, gain, attack, length, apart) => notes.forEach((hz, i) => {
+    tone(ctx, out, at + i * apart, { from: hz, type: "triangle", gain: gain * (1 - i * 0.075), attack, length: length - i * apart });
+    tone(ctx, out, at + i * apart, { from: hz * 1.0016, gain: gain * 0.45 * (1 - i * 0.075), attack: attack * 1.3, length: length - i * apart });
+  });
+  chord(now + 0.05, [98, 146.8, 246.9, 293.7, 440], 0.058, 0.18, 2.2, 0.05);
+  chord(now + 1.25, [110, 164.8, 220, 293.7, 493.9], 0.058, 0.18, 2.2, 0.05);
+  chord(now + 2.5, [73.4, 110, 146.8, 220, 277.2, 329.6, 440], 0.074, 0.32, 6.8, 0.09);
+  // Fifths that open over it, one from the last.
+  [587.3, 880, 659.3, 987.8, 1108.7, 1318.5].forEach((hz, i) => {
+    tone(ctx, out, now + 2.95 + i * 0.26, { from: hz, gain: 0.034 - i * 0.003, attack: 0.03, length: 4.6 - i * 0.2 });
+  });
+  rustle(ctx, out, now + 2.4, { sweep: [320, 900, 420], q: 0.7, gain: 0.026, attack: 1.1, length: 4.2 });
 }
 
 /** The sounds of the sunlit islands, for one input's events. `opts` tells who did it and with how much weight: { wraith, foldB, stones, stacked }. */

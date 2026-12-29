@@ -44,6 +44,10 @@ const REALM_ANCHORS = [
 const DAWN_SKY = [1.14, 1.05, 0.90], DAWN_WATER = [1.08, 1.06, 0.98];
 /** What the sky of the Obverse leans towards once Hall 7 is freed (`freed_halls & 64`): twilight gold, by the same uniform, and how far. */
 const SPINE_SKY = [1.42, 1.00, 0.58], SPINE_LEAN = 0.75;
+/** The same once Hall 8 is freed and the whole Atlas is mended (`freed_halls & 128`): a warm ivory-gold dawn over the Obverse, and silver-gold in the twilight of the Reverse. */
+const MENDED_SKY = [2.55, 1.55, 0.66], MENDED_WATER = [1.42, 1.14, 0.82], MENDED_LEAN = 0.92, UNITY_SKY = [2.05, 1.66, 1.10], UNITY_LEAN = 0.85;
+/** And what the ground is tinted with then, by the tint that every piece of it has: 1 for each colour before. */
+const MENDED_LAND = [1.13, 1.04, 0.84], UNITY_LAND = [1.08, 1.05, 0.98];
 /** How high the bloom over a star hangs. */
 const BLOOM_HIGH = 0.60;
 
@@ -563,6 +567,7 @@ class TorusStage {
   locks = null;
   waterMood = [1, 1, 1];
   skyMood = [1, 1, 1];
+  landMood = [1, 1, 1];
 
   constructor(globe, parts) {
     const area = globe.world.width * globe.world.height;
@@ -646,10 +651,12 @@ class TorusStage {
         this.#risen = slowly && !this.still ? 0 : 1;
       }
     }
+    // Once both sheets are mended, one glow of silver and gold is on the Spire, on the Spine and in the sky behind them.
+    const mended = (this.freedHalls & 128) !== 0, unity = mended && this.activeSheet === 1, unityBeat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.1);
     if (up) {
       this.#risen = Math.min(this.#risen + ms / 1400, 1);
       const sink = -1.6 * (1 - this.#risen) ** 3;
-      for (const { mesh, col, row, big, stands } of globe.causeways) add(mesh, translate(col, stands ? 0 : sink, row), { big, shadow: false });
+      for (const { mesh, col, row, big, stands } of globe.causeways) add(mesh, translate(col, stands ? 0 : sink, row), { big, shadow: false, tint: unity ? [1.20, 1.10, 0.90] : WHITE, glow: unity ? 0.22 + 0.08 * unityBeat : 0 });
     }
 
     // The bridges. Each lies face down on the ground behind its hinge until it is turned.
@@ -745,7 +752,7 @@ class TorusStage {
       add(parts.needle, multiply(translate(x, globe.high[cell], z), turn(this.#needleAngle + flutter)), { shadow: false, big: 2 });
       // On the Reverse it burns brighter once Hall 7 is freed, as the Spine is open then. It is the same one glint.
       const spineAwake = this.activeSheet === 1 && (this.freedHalls & 64) !== 0, spineBeat = this.still ? 0.5 : 0.5 + 0.5 * Math.sin(time * 1.3);
-      this.glints.push({ at: [x, 3.02, z], size: spineAwake ? 2.1 + 0.25 * spineBeat : 0.75, look: spineAwake ? [1.50, 1.06, 0.46, 1] : [...GOLDEN, 0.55], seed: 3 });
+      this.glints.push({ at: [x, 3.02, z], size: unity ? 2.8 + 0.3 * unityBeat : spineAwake ? 2.1 + 0.25 * spineBeat : 0.75, look: unity ? [1.50, 1.30, 0.94, 1] : spineAwake ? [1.50, 1.06, 0.46, 1] : [...GOLDEN, 0.55], seed: 3 });
     }
     world.vaults.forEach(({ col, row, cell, stars }, i) => {
       if (!stars.length) return;
@@ -975,13 +982,16 @@ class TorusStage {
     } // end activeSheet === 0
 
     const hereBiome = world.biome[state[8]] ?? 0;
-    const targetWater = dawnActive ? BIOME_WATER[hereBiome].map((n, k) => mix(n, DAWN_WATER[k], 0.62)) : BIOME_WATER[hereBiome];
+    const dayWater = dawnActive ? BIOME_WATER[hereBiome].map((n, k) => mix(n, DAWN_WATER[k], 0.62)) : BIOME_WATER[hereBiome];
     const daySky = dawnActive ? BIOME_SKY[hereBiome].map((n, k) => mix(n, DAWN_SKY[k], 0.68)) : BIOME_SKY[hereBiome];
-    const targetSky = this.activeSheet === 0 && (this.freedHalls & 64) ? daySky.map((n, k) => mix(n, SPINE_SKY[k], SPINE_LEAN)) : daySky;
+    const targetWater = mended && this.activeSheet === 0 ? dayWater.map((n, k) => mix(n, MENDED_WATER[k], MENDED_LEAN)) : dayWater;
+    const [leanTo, lean] = mended ? (this.activeSheet === 0 ? [MENDED_SKY, MENDED_LEAN] : [UNITY_SKY, UNITY_LEAN]) : this.activeSheet === 0 && (this.freedHalls & 64) ? [SPINE_SKY, SPINE_LEAN] : [daySky, 0];
+    const targetSky = daySky.map((n, k) => mix(n, leanTo[k], lean));
     const moodEase = this.still ? 1 : 1 - Math.exp(-ms / 420);
     for (let k = 0; k < 3; k++) {
       this.waterMood[k] += (targetWater[k] - this.waterMood[k]) * moodEase;
       this.skyMood[k] += (targetSky[k] - this.skyMood[k]) * moodEase;
+      this.landMood[k] += ((mended ? (this.activeSheet === 0 ? MENDED_LAND : UNITY_LAND)[k] : 1) - this.landMood[k]) * moodEase;
     }
 
     for (let i = 0; i < shafts.length; i += 5) {
@@ -1063,6 +1073,17 @@ class TorusStage {
       motes.ring(GILT, 20, x, y + 0.2, z, 1.7, 0.4, TINTS.gold, y, 0.2);
       this.feel?.kick(1.6, 350);
     });
+  }
+
+  /** The whole Atlas is mended: gold leaf goes up round her, in three rings and a plume. It takes the one draw that motes always take, and none once they are down. */
+  mend([col, row]) {
+    if (!this.motes) return;
+    const y = this.ground(col, row);
+    this.motes.clear();
+    this.motes.ring(GILT, 26, col, y + 0.2, row, 1.5, 1.1, TINTS.gold, y, 0.3, 1.3);
+    this.motes.ring(GILT, 26, col, y + 0.3, row, 2.6, 0.8, TINTS.silver, y, 0.5, 1.2);
+    this.motes.emit(GILT, 40, col, y + 0.5, row, 0, 2.2, 0, 0.9, TINTS.gold, y, 0.4, 1.4);
+    this.feel?.kick(1.2, 600);
   }
 
   /** The leaf has turned over, and she stands on its other side. */
@@ -1410,8 +1431,8 @@ export class TorusRenderer {
     use(solid);
     for (const item of items) if (item.alpha === 1) paint(item);
     gl.enable(gl.CULL_FACE);
-    for (const { square, model } of list) if (square.solid) paint({ mesh: square.solid, model });
-    for (const { square, model } of list) if (square.cliff) paint({ mesh: square.cliff, model });
+    for (const { square, model } of list) if (square.solid) paint({ mesh: square.solid, model, tint: stage.landMood });
+    for (const { square, model } of list) if (square.cliff) paint({ mesh: square.cliff, model, tint: stage.landMood });
     for (const { square, model, far } of list) if (square.decor && far <= 22) paint({ mesh: square.decor, model });
     gl.disable(gl.CULL_FACE);
 
