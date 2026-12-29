@@ -1,7 +1,7 @@
 # Cardbound Repository & Symbol Map
 
 ## 1. Repo Snapshot
-- **Branch / HEAD:** `folded-atlas-phase-12c` (branched from `main` @ `90c60ca`, the merge of `9abc2df`; Stage 1 plumbing @ `8185d0a` + Stage 2 Reverse Hall 6; `93/93` strict-clean, `?v=54`)
+- **Branch / HEAD:** `folded-atlas-phase-13a` (branched from `main` @ `9ecc912`, the merge of `c7ef4e8`; Stage 1 plumbing @ `af8ed6f` + Stage 2 Reverse Hall 7; `99/99` strict-clean, `?v=55`)
 - **Top-Level Layout:** `core/` (Blood WASM engine & proof tests), `web/` (WebGL2 frontend, audio, UI, Studio, Classic, `cardbound.wasm`, `assets/*.glb`, `packs/*.foldpack`), `tools/` (pack builder & enforcer), `assets/baku/` (headless Blender 5.3 / Baku 0.7.5 procedural `.glb` sources), `worlds/` (81 room JSONs across 7 constellations; 93 total Shrines with `I`–`XII`), plus `REPO_MAP.md`, `DESIGN.md`, `EPIPHANY_LEDGER.md`, `cardbound.html`, `BAKU_NOTES.md`, `TOOLCHAIN_NOTES.md`.
 
 ## 2. `core/` (Blood Engine & Tests)
@@ -24,13 +24,13 @@
 | `core/folded_referee.blood` | 170 | Studio/CLI referee + law-mask ablations | `Verdict`, `apply_laws_mask`, `verify`, `verify_with_laws`; `@export`: `folded_referee_verify`, `folded_referee_deepen`, `folded_referee_verify_laws`, `folded_referee_way` |
 | `core/folded_pack.blood` | 354 | `.foldpack` / link-code codec & library | `Entry`, `Binding`, `Pack`, `Library`, `read_pack`, `write_pack`, `to_code`, `from_code`; `@export`: `folded_room_fault`, `folded_pack_fault`, `folded_read_pack`, `folded_register_room_slot`, `folded_register_pack`, `folded_slot_file`, `folded_write_code`, `folded_read_code`, `folded_code_fault`, `folded_load_draft` |
 | `core/folded_api.blood` | 302 | Folded Atlas WASM surface | `Session`; `@export`: `folded_init`, `folded_room_count`, `folded_atlas_count`, `folded_load_room`, `folded_open_room`, `folded_load_binary`, `folded_room_file`, `folded_read_title`, `folded_input`, `folded_tick`, `folded_win_kind`, `folded_take_events`, `folded_find_walk_path`, `folded_read_room`, `folded_read_state`, `folded_read_shores` |
-| `core/torus_world.blood` | 400 | Toroidal overworld grid & binary codec | `Star`, `Conch`, `Thing`, `Bridge`, `World`, `Hop`, `World.cell/next/round/apart/antipode/can_bind/raise/is_behind_gate/bind/mark/encode`, `decode_world` |
-| `core/torus_rules.blood` | 339 | Overworld step, beams, bridges, gates | `Place`, `Shaft`, `Shine`, `Deed`, `Vista`, `World.start/ground_at/glow/allows/step/vista/cross/hinge_at/turn_bridge/flood/way` |
+| `core/torus_world.blood` | 406 | Toroidal overworld grid & binary codec | `Star`, `Conch`, `Thing`, `Bridge`, `World`, `Hop`, `World.cell/next/round/apart/antipode/can_bind/raise/is_behind_gate/bind/mark/encode`, `decode_world` |
+| `core/torus_rules.blood` | 357 | Overworld step, beams, bridges, gates | `Place`, `Shaft`, `Shine`, `Deed`, `Vista`, `World.start/ground_at/glow/allows/step/vista/cross/hinge_at/turn_bridge/flood/way` |
 | `core/torus_game.blood` | 649 | Overworld play, undo, progression, motion | `Scene`, `Before`, `Journey`, `Journey.begin/walk/consult/turn_bridge/hurry/undo/reset/travel/awaken/refresh_gate_passed/has_passed_gate/bind/lands_awake/total_obelisks/room_twelve_awake/zero_seam_awake/zero_seam_unlocked/tick/walker/thing/bridge` |
-| `core/torus_atlas.blood` | 550 | Multi-sheet 32x24 Obverse/Reverse Atlas | `ThroughState`, `Atlas`, `chart`, `folded_world`, `world_file`, `obverse_world`, `reverse_world`, `Atlas.begin/active/sync_through/reverse_unlocked/mirror_coord/can_flip/flip` |
+| `core/torus_atlas.blood` | 577 | Multi-sheet 32x24 Obverse/Reverse Atlas | `ThroughState`, `Atlas`, `chart`, `folded_world`, `world_file`, `obverse_world`, `reverse_world`, `Atlas.begin/active/sync_through/reverse_unlocked/mirror_coord/can_flip/flip` |
 | `core/torus_sanctum.blood` | 52 | Phase 5+ shipped overworld wrapper | `atlas_world`, `atlas_file` |
 | `core/torus_survey.blood` | 120 | Overworld reachability referee | `Survey`, `World` BFS survey |
-| `core/torus_api.blood` | 750 | Overworld WASM surface (33 exports) | `Globe`; `@export`: `torus_init`, `torus_load_binary`, `torus_read_world`, `torus_input`, `torus_tick`, `torus_take_events`, `torus_find_way`, `torus_awaken`, `torus_travel`, `torus_hear`, `torus_can_reset`, `torus_read_state`, `torus_read_things`, `torus_read_shafts`, `torus_read_cells`, `torus_read_marks`, `torus_bind_star`, `torus_bind_sheet_star`, `torus_bind_pack`, `torus_bind_sanctuary`, `torus_claim`, `torus_set_room_obelisks`, `torus_read_finale`, `torus_sheet_info`, `torus_flip_sheet`, `torus_select_sheet`, `torus_read_sheet_overlay`, `torus_read_access`, `torus_read_locks`, `torus_save`, `torus_restore`, `torus_save_sheet`, `torus_restore_sheet` |
+| `core/torus_api.blood` | 780 | Overworld WASM surface (33 exports) | `Globe`; `@export`: `torus_init`, `torus_load_binary`, `torus_read_world`, `torus_input`, `torus_tick`, `torus_take_events`, `torus_find_way`, `torus_awaken`, `torus_travel`, `torus_hear`, `torus_can_reset`, `torus_read_state`, `torus_read_things`, `torus_read_shafts`, `torus_read_cells`, `torus_read_marks`, `torus_bind_star`, `torus_bind_sheet_star`, `torus_bind_pack`, `torus_bind_sanctuary`, `torus_claim`, `torus_set_room_obelisks`, `torus_read_finale`, `torus_sheet_info`, `torus_flip_sheet`, `torus_select_sheet`, `torus_read_sheet_overlay`, `torus_read_access`, `torus_read_locks`, `torus_save`, `torus_restore`, `torus_save_sheet`, `torus_restore_sheet` |
 | `core/orientation.blood` | 23 | Classic D4 card orientation | `Orientation` |
 | `core/level.blood` | 169 | Classic 5x5 two-sided card layout | `Level`, `room_index`, `on_card`, `step_col`, `step_row` |
 | `core/rules.blood` | 96 | Classic maze rules | `Place`, `local_dir`, `points_up` |
@@ -55,7 +55,7 @@
 | `core/spreads.blood` | 795 | Classic Suit V & IX spreads | `Sky` |
 | `core/api.blood` | 637 | Classic WASM surface (30 exports) | `Session`; `@export`: `init`, `card_count`, `card_par`, `card_suit`, `card_crease`, `card_has_glass`, `card_has_lantern`, `read_card_title`, `load_card`, `atlas_count`, `load_atlas_shrine`, `atlas_shrine_par`, `atlas_secret_par`, `atlas_crease`, `atlas_win_kind`, `read_atlas_title`, `take_events`, `input`, `find_walk_path`, `tick`, `flip_progress`, `read_card_layout`, `read_render_state`, `read_lantern_state`, `read_tidal_state`, `read_looking_glass_state`, `spread_info`, `read_spread_layout`, `read_spread_state`, `read_spread_elements` |
 
-### Proof & Regression Tests (`24` files)
+### Proof & Regression Tests (`26` files)
 | File | Lines | What It Guards |
 |---|---:|---|
 | `core/folded_tests.blood` | 645 | Phase 1 Folded Atlas rooms, solver proofs, companion/mechanic necessity |
@@ -76,6 +76,8 @@
 | `core/phase11b_tests.blood` | 208 | 128-slot capacity, Boulder Pin Eyelet (`pin_flags |= 2`), Conch #11, Hall 2 Option 2 & ablations |
 | `core/phase12b_tests.blood` | 214 | Hall 5 causeway (`GRANT_HALL5_CAUSEWAY = 256`), Conch #12, `freed_halls & 16`, TP migration, and Par / dead ends / ablations of `LXXXII`–`LXXXVII` |
 | `core/phase12c_tests.blood` | 182 | Hall 6 causeway (`GRANT_HALL6_CAUSEWAY = 512`), `freed_halls & 32`, TP migration, and Par / dead ends / ablations of `LXXXVIII`–`XCIII` |
+| `core/constellation_08_tests.blood` | 34 | Auto-generated embedded byte proof of `constellation_08.foldpack` |
+| `core/phase13a_tests.blood` | 250 | Hall 7 causeway (`GRANT_HALL7_CAUSEWAY = 1024`), Hall 8 Spine anchor, `freed_halls & 64`, TP migration, and Par / dead ends / ablations of `XCIV`–`XCIX` |
 | `core/recovery1_tests.blood` | 269 | Recovery Pass 1 overworld access rules, locks & map proofs |
 | `core/torus_tests.blood` | 618 | Torus overworld geometry, mechanics, gates, undo, save/restore |
 | `core/torus_sanctum_tests.blood` | 390 | Shipped Phase 5+ overworld sanctum & constellation bindings |
@@ -91,31 +93,31 @@
 
 | Relative Path | Lines | Role | Key Classes / Exports / Global Hooks / Major DOM IDs |
 |---|---:|---|---|
-| `web/index.html` | 522 | Main Folded Atlas entry & inline CSS | Importmap `?v=54`, `./folded.js?v=54`; IDs: `island`, `peek-overlay`, `page-turn`, `pins`, `badges`, `crest`, `mist`, `plaque`, `settings`, `menu`, `act`, `act-finale`, `hint`, `notice`, `notice-count` |
+| `web/index.html` | 522 | Main Folded Atlas entry & inline CSS | Importmap `?v=55`, `./folded.js?v=55`; IDs: `island`, `peek-overlay`, `page-turn`, `pins`, `badges`, `crest`, `mist`, `plaque`, `settings`, `menu`, `act`, `act-finale`, `hint`, `notice`, `notice-count` |
 | `web/atlas_map.js` | 397 | Fixed non-looping 2D Tapestry Map dialog | `AtlasMap`, star/Sanctuary buttons, label `spread` & thread lines |
-| `web/folded.js` | 1367 | Main Folded Atlas app shell, map & overlays | `glimpse` (`play`, `world`, `story`, `save`, `openMap`, `openVault`, `turnPage`, `setPeek`, `notify`, `notices`); FIFO unlock toast queue, blocked-fold cue, `VAULTS`, `isVaultUnlocked` |
+| `web/folded.js` | 1383 | Main Folded Atlas app shell, map & overlays | `glimpse` (`play`, `world`, `story`, `save`, `openMap`, `openVault`, `turnPage`, `setPeek`, `notify`, `notices`); FIFO unlock toast queue, blocked-fold cue, `VAULTS`, `isVaultUnlocked` |
 | `web/room_play.js` | 520 | Shared in-room Blood/WebGL/input controller | `RoomPlay`, `Pace`, `wakeBlood`, `insist`, `fetchPack`, `fetchModels`, `codes`, `nameLands`, `foldBlockReason`, `UNDO`, `KEYS`, `CAST` |
 | `web/feel.js` | 409 | Game feel shared by rooms, Open Map & Studio | `Feel` (`pass` hit-stop, `blow`, `kick`, `lean`, `through`), `Motes` (96, one instanced draw), `BLOWS`, `TINTS`, `spring`, `PARS`, `isCalm`, `chooseCalm`, `forceCalm` |
-| `web/overworld.js` | 385 | Torus overworld Blood/WebGL/input controller | `Overworld`, `WAYS`, `LANDS` |
+| `web/overworld.js` | 391 | Torus overworld Blood/WebGL/input controller | `Overworld`, `WAYS`, `LANDS` |
 | `web/save.js` | 275 | Keyed Save `v2` (`folded_atlas_v2`) & migration | `SAVE_KEY_V1`, `SAVE_KEY_V2`, `SOUND_MODES`, `stablePropId`, `stableBridgeId`, `blankSaveV2`, `decodeTPToSheet`, `encodeSheetToTP`, `migrateV1ToV2`, `attachSaveCompat`, `readSaveV2`, `writeSaveV2` |
-| `web/story.js` | 393 | Living Story Machine (14 micro-moments) | `SPEAKERS`, `StoryMachine` |
+| `web/story.js` | 404 | Living Story Machine (14 micro-moments) | `SPEAKERS`, `StoryMachine` |
 | `web/journal_folded.js` | 100 | Folded Atlas Journal & Conch web | `LETTERS`, `SIGHTS`, `onCompass`, `fillJournal` |
 | `web/sanctuary.js` | 53 | Sanctuary constellation sky overlay | `PAGE`, `layOut`, `drawConstellation` |
 | `web/fold_file.js` | 284 | Binary FOLD / `.foldpack` & law-mask codec | `writeRoom`, `readRoom`, `writePack`, `readPack`, `fromDrawing`, `toDrawing`, `ALL_LAWS_MASK`, `LAW_BITS`, `LAW_LABELS`, `detectMechanics` |
-| `web/packs/manifest.js` | 46 | Shared pack list, obelisk allowlist & Romanizer | `PACK_MANIFEST`, `PACKS`, `PACK_TITLES`, `OBELISK_ROOM_IDS`, `roman` |
+| `web/packs/manifest.js` | 49 | Shared pack list, obelisk allowlist & Romanizer | `PACK_MANIFEST`, `PACKS`, `PACK_TITLES`, `OBELISK_ROOM_IDS`, `roman` |
 | `web/packs/pars.js` | 4 | Par of every room by slot. **Generated** by `tools/build_pack.mjs --all`, checked by `--strict` | `ROOM_PARS` (as `PARS` in `web/feel.js`) |
 | `web/audio.js` | 994 | Procedural Web Audio synth, soundscape & foley | `Soundscape`, `Foley`, `Meadow`, `playEvents`, `playFolded`, `playPageTurn`, `playPageSnap`, `playBeamStrike`, `playSpeakerChime`, `playDistantBell`, `playThud`, `playChain`, `playMastered`, `ceilingOf`, `STEP`, `DEEDS` |
 | `web/gl_folded.js` | 1669 | WebGL2 Folded Atlas 3D island diorama renderer | `FoldedRenderer`, `Island`, `Stage` (`pulseCrease`), `Pile`, `FOLDED_MODELS`, `BIOME_WATER`, `BIOME_SKY`, `readFoldedParts`, `packArticulated` |
 | `web/gl_folded_shaders.js` | 416 | Folded Atlas sunlit stone, sky, beam & seam GLSL | `onTorus`, `HAZE`, `SEAM`, `DEVELOP_DAY`, `TO_DISPLAY`, `DAY_SOLID`, `SKY`, `RIBBON`, `PATCH` |
 | `web/gl_folded_water.js` | 266 | Folded Atlas sea & Standing Mirror glass GLSL | `LEVEL`, `ROCKS`, `SEA`, `GLASS` |
-| `web/gl_torus.js` | 1561 | WebGL2 Torus overworld 3D globe renderer | `TorusRenderer`, `TorusStage`, `WorldCamera`, `TORUS_MODELS`, `SANCTUARY`, `MENDING_LANDMARKS`, `readTorusParts`, `readWorld` |
+| `web/gl_torus.js` | 1580 | WebGL2 Torus overworld 3D globe renderer | `TorusRenderer`, `TorusStage`, `WorldCamera`, `TORUS_MODELS`, `SANCTUARY`, `MENDING_LANDMARKS`, `readTorusParts`, `readWorld` |
 | `web/gl_torus_shaders.js` | 134 | Overworld cloud veil, star glint & composite GLSL | `VEIL`, `GLINT`, `COMPOSITE` |
 | `web/gl_animator.js` | 274 | Procedural articulated hero locomotion rig | `HERO_NODES`, `createFigure`, `stepFigure`, `poseHeroNodes` |
 | `web/gl_gltf.js` | 170 | Binary glTF 2.0 (`.glb`) parser/loader | `parseGlb`, `toCorners`, `loadGlb` |
 | `web/gl_camera.js` | 110 | Orbit/diorama camera framing & tilt | `DIORAMA`, `Camera` |
 | `web/gl_math.js` | 115 | Column-major 4x4 WebGL math utilities | `identity`, `multiply`, `translate`, `scale`, `turn`, `roll`, `nod`, `spin`, `perspective`, `orthographic`, `lookAt`, `invert`, `clamp`, `mix`, `smooth` |
-| `web/studio.html` | 299 | Room Studio editor page & inline CSS | Importmap `?v=54`, `./studio.js?v=54`; IDs: `desk`, `begin`, `remixes`, `tab-terrain`, `tab-lands`, `tab-things`, `tab-room`, `folds`, `flap`, `hint` |
-| `web/studio.js` | 838 | Interactive room editor, ablation check, export | `glimpse` (`play`, `exportRepoJson`, `importRepoJson`, `checkAblations`, `draft`, `verdict`); spawns `./referee.js?v=54` |
+| `web/studio.html` | 299 | Room Studio editor page & inline CSS | Importmap `?v=55`, `./studio.js?v=55`; IDs: `desk`, `begin`, `remixes`, `tab-terrain`, `tab-lands`, `tab-things`, `tab-room`, `folds`, `flap`, `hint` |
+| `web/studio.js` | 838 | Interactive room editor, ablation check, export | `glimpse` (`play`, `exportRepoJson`, `importRepoJson`, `checkAblations`, `draft`, `verdict`); spawns `./referee.js?v=55` |
 | `web/draft.js` | 113 | Pure room draft mutators for Studio | `canStand`, `lay`, `tint`, `canBolt`, `put`, `lift`, `spin`, `reshape`, `turnedOver`, `trimTitle` |
 | `web/studio_icons.js` | 28 | Studio tool palette definitions & SVG icons | `FLOORS`, `LANDS`, `THINGS` |
 | `web/referee.js` | 41 | Web Worker running Blood WASM referee | Loads `./cardbound.wasm` (`no-store`), calls `folded_referee_verify` / `folded_referee_deepen` / `folded_referee_verify_laws` |
@@ -129,7 +131,7 @@
 | `web/gl_atlas.js` | 491 | Classic Sunken Atlas 3D sea chart | `Atlas`, `ISLES`, `CONFLUENCES`, `CALMED_BY`, `LIGHTHOUSE`, `NODES`, `openPlaces` |
 
 - **`web/assets/*.glb` (18 files):** `arch_kit.glb` (226,068 B), `archipelago_kit.glb` (132,180 B), `atlas_props.glb` (156,532 B), `canyon_kit.glb` (126,064 B), `cartographer.glb` (158,940 B), `citadel_kit.glb` (134,092 B), `key_prop.glb` (35,688 B), `lantern_prop.glb` (167,080 B), `mason.glb` (212,824 B), `mending_props.glb` (35,924 B), `moon_prop.glb` (186,264 B), `observatory_props.glb` (92,184 B), `sanctuary_pavilion.glb` (40,540 B), `secret_obelisk.glb` (23,480 B), `shoals_kit.glb` (117,504 B), `skiff.glb` (145,992 B), `torus_props.glb` (156,412 B), `wraith.glb` (202,432 B).
-- **`web/packs/*.foldpack` & WASM:** `constellation_01.foldpack` (898 B), `constellation_02.foldpack` (937 B), `constellation_03.foldpack` (1,188 B), `constellation_04.foldpack` (1,335 B), `constellation_05.foldpack` (1,418 B), `constellation_06.foldpack` (1,515 B), `constellation_07.foldpack` (1,868 B, PACK v4); `web/cardbound.wasm` (557,385 B).
+- **`web/packs/*.foldpack` & WASM:** `constellation_01.foldpack` (898 B), `constellation_02.foldpack` (937 B), `constellation_03.foldpack` (1,188 B), `constellation_04.foldpack` (1,335 B), `constellation_05.foldpack` (1,418 B), `constellation_06.foldpack` (1,515 B), `constellation_07.foldpack` (2,985 B, PACK v4), `constellation_08.foldpack` (1,146 B, PACK v4); `web/cardbound.wasm` (561,003 B).
 
 ## 4. `tools/` & `assets/baku/`
 
@@ -173,6 +175,7 @@
 | `worlds/constellation_05` | 12 | LII–LXIII (slots `51–62`) | Adds `sheet` (`0` Obverse / `1` Reverse, pack v3) + `epiphany`, `ablations`, `allowed_dead_ends`/`dead_end_note`, `sanctuary` |
 | `worlds/constellation_06` | 12 | LXIV–LXXV (slots `63–74`) | Reverse Halls 2–3 (*The Green Lock* & *The Thrown Glass*, `sheet: 1`, PACK v3) — `Emerald × Raft × Wraith` + `Violet × Silver/Echo/Raft` + `fold` |
 | `worlds/constellation_07` | 18 | LXXVI–XCIII (slots `75–92`) | Reverse Hall 4 (*The Crossed Crease*, `75–80`): Second Hinge × Stone/Gold/Crimson + Mason (`chain`) + 90° Prisms. Reverse Hall 5 (*The Sunken Seam*, `81–86`): Second Hinge × Current/Raft/Dredge/Brake. Reverse Hall 6 (*The Twin Lamps*, `87–92`): Second Hinge × five lights, Prism, Silver, Echo, Mason, Wraith. `sheet: 1`, PACK v4 |
+| `worlds/constellation_08` | 6 | XCIV–XCIX (slots `93–98`) | Reverse Hall 7 (*The Unstitched Vault*, `sheet: 1`, PACK v4): Second Hinge × every older mechanic, two or three companions in each. Plain sheet backs only |
 
 ## 6. Quick "Where To Touch X" Routing Table
 
@@ -189,4 +192,4 @@
 | Story Machine micro-moments, Journal & Conches | `web/story.js` (`StoryMachine`, `SPEAKERS`), `web/journal_folded.js` (`LETTERS`, `SIGHTS`, `fillJournal`), `web/folded.js` (`story` wiring), `core/torus_api.blood` (`torus_hear`) |
 | Web Audio mix & foley | `web/audio.js` (`Foley`, `Soundscape`, `Meadow`, `playFolded`, `playEvents`, `playPageTurn`, `playBeamStrike`, `playSpeakerChime`) |
 | Studio (`studio.html`) & Classic (`classic.html`) | Studio: `web/studio.html`, `web/studio.js`, `web/draft.js`, `web/studio_icons.js`, `web/referee.js`; Classic: `web/classic.html`, `web/main.js`, `web/gl_renderer.js`, `web/gl_scene.js`, `web/gl_atlas.js`, `core/api.blood` |
-| Cache-bust query versions (`?v=...`) | `web/index.html` & `web/studio.html` (importmap + entry script `?v=54`, propagated via `new URL(import.meta.url).search` to `.glb`, `.foldpack`, `referee.js`); `web/classic.html` (`?v=29`, propagated to `.glb`); `cardbound.wasm` uses `{ cache: "no-store" }` |
+| Cache-bust query versions (`?v=...`) | `web/index.html` & `web/studio.html` (importmap + entry script `?v=55`, propagated via `new URL(import.meta.url).search` to `.glb`, `.foldpack`, `referee.js`); `web/classic.html` (`?v=29`, propagated to `.glb`); `cardbound.wasm` uses `{ cache: "no-store" }` |

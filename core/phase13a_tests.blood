@@ -153,3 +153,98 @@ test "Phase 13A: the TP save of the 93-room Reverse is taken up without loss" {
     let back = Journey.begin(reverse_world())
     assert back.read(now.write())
 }
+
+// ---- The six rooms of Hall 7 ----
+
+const HALL_7_ROOMS: u64 = 6
+const HALL_7_PARS: [u32; 6] = [23, 14, 24, 22, 23, 28]
+const HALL_7_DEAD: [u64; 6] = [0, 14, 0, 132, 191, 0]
+/// Who is in a room besides Vesper, as bits: 1 the Mason, 2 the Wraith.
+const HALL_7_CAST: [u8; 6] = [1, 2, 2, 3, 3, 3]
+
+fn hall_7_file(i: u64) -> Vec<u8> {
+    let data = constellation_08()
+    let entry = read_pack(data).rooms[i]
+    data[entry.from..entry.from + entry.long].to_vec()
+}
+
+/// Whether one of the rooms has no way out as soon as any one of these laws is off.
+fn hall_7_needs(i: u64, laws: [u32; 13]) -> bool {
+    let file = hall_7_file(i)
+    for bit_off in laws {
+        if bit_off != 0 && verify_with_laws(file, 200000, ALL_LAWS_MASK - bit_off).status != UNSOLVABLE { return false }
+    }
+    true
+}
+
+test "Phase 13A: all six rooms of Hall 7 have their Par, their friends and at most 15% dead ends" {
+    let pack = read_pack(constellation_08())
+    assert pack.fault == FAULT_NONE && pack.rooms.len() == HALL_7_ROOMS && pack.stars.len() == HALL_7_ROOMS
+    for i in 0..HALL_7_ROOMS {
+        let slot = HALL_7_SLOTS.0 + i.to_u32()
+        assert pack.rooms[i].slot == slot && pack.stars[i].slot == slot && pack.stars[i].sheet == 1
+        assert pack.stars[i].col.to_u64() == REVERSE_HALL7_CELL.0 && pack.stars[i].row.to_u64() == REVERSE_HALL7_CELL.1
+        let file = hall_7_file(i)
+        assert file[4] == VERSION_DUAL_FOLD
+        let .Some(room) = decode(file) else {
+            assert false
+            return
+        }
+        assert (room.cast[MASON.to_u64()] != NOWHERE) == (HALL_7_CAST[i] % 2 == 1) && (room.cast[WRAITH.to_u64()] != NOWHERE) == (HALL_7_CAST[i] / 2 == 1)
+        let report = room.explore(true, 200000)
+        assert report.solvable && !report.cut_short && report.unsteady == 0
+        assert report.min_moves == HALL_7_PARS[i] && report.dead_ends == HALL_7_DEAD[i]
+        assert report.states > 20 && report.states < 10000 && report.dead_ends * 100 <= report.states * 15
+    }
+}
+
+test "Phase 13A: The Submerged Prism needs every one of its laws" {
+    assert hall_7_needs(0, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_MASON, LAW_BOULDERS, LAW_DREDGING, LAW_CRIMSON, LAW_PRISMS, 0, 0, 0, 0, 0])
+}
+
+test "Phase 13A: The Phased Canal needs every one of its laws" {
+    assert hall_7_needs(1, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_BA, LAW_WRAITH, LAW_RAFTS, LAW_BRAKING, LAW_EMERALD, 0, 0, 0, 0, 0, 0])
+}
+
+test "Phase 13A: The Living Shadow needs every one of its laws" {
+    assert hall_7_needs(2, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_WRAITH, LAW_RAFTS, LAW_BRAKING, LAW_DESYNC, LAW_ECHO, LAW_GOLD, 0, 0, 0, 0])
+}
+
+test "Phase 13A: The Sunken Aperture needs every one of its laws" {
+    assert hall_7_needs(3, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_BA, LAW_MASON, LAW_WRAITH, LAW_BOULDERS, LAW_DREDGING, LAW_RAFTS, LAW_BRAKING, LAW_CRIMSON, 0, 0, 0])
+}
+
+test "Phase 13A: The Thrown Pier needs every one of its laws" {
+    assert hall_7_needs(4, [LAW_FOLD, LAW_SECOND_HINGE, LAW_NO_AB, LAW_MASON, LAW_CHAIN, LAW_WRAITH, LAW_BOULDERS, LAW_CURRENTS, LAW_RAFTS, LAW_BRAKING, LAW_VIOLET, LAW_SILVER, 0])
+}
+
+test "Phase 13A: The Unstitched Vault can not be opened with its pages laid in one order only" {
+    assert hall_7_needs(5, [LAW_NO_AB, LAW_NO_BA, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+}
+
+test "Phase 13A: The Unstitched Vault needs every other one of its laws" {
+    assert hall_7_needs(5, [LAW_FOLD, LAW_SECOND_HINGE, LAW_MASON, LAW_WRAITH, LAW_EMERALD, LAW_PRISMS, LAW_RAFTS, LAW_CHAIN, LAW_BRAKING, 0, 0, 0, 0])
+}
+
+test "Phase 13A: nothing but plain sheet lies on the backs of Hall 7" {
+    for i in 0..HALL_7_ROOMS {
+        let .Some(room) = decode(hall_7_file(i)) else {
+            assert false
+            return
+        }
+        assert room.width <= 12 && room.height <= 8
+        for prop in room.props { assert !prop.back && !prop.back_b }
+    }
+}
+
+test "Phase 13A: all eight packs bind 99 Shrines, and the sixth star of Hall 7 sets freed_halls bit 6" {
+    let h = torus_init(0)
+    let bound = torus_bind_pack(h, constellation_01()) + torus_bind_pack(h, constellation_02()) + torus_bind_pack(h, constellation_03()) + torus_bind_pack(h, constellation_04())
+        + torus_bind_pack(h, constellation_05()) + torus_bind_pack(h, constellation_06()) + torus_bind_pack(h, constellation_07()) + torus_bind_pack(h, constellation_08())
+    assert bound + 12 == 99
+    let info: [f32; 8] = [0.0; 8]
+    for slot in HALL_7_SLOTS.0..HALL_7_SLOTS.1 - 1 { assert torus_awaken(h, slot) == 1 }
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 0.0
+    assert torus_awaken(h, HALL_7_SLOTS.1 - 1) == 1
+    assert torus_sheet_info(h, mut info) == 8 && info[7] == 64.0
+}

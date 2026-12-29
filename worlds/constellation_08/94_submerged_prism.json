@@ -1,0 +1,77 @@
+{
+  "numeral": "XCIV",
+  "slot": 93,
+  "sheet": 1,
+  "title": "The Submerged Prism",
+  "sanctuary": "Hall 7",
+  "idea": "Two boulders come up, one prism opens the way, and the overlap is the doorstep.",
+  "epiphany": "The canal gives up two boulders: one to walk on, and one to stand on where the two sheets meet. The prism is only there for the gate.",
+  "front": [
+    "__________",
+    "__________",
+    "________M_",
+    ".C....##..",
+    "_###_.##q.",
+    "_###~~~~~.",
+    "_###!~~.N.",
+    "_###X##.##"
+  ],
+  "lands": [
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000",
+    "0000000000"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "__",
+      "__",
+      ".#",
+      ".#",
+      "..",
+      "..",
+      "##",
+      "##"
+    ],
+    "lands": 1
+  },
+  "fold_b": {
+    "side": "top",
+    "back": [
+      "##########",
+      "##....####"
+    ],
+    "lands": 2
+  },
+  "lamps": [
+    {
+      "at": [
+        7,
+        7
+      ],
+      "colour": "crimson",
+      "way": "north"
+    }
+  ],
+  "ablations": [
+    "fold",
+    "second_hinge",
+    "fold_order",
+    "mason",
+    "boulders",
+    "dredging",
+    "crimson",
+    "prisms"
+  ],
+  "star": {
+    "col": 18,
+    "row": 5,
+    "land": 0,
+    "sheet": 1
+  }
+}

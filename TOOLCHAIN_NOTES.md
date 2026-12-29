@@ -1363,3 +1363,38 @@ Side-by-side Intel UHD 620 Crisp GPU frame times (`EXT_disjoint_timer_query_webg
 | Open Map | both | `0.00 ms` | `0.00 ms` | `0` / `0` |
 
   Crisp draws fewer pixels than the window has at 1080p (`1536×864` on the Atlas, `1632×918` in a room). Blocks of the same build differ by up to 3.6 ms. The first number of each Dawn row is from an earlier run; its second round is left out, as she stood on the Reverse by then. The two builds can not be told apart at Dawn.
+
+## Phase 13A — Reverse Hall 7 (*The Unstitched Vault*, `XCIV`–`XCIX`) & the Spine's awakening (`?v=55`)
+
+- **Sizes:** `web/cardbound.wasm` `561,003 B`; `constellation_08.foldpack` `1,146 B` (6 rooms, `XCIV`–`XCIX`, slots `93`–`98`, `sheet: 1`, `PACK v4`). `constellation_01`–`07.foldpack`, every older room and `core/folded_*.blood` are unchanged.
+- **Bits:** `granted` and `freed_halls` were `u32` in Blood already, are handed to the page as `f32` (exact up to 2^24), and are not in the save. Nothing had to be widened.
+- **Way in:** `GRANT_HALL7_CAUSEWAY = 1024`, hall at `(18, 5)` on the Reverse, five spans `(18, 10)`–`(18, 6)`, up with `freed_halls & 32` or 18 Reverse stars, for Vesper only. No ground changed, so the mark of the Reverse is the same and older saves go both ways.
+- **Kept free for Hall 8 (Phase 13B):** `REVERSE_HALL8_CELL = (14, 6)`, `GRANT_HALL8_SPINE = 2048`, `REVERSE_HALL8_SPINE = [(14, 9), (14, 8), (14, 7)]`, straight north from the floor at `(14, 10)`. A proof holds that these cells and those beside them stay VOID. `World.raise` does not take the hall's cell yet: add it to the list there.
+- **`freed_halls & 64`:** the Spire's glint on the Reverse burns brighter (the same one glint), the sky of the Obverse leans to twilight gold (the same uniform), and `rev19` is told in the court of the Reverse Spire. No draw is added.
+- **What to know when drawing with everything at once:**
+  - Folded strips always lie at the edge of the board, and nothing fixed may stand on them. So light can not be sent *through* an overlap and come back: an overlap is a doorway for walkers, rafts and boulders.
+  - `_` on a back is void and hides what is below it; it is not a hole to look through.
+  - A pushed thing can not enter a cell with a sunken boulder in it, but companions can step there. That makes a corner from which a pane can be pushed back, without it getting lost in the corner.
+  - A way home for a raft that overshoots lets three companions wander, and the states explode. Shorten what can be done after the overshoot instead.
+  - Current is only REQUIRED if it carries an *empty* raft on: a hovering Wraith can stand in for any other stop.
+  - Each Standing Mirror draws the room again inside its pane, about 27 draws. Lands make no difference to the draws.
+- **Draws in a room (Crisp, at rest), flat / both pages folded:** XCIV `41` / `49`, XCV `51` / `63`, XCVI `87` / `114`, XCVII `52` / `59`, XCVIII `106` / `126`, XCIX `60` / `71`. For comparison XCIII `82` / `87`, and XCI, also with an Echo Mirror, `86` flat. XCVI and XCVIII are over the `45`–`65` aimed at.
+- **Testing:** a timed-out test leaves headless Edge running, and Windows can take a minute to end it. Give every script its own clock that closes the browser, and count `--user-data-dir` of the test profiles before measuring.
+- **Live isolated Edge D3D11 QA:** a 93-room save is taken up unchanged (place, clouds, letters, landmarks, rooms, nothing told afterwards). Its stars were planted, and then `main` @ `c7ef4e8` was played and wrote it; no conch of the Reverse was heard in it, which the TP proof in `phase13a_tests.blood` covers; lock copy on Map and Drawer; unlocked during a session both by freeing Hall 6 and by the 18th Reverse star; all six rooms at exact Par with real keys (`★ Par`); `rev18` on the first dual stack, unless an older moment is still untold and takes the one place there is in a visit: then it waits for a later visit. `rev19` on walking home from Hall 7 without a reload. `studio.html` has 100 options and shows every declared law of XCIV, XCVI, XCVIII and XCIX REQUIRED; not declared, and OPTIONAL there, are Mason Chain Push in XCIV and Paper Overwrite in XCVIII. Classic loads without errors.
+- **Proof gate:** `BLOOD_NO_VERDICT_CACHE=1 blood test --timeout=180`, alone and in series, passed `613/613` with none skipped or cached. `--all --strict` exits `0` (`99 clean / 0 quarantined`), and `tools/enforcer_test.mjs` holds `17 of 17`.
+
+**Interleaved UHD 620 timer A/B** (`main` @ `c7ef4e8` against 13A, Crisp, `main -> 13A -> main -> 13A`, the same save planted before every block, 30 warm-up + 65 non-disjoint frames a block, medians, **other programs keeping the CPU busy**):
+
+| Scene | Resolution | `main` | 13A | Draws (`main` / 13A) |
+| --- | --- | --- | --- | --- |
+| Obverse Dawn | `1280×800` | `11.41 / 13.09 ms` | `12.42 / 11.88 ms` | `217` / `217` |
+| Obverse Dawn | `1920×1080` | `16.27 / 17.74 ms` | `16.16 / 17.38 ms` | `239` / `239` |
+| Reverse Spire (+ Hall 7 and causeway in sight) | `1280×800` | `7.52 / 7.20 ms` | `7.36 / 7.37 ms` | `90` / `94` |
+| Reverse Spire (+ Hall 7 and causeway in sight) | `1920×1080` | `7.74 / 8.83 ms` | `7.03 / 7.97 ms` | `98` / `102` |
+| `XCIII` idle | `1920×1080` | `8.56 / 8.46 ms` | `9.81 / 7.77 ms` | `82` / `82` |
+| `XCVIII` idle | `1920×1080` | — | `14.48 / 13.15 ms` | — / `106` |
+| `XCIX` idle | `1920×1080` | — | `10.40 / 11.89 ms` | — / `60` |
+| `XCIX`, folding all the time | `1920×1080` | — | `16.93 / 18.78 ms` | — / `60`–`121` |
+| Open Map | `1920×1080` | `0.00 ms` | `0.00 ms` | `0` / `0` |
+
+  The two builds can not be told apart where both have the scene. After this run only the two numbers of the Obverse's twilight tint (`SPINE_SKY`, `SPINE_LEAN`) were changed, as it could not be seen before; the draws are the same with it and without it (`221`).

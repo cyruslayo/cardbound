@@ -477,29 +477,29 @@
   <p id="aloud" class="aloud" role="status"></p>
   <!-- One number for every script and model, so that a browser never mixes old ones with new ones. -->
   <script type="importmap">{ "imports": {
-    "./atlas_map.js": "./atlas_map.js?v=54",
-    "./audio.js": "./audio.js?v=54",
-    "./feel.js": "./feel.js?v=54",
-    "./fold_file.js": "./fold_file.js?v=54",
-    "./gl_animator.js": "./gl_animator.js?v=54",
-    "./gl_camera.js": "./gl_camera.js?v=54",
-    "./gl_folded.js": "./gl_folded.js?v=54",
-    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=54",
-    "./gl_folded_water.js": "./gl_folded_water.js?v=54",
-    "./gl_gltf.js": "./gl_gltf.js?v=54",
-    "./gl_math.js": "./gl_math.js?v=54",
-    "./gl_meshes.js": "./gl_meshes.js?v=54",
-    "./gl_shaders.js": "./gl_shaders.js?v=54",
-    "./gl_torus.js": "./gl_torus.js?v=54",
-    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=54",
-    "./journal_folded.js": "./journal_folded.js?v=54",
-    "./overworld.js": "./overworld.js?v=54",
-    "./packs/manifest.js": "./packs/manifest.js?v=54",
-    "./packs/pars.js": "./packs/pars.js?v=54",
-    "./room_play.js": "./room_play.js?v=54",
-    "./sanctuary.js": "./sanctuary.js?v=54",
-    "./save.js": "./save.js?v=54",
-    "./story.js": "./story.js?v=54"
+    "./atlas_map.js": "./atlas_map.js?v=55",
+    "./audio.js": "./audio.js?v=55",
+    "./feel.js": "./feel.js?v=55",
+    "./fold_file.js": "./fold_file.js?v=55",
+    "./gl_animator.js": "./gl_animator.js?v=55",
+    "./gl_camera.js": "./gl_camera.js?v=55",
+    "./gl_folded.js": "./gl_folded.js?v=55",
+    "./gl_folded_shaders.js": "./gl_folded_shaders.js?v=55",
+    "./gl_folded_water.js": "./gl_folded_water.js?v=55",
+    "./gl_gltf.js": "./gl_gltf.js?v=55",
+    "./gl_math.js": "./gl_math.js?v=55",
+    "./gl_meshes.js": "./gl_meshes.js?v=55",
+    "./gl_shaders.js": "./gl_shaders.js?v=55",
+    "./gl_torus.js": "./gl_torus.js?v=55",
+    "./gl_torus_shaders.js": "./gl_torus_shaders.js?v=55",
+    "./journal_folded.js": "./journal_folded.js?v=55",
+    "./overworld.js": "./overworld.js?v=55",
+    "./packs/manifest.js": "./packs/manifest.js?v=55",
+    "./packs/pars.js": "./packs/pars.js?v=55",
+    "./room_play.js": "./room_play.js?v=55",
+    "./sanctuary.js": "./sanctuary.js?v=55",
+    "./save.js": "./save.js?v=55",
+    "./story.js": "./story.js?v=55"
   } }</script>
   <script>
     // If a script does not arrive, start over, a few times and a little later each time. A browser remembers which script failed for as long as the page is open, so asking for it again from here does not help. Nothing has begun by then, so nothing is lost.
@@ -517,6 +517,6 @@
     }
     function arrived() { try { sessionStorage.removeItem(TRIES); } catch { /* Then there was no count either. */ } }
   </script>
-  <script type="module" src="./folded.js?v=54" onload="arrived()" onerror="again()"></script>
+  <script type="module" src="./folded.js?v=55" onload="arrived()" onerror="again()"></script>
 </body>
 </html>

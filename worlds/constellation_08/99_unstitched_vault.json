@@ -1,0 +1,81 @@
+{
+  "numeral": "XCIX",
+  "slot": 98,
+  "sheet": 1,
+  "title": "The Unstitched Vault",
+  "sanctuary": "Hall 7",
+  "idea": "Lay it one way, take it all up, and lay it the other.",
+  "epiphany": "The vault is sewn twice. The order that lets her in is not the order that lets her out, so everything has to be unpicked in between.",
+  "front": [
+    "#@####R.#._",
+    "p@X.##~.#p_",
+    "B@#.##=.#._",
+    "B@W/#C###._",
+    "M##########",
+    "###########",
+    "___________",
+    "___________"
+  ],
+  "lands": [
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000",
+    "00000000000"
+  ],
+  "fold": {
+    "side": "right",
+    "back": [
+      "##",
+      "~~",
+      ".~",
+      ".~",
+      "#~",
+      "~~",
+      "__",
+      "__"
+    ],
+    "lands": 1
+  },
+  "fold_b": {
+    "side": "bottom",
+    "back": [
+      "##.~#...###",
+      "##~~~~~####"
+    ],
+    "lands": 2
+  },
+  "lamps": [
+    {
+      "at": [
+        3,
+        1
+      ],
+      "colour": "emerald",
+      "way": "south"
+    }
+  ],
+  "ablations": [
+    "fold",
+    "second_hinge",
+    "fold_order",
+    "mason",
+    "wraith",
+    "emerald",
+    "prisms",
+    "rafts",
+    "chain",
+    "braking",
+    "forbid_ab",
+    "forbid_ba"
+  ],
+  "star": {
+    "col": 18,
+    "row": 5,
+    "land": 0,
+    "sheet": 1
+  }
+}

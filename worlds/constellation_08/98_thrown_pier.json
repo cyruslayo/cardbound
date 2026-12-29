@@ -1,0 +1,83 @@
+{
+  "numeral": "XCVIII",
+  "slot": 97,
+  "sheet": 1,
+  "title": "The Thrown Pier",
+  "sanctuary": "Hall 7",
+  "idea": "The mirror crosses the water first, and she follows it once the stones have opened the gate.",
+  "epiphany": "One raft has to serve two people: stop it where she can leave it, then let the river take it on, empty, to the one who needs it next.",
+  "front": [
+    "____.~...___",
+    "_###=X~#.W#p",
+    "_##CR#.|.o#B",
+    "_#####.#o#MB",
+    "############",
+    "############",
+    "____________",
+    "____________"
+  ],
+  "lands": [
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000",
+    "000000000000"
+  ],
+  "fold": {
+    "side": "left",
+    "back": [
+      "##",
+      "##",
+      "#~",
+      "#~",
+      "##",
+      "##",
+      "__",
+      "__"
+    ],
+    "lands": 1
+  },
+  "fold_b": {
+    "side": "bottom",
+    "back": [
+      "###>>>>>>>~~",
+      "#########~##"
+    ],
+    "lands": 2
+  },
+  "lamps": [
+    {
+      "at": [
+        6,
+        3
+      ],
+      "colour": "violet",
+      "way": "north"
+    }
+  ],
+  "ablations": [
+    "fold",
+    "second_hinge",
+    "fold_order",
+    "mason",
+    "chain",
+    "wraith",
+    "boulders",
+    "currents",
+    "rafts",
+    "braking",
+    "violet",
+    "silver"
+  ],
+  "allowed_dead_ends": 191,
+  "dead_end_note": "The river runs one way. Sail with no Wraith ahead to stop the raft, or with the Wraith a tile too far along, and she is carried past the only pier to a ledge she can not leave.",
+  "star": {
+    "col": 18,
+    "row": 5,
+    "land": 0,
+    "sheet": 1
+  }
+}

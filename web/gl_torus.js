@@ -43,7 +43,7 @@ const REALM_ANCHORS = [
 /** Warm Unfolded Dawn palette tints (applied via existing uSkyMood / uWaterMood with zero shader cost). */
 const DAWN_SKY = [1.14, 1.05, 0.90], DAWN_WATER = [1.08, 1.06, 0.98];
 /** What the sky of the Obverse leans towards once Hall 7 is freed (`freed_halls & 64`): twilight gold, by the same uniform, and how far. */
-const SPINE_SKY = [1.30, 1.00, 0.80], SPINE_LEAN = 0.45;
+const SPINE_SKY = [1.42, 1.00, 0.58], SPINE_LEAN = 0.75;
 /** How high the bloom over a star hangs. */
 const BLOOM_HIGH = 0.60;
 
