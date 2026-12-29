@@ -163,6 +163,14 @@ pub const REVERSE_HALL4_CELL: (u64, u64) = (16, 5)
 pub const GRANT_HALL4_CAUSEWAY: u32 = 128
 pub const REVERSE_HALL4_CAUSEWAY_STARS: u32 = 9
 pub const REVERSE_HALL4_CAUSEWAY: [(u64, u64); 4] = [(16, 9), (16, 8), (16, 7), (16, 6)]
+/// Reverse Hall 5 (The Sunken Seam) Sanctuary & dynamic Option 2 Vesper-only causeway. The Obverse ground under (17, 20) is rock, so no Book-Turn
+/// comes down past the lock.
+pub const REVERSE_HALL5_CELL: (u64, u64) = (17, 20)
+pub const GRANT_HALL5_CAUSEWAY: u32 = 256
+pub const REVERSE_HALL5_CAUSEWAY_STARS: u32 = 12
+/// Five spans south from the Hall 1 shore, and a last one to the east of the approach, from which Conch #12 is heard.
+pub const REVERSE_HALL5_CAUSEWAY: [(u64, u64); 6] = [(17, 15), (17, 16), (17, 17), (17, 18), (17, 19), (18, 19)]
+pub const REVERSE_CONCH_12: (u64, u64) = (18, 20)
 
 /// Shared deterministic cross-sheet state carried by `Atlas`.
 @derive(Copy, Eq)
@@ -297,7 +305,17 @@ priv const REV_LANDS: [str; 24] = [
     "33333333333333333333333333333333",
 ]
 
+/// The Reverse as one plays on it: Phase 12A's Reverse plus Conch #12, one cell of the void south of Hall 1 that only Hall 5's causeway comes beside.
 pub fn reverse_world() -> World {
+    let w = phase_12a_reverse_world()
+    w.ground[w.cell(REVERSE_CONCH_12.0, REVERSE_CONCH_12.1)] = CONCH
+    w.conches.push(Conch { at: w.cell(REVERSE_CONCH_12.0, REVERSE_CONCH_12.1), voice: 11 })
+    w.index()
+    w
+}
+
+/// The Reverse as it was from Phase 11B to Phase 12A (before Conch #12), kept for lossless TP v2 migration.
+pub fn phase_12a_reverse_world() -> World {
     let w = phase_11a_reverse_world()
     // Reverse Hall 2 twilight canal shortcut: west bank from Spire, canal at (22, 14..15), east bank to Hall 2 (27, 13).
     for spot in [(17u64, 14u64), (18, 14), (19, 14), (20, 14), (21, 14), (21, 15), (23, 15), (24, 15), (25, 15), (25, 14), (26, 14), (22, 16)] {
@@ -389,6 +407,7 @@ pub fn Atlas.sync_through(mut a: Atlas) {
     let hall2_cell = rev_w.cell(REVERSE_HALL2_CELL.0, REVERSE_HALL2_CELL.1)
     let hall3_cell = rev_w.cell(REVERSE_HALL3_CELL.0, REVERSE_HALL3_CELL.1)
     let hall4_cell = rev_w.cell(REVERSE_HALL4_CELL.0, REVERSE_HALL4_CELL.1)
+    let hall5_cell = rev_w.cell(REVERSE_HALL5_CELL.0, REVERSE_HALL5_CELL.1)
     let hall1_total: u32 = 0
     let hall1_awake: u32 = 0
     let hall2_total: u32 = 0
@@ -397,6 +416,8 @@ pub fn Atlas.sync_through(mut a: Atlas) {
     let hall3_awake: u32 = 0
     let hall4_total: u32 = 0
     let hall4_awake: u32 = 0
+    let hall5_total: u32 = 0
+    let hall5_awake: u32 = 0
     for i in 0..rev_w.stars.len() {
         let at = rev_w.stars[i].at
         if at == hall1_cell {
@@ -411,12 +432,16 @@ pub fn Atlas.sync_through(mut a: Atlas) {
         } else if at == hall4_cell {
             hall4_total += 1
             if a.sheets[1].awake[i] { hall4_awake += 1 }
+        } else if at == hall5_cell {
+            hall5_total += 1
+            if a.sheets[1].awake[i] { hall5_awake += 1 }
         }
     }
     let freed: u32 = (if hall1_total > 0 && hall1_awake == hall1_total { 1u32 } else { 0u32 })
         + (if hall2_total > 0 && hall2_awake == hall2_total { 2u32 } else { 0u32 })
         + (if hall3_total > 0 && hall3_awake == hall3_total { 4u32 } else { 0u32 })
         + (if hall4_total > 0 && hall4_awake == hall4_total { 8u32 } else { 0u32 })
+        + (if hall5_total > 0 && hall5_awake == hall5_total { 16u32 } else { 0u32 })
     a.through = ThroughState { pin_flags: pin, freed_halls: freed }
     a.sheets[1].place.pin_flags = pin
     a.sheets[1].shown.pin_flags = pin
@@ -443,6 +468,14 @@ pub fn Atlas.sync_through(mut a: Atlas) {
         if !has(a.sheets[1].shown.granted, GRANT_HALL4_CAUSEWAY) { a.sheets[1].shown.granted += GRANT_HALL4_CAUSEWAY }
         for scene in mut a.sheets[1].scenes {
             if !has(scene.place.granted, GRANT_HALL4_CAUSEWAY) { scene.place.granted += GRANT_HALL4_CAUSEWAY }
+        }
+    }
+    // Freeing Reverse Hall 4 (or waking >= 12 Reverse stars) raises Reverse Hall 5's Vesper-only dynamic causeway.
+    if (freed / 8 % 2 == 1 || a.sheets[1].stars_awake() >= REVERSE_HALL5_CAUSEWAY_STARS) && !has(a.sheets[1].place.granted, GRANT_HALL5_CAUSEWAY) {
+        a.sheets[1].place.granted += GRANT_HALL5_CAUSEWAY
+        if !has(a.sheets[1].shown.granted, GRANT_HALL5_CAUSEWAY) { a.sheets[1].shown.granted += GRANT_HALL5_CAUSEWAY }
+        for scene in mut a.sheets[1].scenes {
+            if !has(scene.place.granted, GRANT_HALL5_CAUSEWAY) { scene.place.granted += GRANT_HALL5_CAUSEWAY }
         }
     }
 }

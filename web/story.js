@@ -176,6 +176,13 @@ export class StoryMachine {
       }
     }
 
+    // Reverse Hall 5 micro-moment (rev14): the Wraith's to say, or the tide's own where it is not on the island.
+    if (roomId >= 81 && roomId <= 86) {
+      if ((events & DEEDS.FOLD) && (after[1] === 3 || after[1] === 4)) {
+        if (this.#commit("rev14", "wraith", "Fold dry paper over dark water; the tide remembers which crease fell last.", { inRoom: true, who: after[28] === 1 ? 2 : 0 })) return;
+      }
+    }
+
     // Reverse Hall 3 micro-moments (rev6-rev10, strictly <= 1 per room visit via #roomSpoke latch).
     if (roomId >= 69 && roomId <= 74) {
       if ((events & DEEDS.LAUNCH) && before?.state) {
@@ -369,5 +376,8 @@ export class StoryMachine {
   }
   onHall4Freed() {
     this.#commit("rev13", "orin", "The belfry stands true again—its twin seams held the sky.");
+  }
+  onHall5Freed() {
+    this.#commit("rev15", "orin", "The sunken seam holds fast; even the low tide keeps its footing.");
   }
 }

@@ -32,7 +32,7 @@ const spiritOf = (awake, dawn) => (dawn || awake >= 39 ? 5 : awake >= 24 ? 4 : a
 /** The secret finale bound onto the Antipode Arch once Room XII and all 6 Obelisks are complete. */
 const ZERO_SEAM_SLOT = 38;
 /** What the Sanctuaries are called, by where they stand. One from another pack goes by its land. */
-const VAULTS = { "21,4": "The Paper Sanctuary", "11,13": "The Prism Sanctuary", "21,13": "The Mirror Sanctuary", "19,18": "The Tidal Sanctuary", "24,8": "The Crimson Court", "8,21": "The Bridgehead", "16,15": "The Loosed River", "27,13": "The Green Lock", "5,10": "The Thrown Glass", "16,5": "The Crossed Crease" };
+const VAULTS = { "21,4": "The Paper Sanctuary", "11,13": "The Prism Sanctuary", "21,13": "The Mirror Sanctuary", "19,18": "The Tidal Sanctuary", "24,8": "The Crimson Court", "8,21": "The Bridgehead", "16,15": "The Loosed River", "27,13": "The Green Lock", "5,10": "The Thrown Glass", "16,5": "The Crossed Crease", "17,20": "The Sunken Seam" };
 /** From this slot on lie the rooms that a player has brought along. */
 const GUESTS = 512;
 /** Said once on an island that has not been solved yet: with keys, and with a finger. */
@@ -130,9 +130,11 @@ async function start() {
   let wasHall2Freed = (world.freedHalls & 2) !== 0;
   let wasHall3Freed = (world.freedHalls & 4) !== 0;
   let wasHall4Freed = (world.freedHalls & 8) !== 0;
+  let wasHall5Freed = (world.freedHalls & 16) !== 0;
   let pendingHall2Story = false;
   let pendingHall3Story = false;
   let pendingHall4Story = false;
+  let pendingHall5Story = false;
   let wasReverseUnlocked = world.reverseUnlocked;
   let flipping = false;
   let spireSteps = 0;
@@ -948,7 +950,7 @@ async function start() {
     const settled = !passage && !chart, star = settled ? world.star : -1, hinge = settled && state[9] === 2, inside = settled && !vault ? world.vault : null, land = LANDS[world.here];
     const atAntipode = star >= 0 && world.world.stars[star].room === 11;
     const obelisks = world.obelisksClaimed, finaleOpen = world.zeroSeamUnlocked && Boolean(titles[ZERO_SEAM_SLOT]);
-    const revUnlocked = world.reverseUnlocked, eyeletLit = (world.pinFlags & 1) !== 0, hall1Freed = (world.freedHalls & 1) !== 0, hall2Freed = (world.freedHalls & 2) !== 0, hall3Freed = (world.freedHalls & 4) !== 0, hall4Freed = (world.freedHalls & 8) !== 0;
+    const revUnlocked = world.reverseUnlocked, eyeletLit = (world.pinFlags & 1) !== 0, hall1Freed = (world.freedHalls & 1) !== 0, hall2Freed = (world.freedHalls & 2) !== 0, hall3Freed = (world.freedHalls & 4) !== 0, hall4Freed = (world.freedHalls & 8) !== 0, hall5Freed = (world.freedHalls & 16) !== 0;
     if (revUnlocked && !wasReverseUnlocked) { wasReverseUnlocked = true; story.onReverseUnlock(); }
     if (eyeletLit && !wasEyeletLit) { wasEyeletLit = true; story.onFirstEyeletPierced(); }
     if (settled) tellOpenings();
@@ -979,6 +981,15 @@ async function start() {
     if (pendingHall4Story && world.activeSheet === 0 && settled) {
       pendingHall4Story = false;
       story.onHall4Freed();
+    }
+    if (hall5Freed && !wasHall5Freed) {
+      wasHall5Freed = true;
+      pendingHall5Story = true;
+      notify("✦ The Sunken Seam is freed — the Mason's Post keeps its footing on the Obverse.");
+    }
+    if (pendingHall5Story && world.activeSheet === 0 && settled) {
+      pendingHall5Story = false;
+      story.onHall5Freed();
     }
     ui["turn-page"].hidden = !settled || !revUnlocked;
     ui["turn-page"].dataset.sheet = String(world.activeSheet);

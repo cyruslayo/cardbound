@@ -190,12 +190,12 @@ priv fn World.is_bare(w: World, at: u64) -> bool {
     true
 }
 
-/// Puts up a Sanctuary on bare floor (or the dynamic Reverse Hall 4 ridge cell). True as well if there is one already.
+/// Puts up a Sanctuary on bare floor (or the dynamic Reverse Hall 4 and Hall 5 cells, which lie over void). True as well if there is one already.
 pub fn World.raise(mut w: World, at: u64) -> bool {
     if at >= w.area() { return false }
     if w.ground[at] == SANCTUARY { return true }
-    let hall4_void = w.ground[at] == VOID && at == w.cell(REVERSE_HALL4_CELL.0, REVERSE_HALL4_CELL.1)
-    if !w.guarded || !(w.is_bare(at) || hall4_void) { return false }
+    let hall_void = w.ground[at] == VOID && (at == w.cell(REVERSE_HALL4_CELL.0, REVERSE_HALL4_CELL.1) || at == w.cell(REVERSE_HALL5_CELL.0, REVERSE_HALL5_CELL.1))
+    if !w.guarded || !(w.is_bare(at) || hall_void) { return false }
     w.raised.push(at)
     w.raised_was.push(w.ground[at])
     w.ground[at] = SANCTUARY

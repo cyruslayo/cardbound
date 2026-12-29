@@ -65,7 +65,7 @@ export function decodeTPToSheet(bytes, world, sheetName) {
   const claimsCount = hasObelisks ? world.obelisks.length : 0;
 
   // Handle legacy TP tail-growth: older Obverse saves had fewer trailing things (Phase 10: -10, Phase 11A/R1: -7),
-  // and older Reverse saves had 1 fewer trailing conch (pre-11B Conch #11).
+  // and older Reverse saves had 1 or 2 fewer trailing conches (pre-12B Conch #12, pre-11B Conch #11).
   const fullLen = 8 + thingsCount * 2 + bridgesCount + conchesCount + claimsCount + Math.ceil(area / 8) + 2;
   let storedThings = thingsCount;
   let storedConches = conchesCount;
@@ -74,7 +74,14 @@ export function decodeTPToSheet(bytes, world, sheetName) {
     if (diff >= 14 && diff % 2 === 0 && thingsCount >= 7) storedThings = thingsCount - 7;
     if (bytes.length - 2 < 8 + storedThings * 2 + bridgesCount + conchesCount + claimsCount + Math.ceil(area / 8) + 2 && thingsCount >= 10) storedThings = thingsCount - 10;
   } else if (sheetName === "reverse" && ver === 2 && bytes.length - 2 < fullLen && conchesCount >= 1) {
+    // The count of visited rooms comes right after the clouds, so only the true number of shells makes the whole file add up.
     storedConches = conchesCount - 1;
+  }
+  if (sheetName === "reverse" && ver === 2) {
+    for (let n = conchesCount; n >= Math.max(0, conchesCount - 2); n--) {
+      const at = 8 + thingsCount * 2 + bridgesCount + n + claimsCount + Math.ceil(area / 8);
+      if (at + 2 <= body && at + 2 + takeU16(bytes, at) * 2 === body) { storedConches = n; break; }
+    }
   }
   const marksAt = 8 + storedThings * 2;
   const shellsAt = marksAt + bridgesCount;

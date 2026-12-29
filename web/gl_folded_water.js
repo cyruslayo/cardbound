@@ -45,7 +45,7 @@ uniform sampler2D uWaterField;   // Precomputed shore (R), brink (G), flow.x (B)
 uniform sampler2D uCells;
 uniform vec3 uEye, uToLight, uWaterMood;
 uniform vec2 uHalf;
-uniform int uSide;               // 0 for the chart of the open island, 1 for that of the folded one.
+uniform int uSide;               // Which fold state it lies in: 0 for the chart of the open island, 1 to 4 for those of the folded ones.
 uniform float uTime, uSheet;
 uniform vec4 uRocks[${ROCKS}];   // Place, half its width, and how much of it is in the water.
 uniform vec4 uRafts[${RAFTS}];   // Place, and how it is moving.

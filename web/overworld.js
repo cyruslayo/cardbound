@@ -147,8 +147,10 @@ export class Overworld {
   }
   /** The same in words: what has to be done first. */
   why(sheetId, star) {
-    const { access } = this, own = this.worlds[sheetId].stars[star];
-    switch (this.locks(sheetId)[star]) {
+    const { access } = this, own = this.worlds[sheetId].stars[star], lock = this.locks(sheetId)[star];
+    // Nothing but its causeway comes to Hall 5, so every way in which it can be out of reach has the one reason.
+    if (sheetId === 1 && own.col === 17 && own.row === 20 && (lock === LOCK.GATE || lock === LOCK.SEA || lock === LOCK.LOST)) return "Locked — free The Crossed Crease or wake 12 Reverse stars";
+    switch (lock) {
       case LOCK.NONE: return "";
       case LOCK.VAULT: return `Sealed — wake 1 ${LANDS[this.worlds[sheetId].biome[this.worlds[sheetId].at(own.col, own.row)]]} star first`;
       case LOCK.GATE: return sheetId === 1 && own.col === 16 && own.row === 5
