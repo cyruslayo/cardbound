@@ -123,3 +123,9 @@ The overworld is a calm, legible lobby that rewards puzzle mastery without trapp
 - **Performance Target:** **`<= 12 ms`** median frame time in `Crisp` mode on **Intel UHD 620**; zero draw calls while the Tapestry Map or Sanctuary drawer is open.
 - **Zero Web Dependencies:** `web/` ships pure HTML, CSS, ES modules, WebGL2 GLSL, `.glb`, `.foldpack`, and `cardbound.wasm` — no npm runtime dependencies or build step.
 - **Responsive Parity:** Full desktop keyboard + mouse AND touch parity down to **`390×844`** and **`360×740`** mobile viewports.
+
+## Feel
+
+- The picture may wait, never the hand: hit-stop, springs and camera give are drawn only, and Blood hears every key at once. Steps carry no hit-stop or shake.
+- Answer what is *seen* to land, open or strike, not the key press; loudness, dust and stillness follow mass. Undo is silent.
+- Gentle Motion (or the system's reduced motion) drops shake, lens kicks, breathing and hit-stop, and keeps everything that tells what happened.

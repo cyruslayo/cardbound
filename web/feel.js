@@ -320,12 +320,12 @@ export class Motes {
   }
 
   /** Sends them out in a ring over the ground. */
-  ring(kind, count, x, y, z, fast, up, tint, floor = -9, from = 0.12) {
+  ring(kind, count, x, y, z, fast, up, tint, floor = -9, from = 0.12, large = 1) {
     const first = Math.random() * TAU, many = Math.max(count, 1);
     for (let n = 0; n < many; n++) {
       const angle = first + n / many * TAU, c = Math.cos(angle), s = Math.sin(angle), own = fast * (0.92 + Math.random() * 0.16);
       if (isCalm() && n % 2) continue;
-      this.emit(kind, 1, x + c * from, y, z + s * from, c * own, up, s * own, 0.05, tint, floor, 0.01);
+      this.emit(kind, 1, x + c * from, y, z + s * from, c * own, up, s * own, 0.05, tint, floor, 0.01, large);
     }
   }
 

@@ -3,7 +3,7 @@
 
 import { DEEDS } from "./audio.js";
 import { biomeIn, floorIn, onEdgeFlap, onEdgeLanding } from "./fold_file.js";
-import { Feel } from "./feel.js";
+import { Feel, PARS } from "./feel.js";
 import { apply } from "./gl_math.js";
 
 export const UNDO = 5, RESET = 6, FOLD = 7, REFLECT = 8, CYCLE = 9, CHOOSE = 10, FOLD_B = 13;
@@ -11,6 +11,9 @@ export const KEYS = { w: 1, arrowup: 1, d: 2, arrowright: 2, s: 3, arrowdown: 3,
 export const CAST = [{ name: "Vesper", ring: "#c8922e" }, { name: "Iron Mason", ring: "#d9601a" }, { name: "Glass Wraith", ring: "#1593a8" }];
 /** What asking a mirror would do, by what `folded_read_shores` calls it. */
 export const ASKING = ["", "Reflect", "Call Echo", "Release Echo"];
+/** What a turn may set going by itself. Whatever visibly follows from it is added to that, and from the second on it rings. */
+const CAUSES = [DEEDS.HEAVE, DEEDS.LAUNCH, DEEDS.SAIL, DEEDS.FOLD, DEEDS.PHASE, DEEDS.REFLECT, DEEDS.SPLASH, DEEDS.ECHO], FOLLOWS = new Set(["plate", "land", "brake", "dredge", "gilded", "crimson", "umbral", "mist"]), OPENS = new Set(["gilded", "crimson", "umbral"]);
+const PEAL = 90, WAYS = [null, [0, -1], [1, 0], [0, 1], [-1, 0]];
 const LANDS = ["Paper Citadel", "Prism Canyons", "Mirror Archipelago", "Tiderunner Shoals"];
 const STATE_FLOATS = 706, SHORE_FLOATS = 16, BYTES = 4096;
 /** How long a step takes, the last share of it in which a key held down already counts for the next one, and how much quicker the picture takes a move back. */
@@ -124,6 +127,11 @@ export class RoomPlay {
   #next = 0;
   #under = 0;
   #backing = false;
+  /** How many things have followed from this turn, the one that waits for its first frame, and the chimes still to come. */
+  chain = 0;
+  #turn = null;
+  #peals = [];
+  #action = 0;
   /** How much time passed in the picture, if Blood was told of any. */
   #passed = null;
 
@@ -183,6 +191,9 @@ export class RoomPlay {
     this.#lastBlockedFold = 0;
     this.#said = [];
     this.#backing = false;
+    this.chain = 0;
+    this.#turn = null;
+    this.#peals = [];
     this.feel.rest();
     this.halt();
   }
@@ -246,6 +257,7 @@ export class RoomPlay {
 
   #ask(action) {
     this.#captureBefore();
+    this.#action = action;
     const { stage } = this.renderer, back = action === UNDO || action === RESET;
     this.blood.folded_input(this.game, action);
     this.#hear();
@@ -257,7 +269,56 @@ export class RoomPlay {
 
   #hear() {
     const events = this.blood.folded_take_events(this.game);
-    if (events) this.#said.push({ events, before: this.#before });
+    if (events) this.#said.push({ events, before: this.#before, action: this.#action });
+  }
+
+  /** How many stones stood in a row in front of the Iron Mason. */
+  #stones({ state }, action) {
+    const way = WAYS[action], at = [state[17 + state[2] * 6], state[18 + state[2] * 6]].map(Math.round);
+    let count = 0;
+    if (way) for (;;) {
+      at[0] += way[0];
+      at[1] += way[1];
+      let found = false;
+      for (let i = 0; i < Math.min(state[11], 16); i++) if (Math.round(state[35 + i * 6]) === at[0] && Math.round(state[36 + i * 6]) === at[1] && !(state[38 + i * 6] & 1)) found = true;
+      if (!found) return Math.max(count, 1);
+      count++;
+    }
+    return 1;
+  }
+
+  /** The island tells of something that is seen to land, open or strike. */
+  #felt = (what, x, z, hard) => {
+    const { foley } = this;
+    if (what === "flapA" || what === "flapB") { if (hard > 1) foley.thud("stack"); return; }
+    if (what === "plate" || what === "land" || what === "brake" || what === "dredge") foley.thud(what, hard);
+    if (OPENS.has(what)) foley.warm();
+    if (!FOLLOWS.has(what)) return;
+    this.chain++;
+    if (this.chain < 2) return;
+    // The first one is heard only now, as it takes two to make a chain.
+    if (this.chain === 2) this.#peals.push({ step: 1 });
+    this.#peals.push({ step: this.chain, x, z });
+  };
+  #wait = 0;
+  #ring(ms) {
+    this.#wait = Math.max(this.#wait - ms, 0);
+    if (!this.#peals.length || this.#wait > 0) return;
+    const { step, x, z } = this.#peals.shift();
+    this.#wait = PEAL;
+    this.foley.chain(step);
+    if (x !== undefined) this.renderer.stage.resonate(step, x, z);
+  }
+
+  /** The fewest moves that this room can be done in, or 0 for one that is not of the Atlas. */
+  get par() { return PARS[this.readState()[12]] ?? 0; }
+  /** The room is won, and the island shows it. Returns whether that took no more moves than it has to. */
+  crown(par = this.par) {
+    const state = this.readState(), secret = this.winKind === 2, mastered = !secret && par > 0 && state[3] <= par;
+    this.renderer.stage.crown(state, { mastered, secret, chain: this.chain });
+    if (mastered) this.foley.mastered();
+    this.foley.setDeep(false);
+    return mastered;
   }
 
   /** Answers a key that is in KEYS. One held down goes on once the last step is over, but folds and switches only once. */
@@ -340,7 +401,10 @@ export class RoomPlay {
     this.#under = state[10] ? this.#under + own : 0;
     if (!state[10]) this.#backing = false;
     if (events) {
-      this.foley.play(events, { wraith: state[2] === 2, foldB: this.#lastFoldWhich === "B" });
+      for (const { events: own_, before, action } of said) {
+        this.foley.play(own_, { wraith: state[2] === 2, foldB: this.#lastFoldWhich === "B", stones: own_ & DEEDS.HEAVE ? this.#stones(before, action) : 1, stacked: state[1] >= 3 || before.state[1] >= 3 });
+        this.#turn = own_ & (DEEDS.UNDO | DEEDS.RESET) ? 0 : CAUSES.filter((one) => own_ & one).length;
+      }
       const litChange = this.#newlyIlluminated(state);
       if (litChange && !(events & (DEEDS.UNDO | DEEDS.RESET | DEEDS.WIN))) this.foley.beamStrike();
       if (events & DEEDS.PINNED) {
@@ -359,6 +423,8 @@ export class RoomPlay {
         for (const one of said) this.onTurn({ ...one, after: state, shores });
       }
     }
+    this.#ring(ms);
+    this.foley.setDeep(state[1] >= 3 && !state[5]);
     // A step at a time, and no further once anything out of the ordinary has happened.
     if (events & (DEEDS.LAUNCH | DEEDS.BUMP | DEEDS.REFLECT | DEEDS.SAIL)) this.halt();
     if (this.route.length && !state[10]) {
@@ -383,8 +449,11 @@ export class RoomPlay {
     const { camera, canvas, renderer, feel } = this, { stage } = renderer, played = this.#passed !== null;
     stage.still = still;
     stage.feel = feel;
+    stage.onImpact = this.#felt;
     stage.pose(state, Math.min(this.#passed ?? ms, 100), clock, this.readShores());
     this.#passed = null;
+    // What the last turn still brought about in this frame was its own.
+    if (this.#turn !== null) { this.chain = this.#turn; this.#turn = null; }
     camera.tick(ms);
     feel.tick(ms, { overhead: camera.overhead, breathe: played });
     camera.corners = stage.corners;

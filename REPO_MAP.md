@@ -1,7 +1,7 @@
 # Cardbound Repository & Symbol Map
 
 ## 1. Repo Snapshot
-- **Branch / HEAD:** `folded-atlas-phase-12a` (branched from `main` @ `8be0e0e`; Commit 1 @ `0d0c621` + Commit 2 Reverse Hall 4 `LXXVI`–`LXXXI`, `81/81` strict-clean, `?v=50`)
+- **Branch / HEAD:** `folded-atlas-juice-pass` (branched from `main` @ `67b32a0`; Commit 1 @ `e2433cc` + Commit 2 audio, chains, Par flourish, Gentle Motion; `81/81` strict-clean, `?v=51`)
 - **Top-Level Layout:** `core/` (Blood WASM engine & proof tests), `web/` (WebGL2 frontend, audio, UI, Studio, Classic, `cardbound.wasm`, `assets/*.glb`, `packs/*.foldpack`), `tools/` (pack builder & enforcer), `assets/baku/` (headless Blender 5.3 / Baku 0.7.5 procedural `.glb` sources), `worlds/` (69 room JSONs across 7 constellations; 81 total Shrines with `I`–`XII`), plus `REPO_MAP.md`, `DESIGN.md`, `EPIPHANY_LEDGER.md`, `cardbound.html`, `BAKU_NOTES.md`, `TOOLCHAIN_NOTES.md`.
 
 ## 2. `core/` (Blood Engine & Tests)
@@ -89,29 +89,30 @@
 
 | Relative Path | Lines | Role | Key Classes / Exports / Global Hooks / Major DOM IDs |
 |---|---:|---|---|
-| `web/index.html` | 479 | Main Folded Atlas entry & inline CSS | Importmap `?v=45`, `./folded.js?v=45`; IDs: `island`, `peek-overlay`, `page-turn`, `pins`, `badges`, `crest`, `mist`, `plaque`, `settings`, `menu`, `act`, `act-finale`, `hint`, `notice`, `notice-count` |
+| `web/index.html` | 493 | Main Folded Atlas entry & inline CSS | Importmap `?v=51`, `./folded.js?v=51`; IDs: `island`, `peek-overlay`, `page-turn`, `pins`, `badges`, `crest`, `mist`, `plaque`, `settings`, `menu`, `act`, `act-finale`, `hint`, `notice`, `notice-count` |
 | `web/atlas_map.js` | 397 | Fixed non-looping 2D Tapestry Map dialog | `AtlasMap`, star/Sanctuary buttons, label `spread` & thread lines |
-| `web/folded.js` | 1285 | Main Folded Atlas app shell, map & overlays | `glimpse` (`play`, `world`, `story`, `save`, `openMap`, `openVault`, `turnPage`, `setPeek`, `notify`, `notices`); FIFO unlock toast queue, blocked-fold cue, `VAULTS`, `isVaultUnlocked` |
-| `web/room_play.js` | 365 | Shared in-room Blood/WebGL/input controller | `RoomPlay`, `Pace`, `wakeBlood`, `fetchModels`, `codes`, `nameLands`, `foldBlockReason`, `UNDO`, `KEYS`, `CAST` |
-| `web/overworld.js` | 353 | Torus overworld Blood/WebGL/input controller | `Overworld`, `WAYS`, `LANDS` |
+| `web/folded.js` | 1337 | Main Folded Atlas app shell, map & overlays | `glimpse` (`play`, `world`, `story`, `save`, `openMap`, `openVault`, `turnPage`, `setPeek`, `notify`, `notices`); FIFO unlock toast queue, blocked-fold cue, `VAULTS`, `isVaultUnlocked` |
+| `web/room_play.js` | 506 | Shared in-room Blood/WebGL/input controller | `RoomPlay`, `Pace`, `wakeBlood`, `fetchModels`, `codes`, `nameLands`, `foldBlockReason`, `UNDO`, `KEYS`, `CAST` |
+| `web/feel.js` | 409 | Game feel shared by rooms, Open Map & Studio | `Feel` (`pass` hit-stop, `blow`, `kick`, `lean`, `through`), `Motes` (96, one instanced draw), `BLOWS`, `TINTS`, `spring`, `PARS`, `isCalm`, `chooseCalm`, `forceCalm` |
+| `web/overworld.js` | 385 | Torus overworld Blood/WebGL/input controller | `Overworld`, `WAYS`, `LANDS` |
 | `web/save.js` | 275 | Keyed Save `v2` (`folded_atlas_v2`) & migration | `SAVE_KEY_V1`, `SAVE_KEY_V2`, `SOUND_MODES`, `stablePropId`, `stableBridgeId`, `blankSaveV2`, `decodeTPToSheet`, `encodeSheetToTP`, `migrateV1ToV2`, `attachSaveCompat`, `readSaveV2`, `writeSaveV2` |
 | `web/story.js` | 299 | Living Story Machine (14 micro-moments) | `SPEAKERS`, `StoryMachine` |
 | `web/journal_folded.js` | 100 | Folded Atlas Journal & Conch web | `LETTERS`, `SIGHTS`, `onCompass`, `fillJournal` |
 | `web/sanctuary.js` | 53 | Sanctuary constellation sky overlay | `PAGE`, `layOut`, `drawConstellation` |
 | `web/fold_file.js` | 284 | Binary FOLD / `.foldpack` & law-mask codec | `writeRoom`, `readRoom`, `writePack`, `readPack`, `fromDrawing`, `toDrawing`, `ALL_LAWS_MASK`, `LAW_BITS`, `LAW_LABELS`, `detectMechanics` |
 | `web/packs/manifest.js` | 46 | Shared pack list, obelisk allowlist & Romanizer | `PACK_MANIFEST`, `PACKS`, `PACK_TITLES`, `OBELISK_ROOM_IDS`, `roman` |
-| `web/audio.js` | 862 | Procedural Web Audio synth, soundscape & foley | `Soundscape`, `Foley`, `Meadow`, `playEvents`, `playFolded`, `playPageTurn`, `playPageSnap`, `playBeamStrike`, `playSpeakerChime`, `playDistantBell`, `STEP`, `DEEDS` |
-| `web/gl_folded.js` | 1234 | WebGL2 Folded Atlas 3D island diorama renderer | `FoldedRenderer`, `Island`, `Stage` (`pulseCrease`), `Pile`, `FOLDED_MODELS`, `BIOME_WATER`, `BIOME_SKY`, `readFoldedParts`, `packArticulated` |
+| `web/audio.js` | 994 | Procedural Web Audio synth, soundscape & foley | `Soundscape`, `Foley`, `Meadow`, `playEvents`, `playFolded`, `playPageTurn`, `playPageSnap`, `playBeamStrike`, `playSpeakerChime`, `playDistantBell`, `playThud`, `playChain`, `playMastered`, `ceilingOf`, `STEP`, `DEEDS` |
+| `web/gl_folded.js` | 1643 | WebGL2 Folded Atlas 3D island diorama renderer | `FoldedRenderer`, `Island`, `Stage` (`pulseCrease`), `Pile`, `FOLDED_MODELS`, `BIOME_WATER`, `BIOME_SKY`, `readFoldedParts`, `packArticulated` |
 | `web/gl_folded_shaders.js` | 416 | Folded Atlas sunlit stone, sky, beam & seam GLSL | `onTorus`, `HAZE`, `SEAM`, `DEVELOP_DAY`, `TO_DISPLAY`, `DAY_SOLID`, `SKY`, `RIBBON`, `PATCH` |
 | `web/gl_folded_water.js` | 266 | Folded Atlas sea & Standing Mirror glass GLSL | `LEVEL`, `ROCKS`, `SEA`, `GLASS` |
-| `web/gl_torus.js` | 1442 | WebGL2 Torus overworld 3D globe renderer | `TorusRenderer`, `TorusStage`, `WorldCamera`, `TORUS_MODELS`, `SANCTUARY`, `MENDING_LANDMARKS`, `readTorusParts`, `readWorld` |
+| `web/gl_torus.js` | 1561 | WebGL2 Torus overworld 3D globe renderer | `TorusRenderer`, `TorusStage`, `WorldCamera`, `TORUS_MODELS`, `SANCTUARY`, `MENDING_LANDMARKS`, `readTorusParts`, `readWorld` |
 | `web/gl_torus_shaders.js` | 134 | Overworld cloud veil, star glint & composite GLSL | `VEIL`, `GLINT`, `COMPOSITE` |
 | `web/gl_animator.js` | 274 | Procedural articulated hero locomotion rig | `HERO_NODES`, `createFigure`, `stepFigure`, `poseHeroNodes` |
 | `web/gl_gltf.js` | 170 | Binary glTF 2.0 (`.glb`) parser/loader | `parseGlb`, `toCorners`, `loadGlb` |
 | `web/gl_camera.js` | 110 | Orbit/diorama camera framing & tilt | `DIORAMA`, `Camera` |
 | `web/gl_math.js` | 115 | Column-major 4x4 WebGL math utilities | `identity`, `multiply`, `translate`, `scale`, `turn`, `roll`, `nod`, `spin`, `perspective`, `orthographic`, `lookAt`, `invert`, `clamp`, `mix`, `smooth` |
-| `web/studio.html` | 269 | Room Studio editor page & inline CSS | Importmap `?v=45`, `./studio.js?v=45`; IDs: `desk`, `begin`, `remixes`, `tab-terrain`, `tab-lands`, `tab-things`, `tab-room`, `folds`, `flap`, `hint` |
-| `web/studio.js` | 791 | Interactive room editor, ablation check, export | `glimpse` (`play`, `exportRepoJson`, `importRepoJson`, `checkAblations`, `draft`, `verdict`); spawns `./referee.js?v=45` |
+| `web/studio.html` | 282 | Room Studio editor page & inline CSS | Importmap `?v=51`, `./studio.js?v=51`; IDs: `desk`, `begin`, `remixes`, `tab-terrain`, `tab-lands`, `tab-things`, `tab-room`, `folds`, `flap`, `hint` |
+| `web/studio.js` | 838 | Interactive room editor, ablation check, export | `glimpse` (`play`, `exportRepoJson`, `importRepoJson`, `checkAblations`, `draft`, `verdict`); spawns `./referee.js?v=51` |
 | `web/draft.js` | 113 | Pure room draft mutators for Studio | `canStand`, `lay`, `tint`, `canBolt`, `put`, `lift`, `spin`, `reshape`, `turnedOver`, `trimTitle` |
 | `web/studio_icons.js` | 28 | Studio tool palette definitions & SVG icons | `FLOORS`, `LANDS`, `THINGS` |
 | `web/referee.js` | 41 | Web Worker running Blood WASM referee | Loads `./cardbound.wasm` (`no-store`), calls `folded_referee_verify` / `folded_referee_deepen` / `folded_referee_verify_laws` |
@@ -185,4 +186,4 @@
 | Story Machine micro-moments, Journal & Conches | `web/story.js` (`StoryMachine`, `SPEAKERS`), `web/journal_folded.js` (`LETTERS`, `SIGHTS`, `fillJournal`), `web/folded.js` (`story` wiring), `core/torus_api.blood` (`torus_hear`) |
 | Web Audio mix & foley | `web/audio.js` (`Foley`, `Soundscape`, `Meadow`, `playFolded`, `playEvents`, `playPageTurn`, `playBeamStrike`, `playSpeakerChime`) |
 | Studio (`studio.html`) & Classic (`classic.html`) | Studio: `web/studio.html`, `web/studio.js`, `web/draft.js`, `web/studio_icons.js`, `web/referee.js`; Classic: `web/classic.html`, `web/main.js`, `web/gl_renderer.js`, `web/gl_scene.js`, `web/gl_atlas.js`, `core/api.blood` |
-| Cache-bust query versions (`?v=...`) | `web/index.html` & `web/studio.html` (importmap + entry script `?v=50`, propagated via `new URL(import.meta.url).search` to `.glb`, `.foldpack`, `referee.js`); `web/classic.html` (`?v=29`, propagated to `.glb`); `cardbound.wasm` uses `{ cache: "no-store" }` |
+| Cache-bust query versions (`?v=...`) | `web/index.html` & `web/studio.html` (importmap + entry script `?v=51`, propagated via `new URL(import.meta.url).search` to `.glb`, `.foldpack`, `referee.js`); `web/classic.html` (`?v=29`, propagated to `.glb`); `cardbound.wasm` uses `{ cache: "no-store" }` |

@@ -496,6 +496,7 @@ async function start() {
   function stop() {
     if (!testing) return;
     testing = false;
+    foley.setDeep(false);
     clearFoldCue();
     document.body.classList.remove("playing");
     ui.verdict.hidden = ui.making.hidden = ui.visuals.hidden = false;
@@ -536,6 +537,9 @@ async function start() {
     }
     if (state[5] !== 1 || state[10] || won) return;
     won = true;
+    const mastered = play.crown(par ?? 0);
+    ui.won.classList.toggle("par", mastered);
+    ui.par.hidden = !mastered;
     const secret = play.winKind === 2, best = secret ? verdict?.secret : par;
     ui.won.classList.toggle("secret", secret);
     setText(ui["won-title"], secret ? "The Obelisk is claimed" : "The way is open");
@@ -813,13 +817,15 @@ async function start() {
   }
   followLink();
   addEventListener("hashchange", followLink);
+  document.body.classList.toggle("calm", isCalm());
+  matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => document.body.classList.toggle("calm", isCalm()));
   showSettings();
   showShelf();
   openTab("terrain");
   redraw();
   camera.look(false);
   margins();
-  Object.assign(glimpse, { play, camera, calm: forceCalm, isCalm, links, roman, exportRepoJson, importRepoJson, checkAblations, draft: () => draft, meta: () => meta, verdict: () => verdict, testing: () => testing, folded: () => folded, size: () => [canvas.width, canvas.height], draw: () => play.renderer.draw(camera, clock), redraw,
+  Object.assign(glimpse, { play, camera, calm: (want) => { forceCalm(want); document.body.classList.toggle("calm", isCalm()); }, isCalm, links, roman, exportRepoJson, importRepoJson, checkAblations, draft: () => draft, meta: () => meta, verdict: () => verdict, testing: () => testing, folded: () => folded, size: () => [canvas.width, canvas.height], draw: () => play.renderer.draw(camera, clock), redraw,
     /** Where the middle of a cell is on the page. */
     where: (col, row, high = 0) => { const [x, y] = point(col - (draft.width - 1) / 2, high, row - (draft.height - 1) / 2).split(" ").map(Number), box = canvas.getBoundingClientRect(); return [x + box.left, y + box.top]; } });
   requestAnimationFrame(frame);

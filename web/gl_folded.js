@@ -1096,8 +1096,9 @@ class Stage {
     motes.emit(GILT, (mastered ? 20 : 16) + Math.min(chain, 4) * 2, x, 0.3, z, 0, 1.25, 0, 0.42, tint, 0, 0.24, mastered ? 1.2 : 1);
     if (!mastered) return;
     // Two rings of gilt, one inside the other.
-    motes.ring(GILT, 22, x, 0.14, z, 1.7, 0.42, TINTS.gold, 0.02, 0.2);
-    motes.ring(GILT, 30, x, 0.2, z, 3.3, 0.75, [1.5, 1.2, 0.62], 0.02, 0.3);
+    // They fly at the height of the walls, or those would hide them.
+    motes.ring(GILT, 22, x, 0.85, z, 1.7, 0.30, TINTS.gold, 0.6, 0.25, 1.25);
+    motes.ring(GILT, 30, x, 0.80, z, 3.3, 0.42, TINTS.gold, 0.6, 0.4, 1.25);
     for (const large of [1.6, 2.7]) motes.emit(RIPPLE, 1, x, 0.09, z, 0, 0, 0, 0, TINTS.gold, -9, 0, large);
   }
 

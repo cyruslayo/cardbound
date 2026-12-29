@@ -359,13 +359,18 @@ export class Overworld {
     return events;
   }
 
+  #felt = (what, hard) => {
+    if (what === "gilded" || what === "crimson") this.foley.warm?.();
+    else if (what === "plate" || what === "land") this.foley.thud?.(what, hard);
+  };
   /** Poses and draws. */
   draw(ms, clock, aspect, still) {
     const { camera, renderer, view } = this, { stage } = renderer, { state } = view;
     stage.still = camera.still = still;
     stage.locks = this.locks();
     stage.feel = this.feel;
-    stage.pose(view, this.#passed ?? ms, clock, this.#slow);
+    stage.onImpact = this.#felt;
+    stage.pose(view, Math.min(this.#passed ?? ms, 100), clock, this.#slow);
     this.#passed = null;
     this.#slow = true;
     camera.tick(ms, [state[0] + state[3] * 0.5, state[1] + state[4] * 0.5]);

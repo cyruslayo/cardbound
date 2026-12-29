@@ -3,7 +3,7 @@
 // the two together, and everything that stands round the picture.
 
 import { DEEDS, Foley, Meadow, playFolded } from "./audio.js";
-import { forceCalm, isCalm } from "./feel.js";
+import { chooseCalm, forceCalm, isCalm } from "./feel.js";
 import { readPack, writePack } from "./fold_file.js";
 import { Camera } from "./gl_camera.js";
 import { FOLDED_MODELS, FoldedRenderer, readFoldedParts } from "./gl_folded.js";
@@ -204,7 +204,7 @@ async function start() {
 
   // ---- What stands round the island ----
 
-  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "fold-b", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "toggle-lines", "lines-state", "act", "act-finale", "badges", "crest", "mist", "whisper", "words", "speaker", "hush", "book", "page", "book-footer", "full-sights", "shut", "shared", "remix", "onward", "notice", "notice-count", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder", "turn-page", "vellum-peek", "page-turn", "atlas-map", "atlas-title", "atlas-count", "atlas-turn", "atlas-shut", "chart", "plate", "chart-land", "chart-peek", "nodes", "you", "card", "card-name", "card-status"].map((id) => [id, $(`#${id}`)]));
+  const ui = Object.fromEntries(["name", "biome", "moves", "visuals", "quality", "sound", "sound-state", "wave-in", "wave-out", "cross", "hint", "won", "tally", "more", "next", "again", "undo", "reset", "fold", "fold-b", "view", "reflect", "ribbon", "cast", "aloud", "trouble", "top", "bottom", "leave", "map", "journal", "charts", "menu", "drawer", "toggle-lines", "lines-state", "toggle-calm", "calm-state", "par", "act", "act-finale", "badges", "crest", "mist", "whisper", "words", "speaker", "hush", "book", "page", "book-footer", "full-sights", "shut", "shared", "remix", "onward", "notice", "notice-count", "news", "dismiss", "sanctum", "sanctum-name", "sanctum-count", "sky", "sanctum-shut", "earlier", "later", "sanctum-page", "guests", "bring", "bringing", "forget", "wonder", "turn-page", "vellum-peek", "page-turn", "atlas-map", "atlas-title", "atlas-count", "atlas-turn", "atlas-shut", "chart", "plate", "chart-land", "chart-peek", "nodes", "you", "card", "card-name", "card-status"].map((id) => [id, $(`#${id}`)]));
 
   /** Unboxed Land Crest + Serif Title flourish when crossing into a new Land or entering a Sanctuary. */
   let crestTimer = 0, lastLand = -1;
@@ -384,6 +384,9 @@ async function start() {
     ui.cross.style.display = save.sound === "muted" ? "" : "none";
     setText(ui["lines-state"], save.lines ? "On" : "Off");
     ui["toggle-lines"].setAttribute("aria-pressed", save.lines);
+    setText(ui["calm-state"], isCalm() ? "On" : "Off");
+    ui["toggle-calm"].setAttribute("aria-pressed", isCalm());
+    document.body.classList.toggle("calm", isCalm());
     ui["full-sights"].checked = Boolean(save.fullSights);
     play.renderer.crisp = world.renderer.crisp = pace.crisp = save.crisp;
     foley.setMode(save.sound);
@@ -395,6 +398,8 @@ async function start() {
     badgeKey = "";
     showSettings();
   });
+  ui["toggle-calm"].addEventListener("click", () => { chooseCalm(!isCalm()); showSettings(); });
+  matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", showSettings);
   ui["full-sights"].addEventListener("change", () => {
     save.fullSights = ui["full-sights"].checked;
     keep();
@@ -705,6 +710,7 @@ async function start() {
     for (const id of ["leave", "view"]) ui[id].hidden = out;
     ui.charts.hidden = !out;
     if (out) {
+      foley.setDeep(false);
       for (const id of ["fold", "fold-b", "cast", "won", "hint", "reflect", "shared", "act-finale"]) ui[id].hidden = true;
       ui.undo.title = "Z or Backspace";
       document.title = "Cardbound: The Folded Atlas";
@@ -1042,6 +1048,9 @@ async function start() {
     won = true;
     const moves = state[3], id = state[12], secret = play.winKind === 2;
     ui.won.classList.toggle("secret", secret);
+    const mastered = play.crown();
+    ui.won.classList.toggle("par", mastered);
+    ui.par.hidden = !mastered;
     if (secret) return claim(moves, id);
     const  own = id >= 0 && id < GUESTS, first = own && !save.best[id];
     if (own && !(save.best[id] <= moves)) { save.best[id] = moves; keep(); }
@@ -1090,7 +1099,7 @@ async function start() {
     ui.wonder.hidden = !shared;
     ui.won.hidden = false;
     ui.next.focus({ preventScroll: true });
-    setText(ui.aloud, `Room complete in ${moves} moves`);
+    setText(ui.aloud, `Room complete in ${moves} moves${ui.par.hidden ? "" : ", as few as it takes"}`);
   }
 
   // ---- Keys, fingers and the mouse ----
@@ -1301,7 +1310,7 @@ async function start() {
     requestAnimationFrame(frame);
   }
 
-  Object.assign(glimpse, { blood, game, camera, readState, play, calm: forceCalm, isCalm, story, roman, isVaultUnlocked, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, turnPage, openVault, vault: () => vault, sightlines, save, links, outside: () => outside, busy: () => Boolean(passage), atlasMap, launch, sealedCount: () => world.access.sealed, notify, notices: () => ({ visible: !ui.notice.hidden, current: noticeCurrent?.text ?? null, queued: noticeQueue.length }),
+  Object.assign(glimpse, { blood, game, camera, readState, play, calm: (want) => { forceCalm(want); showSettings(); }, isCalm, story, roman, isVaultUnlocked, readShores: () => play.readShores(), pick: (point) => play.pick(point), world, enter, leave, openMap, turnPage, openVault, vault: () => vault, sightlines, save, links, outside: () => outside, busy: () => Boolean(passage), atlasMap, launch, sealedCount: () => world.access.sealed, notify, notices: () => ({ visible: !ui.notice.hidden, current: noticeCurrent?.text ?? null, queued: noticeQueue.length }),
     deal: (id) => { if (outside) { deal(id); passage = null; world.camera.dive = null; cross(false); } else deal(id); }, draw: () => play.renderer.draw(camera, clock), size: () => [canvas.width, canvas.height], stage: () => play.renderer.stage,
     /** Deals a room from the bytes of any FOLD file. */
     deck(file) { const ok = play.deal(file); if (ok) show(); return ok; } });
