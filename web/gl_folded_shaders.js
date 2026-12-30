@@ -125,6 +125,20 @@ float sunlit() {
   #endif
 }
 void main() {
+#ifdef INSTANCED
+  // Backdrop instance path: the same sun / fill / vertical-haze palette as DAY_SOLID, without shadow-map, metal or beam
+  // texture fetches, keeping distant architecture soft and cheap to shade behind the active grid.
+  vec3 instN = normalize(vNormal);
+  vec3 instAlbedo = vColour * uTint;
+  float instFacing = max(dot(instN, uToLight), 0.0), instGlow = vSurface.y + uFade.x + vInstGlow;
+  vec3 instSun = mix(vec3(1.04, 0.90, 0.72) * 1.44, vec3(0.84, 0.68, 0.56) * 0.78, uSheet);
+  vec3 instFill = mix(mix(vec3(0.25, 0.25, 0.34), vec3(0.22, 0.36, 0.70), instN.y * 0.5 + 0.5), mix(vec3(0.14, 0.12, 0.24), vec3(0.10, 0.14, 0.34), instN.y * 0.5 + 0.5), uSheet);
+  instFill += mix(vec3(0.16, 0.11, 0.06), vec3(0.24, 0.14, 0.05), uSheet) * (1.0 - abs(instN.y));
+  vec3 instColour = instAlbedo * (instSun * instFacing + instFill) + instAlbedo * instGlow;
+  instColour = mix(instColour, mix(vec3(0.50, 0.66, 0.90), vec3(0.08, 0.10, 0.24), uSheet), smoothstep(-0.5, -4.2, vWorld.y) * 0.8);
+  outColour = vec4(toDisplay(instColour), clamp(instGlow * 0.45, 0.0, 1.0));
+  return;
+#endif
   vec3 n = normalize(vNormal), toEye = normalize(uEye - vWorld);
   if (uFade.z > 2.5) {
     // A figure of light: bright where it curves away, with slow bands that climb through it.
@@ -188,9 +202,9 @@ void main() {
   }
   // Beams tint whatever is near them. On Torus Crisp, skip cliffs and sub-islets below floor level.
   #ifdef TORUS
-  if (vWorld.y > -0.05) {
+  if (vWorld.y > -0.05 && uFade.w > 0.001) {
   #else
-  if (vWorld.y > -0.5) {
+  if (vWorld.y > -0.5 && uFade.w > 0.001) {
   #endif
     vec4 light = texture(uCells, (cell + 0.5) / vec2(textureSize(uCells, 0)));
     float near = exp(-max(vWorld.y - 0.35, 0.0) * 2.5) * smoothstep(-0.5, -0.05, vWorld.y);
@@ -210,7 +224,7 @@ void main() {
   colour += mirrored * (base + (1.0 - base) * fresnel * (1.0 - rough)) * (metal > 0.5 ? 0.85 : 0.35 * (1.0 - rough));
 
   // Beams tint whatever is near them.
-  if (vWorld.y > -0.5) {
+  if (vWorld.y > -0.5 && uFade.w > 0.001) {
     vec4 light = texture(uCells, (cell + 0.5) / vec2(textureSize(uCells, 0)));
     float near = exp(-max(vWorld.y - 0.35, 0.0) * 2.5) * smoothstep(-0.5, -0.05, vWorld.y);
     colour += (albedo * 0.8 + 0.06) * near * (GOLD * light.r * 0.55 + EMERALD * light.g * 0.6 + VIOLET * light.b * 0.75 + CRIMSON * light.a * 0.62) * uFade.w;
