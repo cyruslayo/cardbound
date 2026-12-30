@@ -202,12 +202,48 @@ export class Overworld {
   get freedHalls() { return Math.round(this.view.sheetInfo?.[7] ?? 0); }
   /** The 0..6 total claimed Obelisks (5 Wave 2 room Obelisks + 1 overworld Obelisk). */
   get obelisksClaimed() { return this.finale[0]; }
-  /** Lightweight JS envContext for the living diorama: wrapped toroidal bearing & distance (32x24) from `cell` to the Citadel Belfry, plus mending flags. */
-  envContext(cell = [this.state[0], this.state[1]]) {
-    const belfry = MENDING_LANDMARKS.find((one) => one.id === "belfry") ?? { col: 22, row: 3 };
-    const [sx, sz] = cell, dx = ((belfry.col - sx + 16) % 32 + 32) % 32 - 16, dz = ((belfry.row - sz + 12) % 24 + 24) % 24 - 12;
+  /** Lightweight JS envContext for the living diorama: wrapped toroidal bearing & distance (32x24) from `cell` to every paired region landmark,
+   *  each with its mending bit (freed_halls 1, 2, 4, 8, 16, 32, 64, 128), plus the active region's resolved { angle, dist, mended }.
+   *  `hint` may carry { sheet, slot, biome, solved } (from the room in play); Studio passes none and gets a safe default. */
+  envContext(cell = [this.state[0], this.state[1]], hint = null) {
     const freedHalls = this.freedHalls;
-    return { freedHalls, belfryAngle: Math.atan2(dz, dx), belfryDist: Math.min(Math.hypot(dx, dz) / Math.hypot(16, 12), 1), dawnMended: (freedHalls & 128) !== 0 };
+    const find = (id, fallback) => MENDING_LANDMARKS.find((one) => one.id === id) ?? fallback;
+    const bearing = (col, row) => {
+      const [sx, sz] = cell, dx = ((col - sx + 16) % 32 + 32) % 32 - 16, dz = ((row - sz + 12) % 24 + 24) % 24 - 12;
+      return { angle: Math.atan2(dz, dx), dist: Math.min(Math.hypot(dx, dz) / Math.hypot(16, 12), 1) };
+    };
+    const belfry = find("belfry", { col: 22, row: 3 }), canyon = find("sewn_bridge", { col: 10, row: 13 });
+    const mirror = find("sea_frames", { col: 23, row: 11 }), shoals = find("lighthouse", { col: 18.2, row: 19.35 });
+    const mason = find("mason_post", { col: 19.2, row: 2.85 }), cairn = find("confluence_cairn", { col: 3, row: 0 });
+    const spine = this.worlds?.[1]?.home ?? { col: 16, row: 12 };
+    const all = {
+      belfry: { ...bearing(belfry.col, belfry.row), mended: (freedHalls & 8) !== 0 },
+      canyon: { ...bearing(canyon.col, canyon.row), mended: (freedHalls & 2) !== 0 },
+      mirror: { ...bearing(mirror.col, mirror.row), mended: (freedHalls & 4) !== 0 },
+      shoals: { ...bearing(shoals.col, shoals.row), mended: (freedHalls & 1) !== 0 },
+      mason: { ...bearing(mason.col, mason.row), mended: (freedHalls & 16) !== 0 },
+      cairn: { ...bearing(cairn.col, cairn.row), mended: (freedHalls & 32) !== 0 },
+      spine7: { ...bearing(spine.col, spine.row), mended: (freedHalls & 64) !== 0, solved: hint?.solved ?? 0 },
+      spine8: { ...bearing(spine.col, spine.row), mended: (freedHalls & 128) !== 0, solved: 0 },
+    };
+    // Resolve the active region: Reverse Halls 1-8 by slot, Confluence Cairn stars 51..56, otherwise the room or cell biome.
+    const sheet = hint?.sheet ?? this.activeSheet;
+    const slot = Math.round(hint?.slot ?? -1);
+    let key = "belfry";
+    if (sheet === 1 && slot >= 57 && slot <= 104) key = ["shoals", "canyon", "mirror", "belfry", "mason", "cairn", "spine7", "spine8"][Math.min(7, Math.floor((slot - 57) / 6))];
+    else if (sheet === 1) key = "spine8";
+    else if (slot >= 51 && slot <= 56) key = "cairn";
+    else if (hint?.biome != null) key = ["belfry", "canyon", "mirror", "shoals"][hint.biome & 3] ?? "belfry";
+    else {
+      const w = this.world?.width ?? 32, h = this.world?.height ?? 24;
+      const col = ((Math.round(cell[0]) % w) + w) % w, row = ((Math.round(cell[1]) % h) + h) % h;
+      key = ["belfry", "canyon", "mirror", "shoals"][(this.world?.biome?.[row * w + col] ?? 0) & 3] ?? "belfry";
+    }
+    const active = all[key] ?? all.belfry;
+    return {
+      freedHalls, angle: active.angle, dist: active.dist, mended: active.mended, landmark: key, landmarks: all, solved: active.solved ?? 0,
+      belfryAngle: all.belfry.angle, belfryDist: all.belfry.dist, dawnMended: (freedHalls & 128) !== 0,
+    };
   }
   get zeroSeamUnlocked() { return this.finale[2] > 0.5; }
   get unfoldedDawn() { return this.finale[3] > 0.5; }
