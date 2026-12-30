@@ -42,7 +42,7 @@ export const SUNK = -0.56, BOULDER_TOP = 0.08, ROCK = -0.27, ROCK_TOP = 0.01, RA
 /** Where the middle of a mirror's pane is, which way it faces, and how small the world in it looks. */
 export const PANE = [0.235, 0.43, 0], PANE_FACES = [0.868, 0.497, 0], IN_GLASS = 0.36;
 
-export const FOLDED_MODELS = ["cartographer", "mason", "wraith", "citadel_kit", "canyon_kit", "arch_kit", "archipelago_kit", "shoals_kit", "secret_obelisk", "citadel_env", "hall4_env", "tide_env", "canyon_env"];
+export const FOLDED_MODELS = ["cartographer", "mason", "wraith", "citadel_kit", "canyon_kit", "arch_kit", "archipelago_kit", "shoals_kit", "secret_obelisk", "citadel_env", "hall4_env", "tide_env", "canyon_env", "mirror_env", "cairn_env", "spine_env"];
 
 /** Per-biome water & sky atmosphere tints (Citadel, Prism Canyons, Mirror Archipelago, Tiderunner Shoals). */
 export const BIOME_WATER = [[1.0, 1.0, 1.0], [0.96, 1.08, 0.92], [0.92, 1.12, 1.08], [0.76, 0.86, 1.04]];
@@ -108,6 +108,9 @@ export function readFoldedParts(models) {
     ...take("hall4_env", ["loom_corner", "loom_bay", "seam_pocket", "vault_rib_arc", "counterweight", "belfry_roots"], "henv_"),
     ...take("tide_env", ["breakwater_corner", "seawall_bay", "sluice_pocket", "aqueduct_arc", "buoy_weir", "lighthouse_broken", "lighthouse_mended"], "tenv_"),
     ...take("canyon_env", ["mesa_corner", "truss_bay", "collimator_pocket", "canyon_ring_arc", "astrolabe_ring", "spire_broken", "spire_mended"], "cyenv_"),
+    ...take("mirror_env", ["atoll_corner", "basalt_bay", "silver_pocket", "colonnade_arc", "reflector_dish", "arch_crown_broken", "arch_crown_mended"], "menv_"),
+    ...take("cairn_env", ["cairn_corner", "runnel_bay", "stone_pocket", "valley_terrace_arc", "stacked_cairn", "cairn_far_broken", "cairn_far_mended"], "kenv_"),
+    ...take("spine_env", ["binding_corner", "vellum_bay", "stitch_pocket", "folio_wing_arc", "stitch_pin", "spine_beacon_open", "spine_beacon_mended"], "senv_"),
   ]);
 }
 
@@ -117,6 +120,9 @@ const DIORAMA_KITS = {
   hall4: { corner: "henv_loom_corner", bay: "henv_loom_bay", pocket: "henv_seam_pocket", arc: "henv_vault_rib_arc", broken: "henv_belfry_roots", mended: "henv_belfry_roots", accent: "henv_counterweight", scale: 0.84, brokenH: 5.8, mendedH: 5.8 },
   tide: { corner: "tenv_breakwater_corner", bay: "tenv_seawall_bay", pocket: "tenv_sluice_pocket", arc: "tenv_aqueduct_arc", broken: "tenv_lighthouse_broken", mended: "tenv_lighthouse_mended", accent: "tenv_buoy_weir", scale: 0.74, brokenH: 4.2808, mendedH: 7.16 },
   canyon: { corner: "cyenv_mesa_corner", bay: "cyenv_truss_bay", pocket: "cyenv_collimator_pocket", arc: "cyenv_canyon_ring_arc", broken: "cyenv_spire_broken", mended: "cyenv_spire_mended", accent: "cyenv_astrolabe_ring", scale: 0.75, brokenH: 4.6237, mendedH: 6.94 },
+  mirror: { corner: "menv_atoll_corner", bay: "menv_basalt_bay", pocket: "menv_silver_pocket", arc: "menv_colonnade_arc", broken: "menv_arch_crown_broken", mended: "menv_arch_crown_mended", accent: "menv_reflector_dish", scale: 1.12, brokenH: 3.9452, mendedH: 4.26 },
+  cairn: { corner: "kenv_cairn_corner", bay: "kenv_runnel_bay", pocket: "kenv_stone_pocket", arc: "kenv_valley_terrace_arc", broken: "kenv_cairn_far_broken", mended: "kenv_cairn_far_mended", accent: "kenv_stacked_cairn", scale: 0.84, brokenH: 4.036, mendedH: 6.06 },
+  spine: { corner: "senv_binding_corner", bay: "senv_vellum_bay", pocket: "senv_stitch_pocket", arc: "senv_folio_wing_arc", broken: "senv_spine_beacon_open", mended: "senv_spine_beacon_mended", accent: "senv_stitch_pin", scale: 0.82, brokenH: 2.9172, mendedH: 6.08 },
 };
 
 /** Tints for the instanced backdrop: sunlit Obverse vs dark Reverse palettes. */
