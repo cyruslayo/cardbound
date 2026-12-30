@@ -182,9 +182,18 @@ async function start() {
     show();
   }
 
+  /** The sheet a room belongs to, read from the stars already loaded on both worlds. */
+  const sheetOfRoom = (id) => (world.worlds[0].stars.some((star) => star.room === id) ? 0 : world.worlds[1].stars.some((star) => star.room === id) ? 1 : 0);
+  /** Lightweight envContext for the living diorama, straight from the already-loaded torus state (the room's biome is filled in by the renderer). */
+  function envFor(slot) {
+    const here = [world.state[0], world.state[1]];
+    return { ...world.envContext(here), sheet: slot >= 0 ? sheetOfRoom(slot) : 0, roomSlot: slot };
+  }
+  const liveSlot = () => { const state = readState(), id = state?.[12]; return id >= 0 && id < GUESTS ? Math.round(id) : -1; };
+
   /** Puts whatever room Blood holds on the screen. */
   function show() {
-    play.show();
+    play.show(false, envFor(liveSlot()));
     clearFoldCue();
     shared = null;
     shown = "";
@@ -1352,7 +1361,7 @@ async function start() {
   canvas.addEventListener("webglcontextlost", (event) => { event.preventDefault(); lost = true; });
   canvas.addEventListener("webglcontextrestored", () => {
     play.renderer = new FoldedRenderer(canvas, parts);
-    if (play.room) play.renderer.load(play.room);
+    if (play.room) play.renderer.load(play.room, false, envFor(liveSlot()));
     world.furnish(play.renderer.lend());
     showSettings();
     lost = false;

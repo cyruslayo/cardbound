@@ -190,9 +190,9 @@ export class RoomPlay {
   sketch(file, folded) { return this.give(file, (at, long) => this.blood.folded_load_draft(this.game, at, long, folded ? 1 : 0)) === 1; }
 
   /** Puts whatever room Blood holds on the screen. With `keep` it is the last one with something altered, and nobody looks away from it. */
-  show(keep = false) {
+  show(keep = false, envContext = null) {
     const state = this.readState(), room = (this.room = this.#readRoom());
-    this.renderer.load(room, keep);
+    this.renderer.load(room, keep, envContext);
     const kinds = Array.from({ length: state[11] }, (_, i) => state[34 + i * 6]);
     this.mirrored = kinds.some((kind) => kind >= 7 && kind <= 10);
     this.camera.home = kinds.some((kind) => kind === 7 || kind === 9) ? (this.canvas.clientWidth < 760 ? ASIDE_NARROW : ASIDE) * DEGREE : 0;

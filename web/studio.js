@@ -53,6 +53,8 @@ async function start() {
   let testing = false, won = false, clock = 0, shown = "";
   /** Optional Repo JSON metadata preserved across edits and exports (epiphany, sanctuary, ablations, star, etc.). */
   let meta = {};
+/** Sheet of each registered pack slot, so Studio can show the matching living-diorama backdrop. */
+const slotSheet = new Map();
   /** The last verdict, the file that it is about, and the cell that it points at. */
   let verdict = null, wrong = null;
   let shelf = [];
@@ -227,15 +229,16 @@ async function start() {
   // ---- Rooms to begin from ----
 
   const rooms = Array.from({ length: blood.folded_atlas_count() }, (_, id) => id), waves = packs.filter((pack) => pack && give(pack, (at, long) => blood.folded_register_pack(play.game, at, long))).map(readPack);
+  for (const wave of waves) for (const star of wave.stars ?? []) slotSheet.set(star.slot, star.sheet ?? 0);
   for (const [name, list] of [["The Folded Atlas", rooms], ...waves.map((wave) => [wave.title, wave.rooms.map(({ slot }) => slot)])]) {
     const group = Object.assign(document.createElement("optgroup"), { label: name });
     for (const id of list) group.append(Object.assign(document.createElement("option"), { value: id, textContent: `${roman(id + 1)} · ${readRoom(play.file(id)).title}` }));
     ui.remixes.append(group);
   }
   ui.remixes.addEventListener("change", () => {
-    const file = ui.remixes.value === "" ? null : play.file(Number(ui.remixes.value));
+    const slot = Number(ui.remixes.value), file = ui.remixes.value === "" ? null : play.file(slot);
     ui.remixes.value = "";
-    if (file) replace(file);
+    if (file) replace(file, { slot });
   });
 
   // ---- Drawing on the island ----
@@ -263,13 +266,16 @@ async function start() {
     if (spot) change(() => { if (!lift(draft, spot)) lay(draft, spot, 0, land); });
   }
 
+  /** The living-diorama context for a chosen remix slot; omitted (safe defaults) for a fresh drawing. */
+  const remixEnv = () => (meta.slot !== undefined ? { sheet: slotSheet.get(meta.slot) ?? 0, roomSlot: meta.slot } : null);
+
   /** Shows the drawing again after something was changed in it. */
   function redraw() {
     dirty = false;
     const file = writeRoom(folded ? turnedOver(draft) : draft);
     // Nothing that can be drawn is ever refused. If it were, the last picture would stay, and the referee would say why.
     if (!play.sketch(file, folded)) return;
-    play.show(true);
+    play.show(true, remixEnv());
     // A drawing is always looked at straight on, whatever stands in it.
     camera.home = 0;
     marked = false;
@@ -482,7 +488,7 @@ async function start() {
     document.body.classList.add("playing");
     ui.verdict.hidden = ui.making.hidden = ui.visuals.hidden = ui.flip.hidden = true;
     ui.playing.hidden = false;
-    play.show();
+    play.show(false, remixEnv());
     const state = play.readState(), here = CAST.map((_, who) => state[16 + who * 6] === 1);
     [...ui.cast.children].forEach((button, who) => { button.hidden = !here[who]; });
     ui.cast.hidden = here.filter(Boolean).length < 2;
@@ -775,7 +781,7 @@ async function start() {
   canvas.addEventListener("webglcontextlost", (event) => { event.preventDefault(); lost = true; });
   canvas.addEventListener("webglcontextrestored", () => {
     play.renderer = new FoldedRenderer(canvas, parts);
-    play.renderer.load(play.room);
+    play.renderer.load(play.room, false, remixEnv());
     showSettings();
     lost = false;
   });

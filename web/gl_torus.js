@@ -9,7 +9,7 @@
 import { DROP, DUST, GILT, Motes, RIPPLE, SEAMING, SHIMMER, TINTS, spring } from "./feel.js";
 import { createFigure, poseHeroNodes, stepFigure } from "./gl_animator.js";
 import { BEAM_HIGH, BIOME_SKY, BIOME_WATER, CELLS, CHART, CRIMSON_GATE, EXIT, GILDED_GATE, LIP, PILLAR, PLATE, PREFIXES, SHADOW_SIZE, SIDES, SILVER, SUNK, TILE, TO_SUN, VOID, WALL, WATER, block, chance, fromAbove, stitch } from "./gl_folded.js";
-import { DAY_SOLID, PATCH, RIBBON, SKY, onTorus } from "./gl_folded_shaders.js";
+import { DAY_SOLID, PATCH, RIBBON, SKY, onTorus, onTorusInstanced } from "./gl_folded_shaders.js";
 import { GLASS, LEVEL, RAFTS, ROCKS, SEA } from "./gl_folded_water.js";
 import { toCorners } from "./gl_gltf.js";
 import { Builder, STRIDE } from "./gl_meshes.js";
@@ -374,6 +374,9 @@ function buildGlobe(world, parts, upload, summits = []) {
     for (let x = 0; x < width; x += EDGE) {
       const own = Object.fromEntries(["solid", "cliff", "decor", "sea", "cast"].map((name) => [name, new Builder()])), wide = Math.min(EDGE, width - x), long = Math.min(EDGE, height - z);
       for (let row = z; row < z + long; row++) for (let col = x; col < x + wide; col++) lay(col, row, own);
+      // solid and cliff share DAY_SOLID, landMood and CULL_FACE: one merged, top-down mesh and one draw per square.
+      if (own.cliff.floats.length) own.solid.floats = own.solid.floats.concat(own.cliff.floats);
+      own.cliff.floats = [];
       const made = Object.fromEntries(Object.entries(own).map(([name, b]) => [name, b.floats.length ? upload(name === "sea" || name === "cast" ? b : fromAbove(visible(b))) : null]));
       squares.push({ x: x - 0.5, z: z - 0.5, wide, long, ...made });
     }
@@ -1204,8 +1207,66 @@ class TorusStage {
   }
 }
 
+/** A per-instance quad batch: a four-corner strip at location 0 with three vec4 instance attributes (locations 1..3, divisor 1). */
+class InstancedQuads {
+  data = new Float32Array(12 * 64);
+  cap = 64;
+  count = 0;
+  constructor(gl) {
+    this.gl = gl;
+    this.vao = gl.createVertexArray();
+    this.quad = gl.createBuffer();
+    this.buffer = gl.createBuffer();
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, 0, 1, 0, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
+    for (let k = 0; k < 3; k++) {
+      gl.enableVertexAttribArray(1 + k);
+      gl.vertexAttribPointer(1 + k, 4, gl.FLOAT, false, 48, k * 16);
+      gl.vertexAttribDivisor(1 + k, 1);
+    }
+    gl.bindVertexArray(null);
+  }
+  reset() { this.count = 0; }
+  push3(a, b, c) {
+    if (this.count === this.cap) {
+      const grown = new Float32Array(this.data.length * 2);
+      grown.set(this.data);
+      this.data = grown;
+      this.cap *= 2;
+      this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.buffer);
+      this.gl.bufferData(this.gl.ARRAY_BUFFER, this.data.byteLength, this.gl.DYNAMIC_DRAW);
+    }
+    const at = this.count * 12;
+    this.data.set(a, at);
+    this.data.set(b, at + 4);
+    this.data.set(c, at + 8);
+    this.count++;
+  }
+  draw() {
+    if (!this.count) return false;
+    const gl = this.gl;
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, this.count * 12);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
+    return true;
+  }
+  free() {
+    const gl = this.gl;
+    gl.deleteVertexArray(this.vao);
+    gl.deleteBuffer(this.buffer);
+    gl.deleteBuffer(this.quad);
+  }
+}
+
 export class TorusRenderer {
   #kit;
+  #quads;
   #seen;
   #cells;
   #chart;
@@ -1228,10 +1289,11 @@ export class TorusRenderer {
     this.sea = onTorus(SEA);
     this.veil = onTorus(VEIL);
     this.sky = onTorus(SKY);
-    this.patch = onTorus(PATCH);
-    this.ribbon = onTorus(RIBBON);
+    this.patch = onTorusInstanced(PATCH);
+    this.ribbon = onTorusInstanced(RIBBON);
     this.glass = onTorus(GLASS);
-    this.glint = onTorus(GLINT);
+    this.glint = onTorusInstanced(GLINT);
+    this.#quads = { patch: new InstancedQuads(gl), ribbon: new InstancedQuads(gl), glint: new InstancedQuads(gl) };
     this.composite = COMPOSITE;
     const stex = kit.texture(gl.DEPTH_COMPONENT24, TORUS_SHADOW_SIZE, TORUS_SHADOW_SIZE), sframe = gl.createFramebuffer();
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
@@ -1432,7 +1494,6 @@ export class TorusRenderer {
     for (const item of items) if (item.alpha === 1) paint(item);
     gl.enable(gl.CULL_FACE);
     for (const { square, model } of list) if (square.solid) paint({ mesh: square.solid, model, tint: stage.landMood });
-    for (const { square, model } of list) if (square.cliff) paint({ mesh: square.cliff, model, tint: stage.landMood });
     for (const { square, model, far } of list) if (square.decor && far <= 22) paint({ mesh: square.decor, model });
     gl.disable(gl.CULL_FACE);
 
@@ -1460,9 +1521,6 @@ export class TorusRenderer {
     this.#panes(camera, use, time);
 
     gl.enable(gl.BLEND);
-    const spread = (each, size, draw) => {
-      for (const one of each) for (const [dx, dz] of this.#spots(view, middle, reach, [one.at[0] - size(one), one.at[0] + size(one)], [one.at[1] - size(one), one.at[1] + size(one)], [one.at[2] - size(one), one.at[2] + size(one)])) draw(one, [one.at[0] + dx, one.at[1], one.at[2] + dz]);
-    };
     use(solid);
     lastVao = null;
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
@@ -1478,35 +1536,37 @@ export class TorusRenderer {
 
     gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
     const patch = program("patch torus", this.patch, crisp);
-    const lay = ({ size, kind, look, seed = 0 }, at) => {
-      gl.uniform4f(patch.at.uAt, ...at, size);
-      gl.uniform1i(patch.at.uKind, kind);
-      gl.uniform4fv(patch.at.uLook, look);
-      gl.uniform1f(patch.at.uSeed, seed);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      countDraw(gl.TRIANGLE_STRIP, 4);
+    const batchPatches = (items, sizeOf) => {
+      const batch = this.#quads.patch;
+      batch.reset();
+      for (const one of items) {
+        const s = sizeOf(one), [x, y, z] = one.at;
+        for (const [dx, dz] of this.#spots(view, middle, reach, [x - s, x + s], [y - s, y + s], [z - s, z + s])) {
+          batch.push3([x + dx, y, z + dz, s], [one.look[0], one.look[1], one.look[2], one.look[3]], [one.kind, one.seed ?? 0, 0, 0]);
+        }
+      }
+      if (batch.draw()) countDraw(gl.TRIANGLE_STRIP, 4);
     };
     use(patch);
-    gl.bindVertexArray(strip);
-    spread(stage.patches, ({ size }) => size, lay);
+    batchPatches(stage.patches, ({ size }) => size);
 
     const ribbon = use(program("ribbon torus", this.ribbon, crisp));
+    const batchRibbon = this.#quads.ribbon;
+    batchRibbon.reset();
     for (const { from, to, wide, kind, bright, start } of stage.beams) {
       const span = [0, 1, 2].map((i) => [Math.min(from[i], to[i]) - wide, Math.max(from[i], to[i]) + wide]);
       for (const [dx, dz] of this.#spots(view, middle, reach, ...span)) {
         const near = Math.hypot((from[0] + to[0]) / 2 + dx - eye[0], (from[2] + to[2]) / 2 + dz - eye[2]);
-        gl.uniform3f(ribbon.uFrom, from[0] + dx, from[1], from[2] + dz);
-        gl.uniform3f(ribbon.uTo, to[0] + dx, to[1], to[2] + dz);
-        gl.uniform1f(ribbon.uWide, wide);
-        gl.uniform1i(ribbon.uKind, kind);
-        gl.uniform1f(ribbon.uBright, bright * (kind === 3 ? 1 : 1 - 0.85 * smooth(...camera.haze, near)));
-        gl.uniform1f(ribbon.uStart, start);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        countDraw(gl.TRIANGLE_STRIP, 4);
+        batchRibbon.push3([from[0] + dx, from[1], from[2] + dz, wide], [to[0] + dx, to[1], to[2] + dz, bright * (kind === 3 ? 1 : 1 - 0.85 * smooth(...camera.haze, near))], [kind, start, 0, 0]);
       }
     }
-    use(patch);
-    spread(stage.puffs, ({ size }) => size, lay);
+    if (batchRibbon.draw()) countDraw(gl.TRIANGLE_STRIP, 4);
+    if (stage.puffs.length) {
+      use(patch);
+      gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+      batchPatches(stage.puffs, ({ size }) => size);
+    }
+    gl.bindVertexArray(strip);
 
     // The clouds over what nobody has seen. Once there are none left in sight, they cost nothing.
     const hasClouds = list.some(({ square: { x, z, wide, long } }) => stage.isVeiled(x + 0.5, z + 0.5, wide, long));
@@ -1546,13 +1606,15 @@ export class TorusRenderer {
     const glint = use(program("glint torus", this.glint, crisp));
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.uniform2f(glint.uLens, camera.lensing[0], camera.lensing[5]);
-    spread(stage.glints, ({ size }) => size, ({ size, look, seed }, at) => {
-      gl.uniform4f(glint.uAt, ...at, size);
-      gl.uniform4f(glint.uLook, look[0], look[1], look[2], look[3] * (1 - 0.7 * smooth(...camera.haze, Math.hypot(at[0] - eye[0], at[2] - eye[2]))));
-      gl.uniform1f(glint.uSeed, seed);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      countDraw(gl.TRIANGLE_STRIP, 4);
-    });
+    const batchGlint = this.#quads.glint;
+    batchGlint.reset();
+    for (const { size, look, seed, at: [x, y, z] } of stage.glints) {
+      for (const [dx, dz] of this.#spots(view, middle, reach, [x - size, x + size], [y - size, y + size], [z - size, z + size])) {
+        const alpha = look[3] * (1 - 0.7 * smooth(...camera.haze, Math.hypot(x + dx - eye[0], z + dz - eye[2])));
+        batchGlint.push3([x + dx, y, z + dz, size], [look[0], look[1], look[2], alpha], [seed, 0, 0, 0]);
+      }
+    }
+    if (batchGlint.draw()) countDraw(gl.TRIANGLE_STRIP, 4);
     if (stage.motes.draw(view, crisp)) countDraw(gl.TRIANGLE_STRIP, 4);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
@@ -1593,6 +1655,7 @@ export class TorusRenderer {
       for (const texture of [slot.cells, slot.seen, slot.chart, slot.waterField]) gl.deleteTexture(texture);
     }
     this.#sheets.clear();
+    for (const batch of Object.values(this.#quads)) batch.free();
     this.motes.free();
     gl.deleteTexture(this.#shadow.texture);
     gl.deleteFramebuffer(this.#shadow.frame);
