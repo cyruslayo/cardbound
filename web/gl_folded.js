@@ -7,7 +7,7 @@ import { DROP, DUST, GILT, Motes, RIPPLE, SEAMING, SHIMMER, TINTS, spring } from
 import { HERO_NODES, createFigure, poseHeroNodes, stepFigure } from "./gl_animator.js";
 import { BOTTOM_FLAP, RIGHT_FLAP, SECRET_EXIT, TOP_FLAP, biomeIn, floorIn, onEdgeFlap, onEdgeLanding } from "./fold_file.js";
 import { BLUR, BRIGHT, NOISE_SIZE, SHADOW, link } from "./gl_shaders.js";
-import { DAY_SOLID, DEVELOP_DAY, PATCH, RIBBON, SEAM, SKY } from "./gl_folded_shaders.js";
+import { DAY_SOLID, DAY_SOLID_INSTANCED, DEVELOP_DAY, PATCH, RIBBON, SEAM, SKY } from "./gl_folded_shaders.js";
 import { GLASS, LEVEL, RAFTS, ROCKS, SEA } from "./gl_folded_water.js";
 import { toCorners } from "./gl_gltf.js";
 import { Builder, STRIDE } from "./gl_meshes.js";
@@ -511,6 +511,8 @@ class Stage {
   beams = [];
   patches = [];
   mists = [];
+  /** Distant diorama backdrop instances: { mesh, model, tint, glow, midground }, drawn once before SKY and skipped by mirrors, shadows and corners. */
+  backdrop = [];
   corners = [];
   waterMood = [1, 1, 1];
   skyMood = [1, 1, 1];
@@ -684,6 +686,7 @@ class Stage {
     this.beams = [];
     this.patches = [];
     this.mists = [];
+    this.backdrop = [];
     this.seas = [];
     this.panes = [];
     this.rocks.fill(0);
@@ -1232,6 +1235,9 @@ export class FoldedRenderer {
   #screen = null;
   #marked = null;
   #parts;
+  #instances = new Map();
+  /** Lightweight room/world context for the living diorama: { sheet, biome, roomSlot, freedHalls, belfryAngle, belfryDist, dawnMended }. */
+  envContext = null;
   stage;
   crisp = false;
 
@@ -1263,14 +1269,20 @@ export class FoldedRenderer {
     gl.depthFunc(gl.LEQUAL);
   }
 
-  /** Builds the island of a room, and lets go of the last one. */
-  load(room, keep = false) {
+  /** Builds the island of a room, and lets go of the last one. `envContext` comes from the already-loaded torus state; Studio omits it and gets safe defaults. */
+  load(room, keep = false, envContext = null) {
     const gl = this.#gl;
     for (const { vao, buffer } of this.stage.island?.meshes() ?? []) {
       gl.deleteVertexArray(vao);
       gl.deleteBuffer(buffer);
     }
-    this.stage.settle(new Island(room, this.corners, (builder) => this.#upload(builder), keep), keep);
+    const island = new Island(room, this.corners, (builder) => this.#upload(builder), keep);
+    this.stage.settle(island, keep);
+    const base = { sheet: room.sheet ?? 0, biome: room.biome ?? island.biome ?? 0, roomSlot: room.slot ?? 0, freedHalls: 0, belfryAngle: -2.1, belfryDist: 0.4, dawnMended: false };
+    if (envContext) this.envContext = { ...base, ...envContext, biome: envContext.biome ?? island.biome ?? 0 };
+    else if (keep && this.envContext) this.envContext = { ...this.envContext, biome: room.biome ?? island.biome ?? 0 };
+    else this.envContext = { ...base, biome: room.biome ?? island.biome ?? 0 };
+    this.stage.envContext = this.envContext;
     this.#marked = null;
     for (const cut of this.#cuts.values()) this.#drop(cut);
     this.#cuts.clear();
@@ -1474,6 +1486,7 @@ export class FoldedRenderer {
     }
     gl.disable(gl.CULL_FACE);
     this.#seas(camera, stage.seas, light, time);
+    this.#paintBackdrop(camera, light, time);
 
     const sky = this.#program("sky", SKY, crisp);
     gl.useProgram(sky.program);
@@ -1548,6 +1561,81 @@ export class FoldedRenderer {
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     this.#develop(screen);
+  }
+
+  /** The per-mesh VAO + dynamic instance buffer for the instanced DAY_SOLID backdrop (locations 5..9, divisor 1). */
+  #instanceBatch(mesh) {
+    let batch = this.#instances.get(mesh.vao);
+    if (!batch) {
+      const gl = this.#gl, vao = gl.createVertexArray(), buffer = gl.createBuffer(), cap = 16;
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
+      let offset = 0;
+      [3, 3, 2, 3, 2].forEach((size, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, size, gl.FLOAT, false, STRIDE * 4, offset); offset += size * 4; });
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, cap * 80, gl.DYNAMIC_DRAW);
+      for (let k = 0; k < 5; k++) {
+        gl.enableVertexAttribArray(5 + k);
+        gl.vertexAttribPointer(5 + k, 4, gl.FLOAT, false, 80, k * 16);
+        gl.vertexAttribDivisor(5 + k, 1);
+      }
+      gl.bindVertexArray(null);
+      batch = { vao, buffer, data: new Float32Array(cap * 20), cap };
+      this.#instances.set(mesh.vao, batch);
+    }
+    return batch;
+  }
+
+  /** Draws stage.backdrop once in the main opaque pass, before SKY. Mirrors, shadows and corners never see it. */
+  #paintBackdrop(camera, light, time) {
+    const gl = this.#gl, list = this.stage.backdrop;
+    if (!list.length) return;
+    // Overhead (V): dim backdrop tints and sink the midground arcs so the active grid stays dominant.
+    const overhead = smooth(62 * Math.PI / 180, 82 * Math.PI / 180, camera.pitch), dim = mix(1, 0.58, overhead);
+    const groups = new Map();
+    for (const item of list) {
+      let group = groups.get(item.mesh);
+      if (!group) groups.set(item.mesh, group = []);
+      let model = item.model;
+      if (item.midground && overhead > 0) model = multiply(translate(0, -1.8 * overhead, 0), model);
+      group.push({ model, tint: item.tint.map((n) => n * dim), glow: item.glow ?? 0 });
+    }
+    const { program, at } = this.#program("solid instanced", DAY_SOLID_INSTANCED, this.crisp);
+    gl.useProgram(program);
+    gl.uniformMatrix4fv(at.uView, false, camera.view);
+    gl.uniformMatrix4fv(at.uLight, false, light);
+    gl.uniform3fv(at.uEye, camera.eye);
+    gl.uniform3fv(at.uToLight, TO_SUN);
+    gl.uniform2fv(at.uHalf, this.stage.island.half);
+    gl.uniform3fv(at.uTint, WHITE);
+    gl.uniform4f(at.uFade, 0, 1, 0, 0);
+    gl.uniform1i(at.uShadowMap, 0);
+    gl.uniform1i(at.uNoise, 1);
+    gl.uniform1i(at.uCells, CELLS);
+    gl.uniform1f(at.uTime, time);
+    for (const [mesh, instances] of groups) {
+      const batch = this.#instanceBatch(mesh);
+      if (instances.length > batch.cap) {
+        while (instances.length > batch.cap) batch.cap *= 2;
+        batch.data = new Float32Array(batch.cap * 20);
+        gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, batch.cap * 80, gl.DYNAMIC_DRAW);
+      }
+      const { data } = batch;
+      instances.forEach(({ model, tint, glow }, i) => {
+        const at_ = i * 20;
+        data.set(model, at_);
+        data[at_ + 16] = tint[0];
+        data[at_ + 17] = tint[1];
+        data[at_ + 18] = tint[2];
+        data[at_ + 19] = glow;
+      });
+      gl.bindVertexArray(batch.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, instances.length * 20);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, mesh.count, instances.length);
+    }
+    gl.bindVertexArray(null);
   }
 
   #seas({ view, eye }, seas, light, time) {

@@ -4,7 +4,7 @@
 import { DEEDS } from "./audio.js";
 import { Feel } from "./feel.js";
 import { apply } from "./gl_math.js";
-import { TorusRenderer, WorldCamera, readWorld } from "./gl_torus.js";
+import { MENDING_LANDMARKS, TorusRenderer, WorldCamera, readWorld } from "./gl_torus.js";
 
 const UNDO = 5, RESET = 6, BRIDGE = 7, REFLECT = 8;
 export const WAYS = { w: 1, arrowup: 1, d: 2, arrowright: 2, s: 3, arrowdown: 3, a: 4, arrowleft: 4 };
@@ -202,6 +202,13 @@ export class Overworld {
   get freedHalls() { return Math.round(this.view.sheetInfo?.[7] ?? 0); }
   /** The 0..6 total claimed Obelisks (5 Wave 2 room Obelisks + 1 overworld Obelisk). */
   get obelisksClaimed() { return this.finale[0]; }
+  /** Lightweight JS envContext for the living diorama: wrapped toroidal bearing & distance (32x24) from `cell` to the Citadel Belfry, plus mending flags. */
+  envContext(cell = [this.state[0], this.state[1]]) {
+    const belfry = MENDING_LANDMARKS.find((one) => one.id === "belfry") ?? { col: 22, row: 3 };
+    const [sx, sz] = cell, dx = ((belfry.col - sx + 16) % 32 + 32) % 32 - 16, dz = ((belfry.row - sz + 12) % 24 + 24) % 24 - 12;
+    const freedHalls = this.freedHalls;
+    return { freedHalls, belfryAngle: Math.atan2(dz, dx), belfryDist: Math.min(Math.hypot(dx, dz) / Math.hypot(16, 12), 1), dawnMended: (freedHalls & 128) !== 0 };
+  }
   get zeroSeamUnlocked() { return this.finale[2] > 0.5; }
   get unfoldedDawn() { return this.finale[3] > 0.5; }
 

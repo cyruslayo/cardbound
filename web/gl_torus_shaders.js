@@ -81,32 +81,64 @@ void main() {
 export const GLINT = {
   vertex: `${HEAD}
 layout(location = 0) in vec2 aPlace;
-uniform mat4 uView;
+#ifdef INSTANCED
+layout(location = 1) in vec4 aAt;      // The middle, and half its size.
+layout(location = 2) in vec4 aLook;    // Colour, and brightness.
+layout(location = 3) in vec4 aStyle;   // Seed, -, -, -
+#else
 uniform vec4 uAt;       // The middle, and half its size.
+#endif
+uniform mat4 uView;
 uniform vec2 uLens;
 out vec2 vPlace;
+#ifdef INSTANCED
+flat out vec4 vLook;
+flat out float vSeed;
+#endif
 void main() {
+#ifdef INSTANCED
+  vec4 at4 = aAt;
+#else
+  vec4 at4 = uAt;
+#endif
   vPlace = vec2(aPlace.x, aPlace.y * 2.0 - 1.0);
-  gl_Position = uView * vec4(uAt.xyz, 1.0);
-  gl_Position.xy += vPlace * uLens * uAt.w;
+  gl_Position = uView * vec4(at4.xyz, 1.0);
+  gl_Position.xy += vPlace * uLens * at4.w;
+#ifdef INSTANCED
+  vLook = aLook;
+  vSeed = aStyle.x;
+#endif
 }`,
   fragment: `${HEAD}
 in vec2 vPlace;
+#ifdef INSTANCED
+flat in vec4 vLook;
+flat in float vSeed;
+#else
 uniform vec4 uLook;     // Colour, and brightness.
-uniform float uTime, uSeed;
+uniform float uSeed;
+#endif
+uniform float uTime;
 out vec4 outColour;
 ${TO_DISPLAY}
 float flare(vec2 p, float thin) { return exp(-abs(p.x) * thin) * exp(-abs(p.y) * 4.2) + exp(-abs(p.y) * thin) * exp(-abs(p.x) * 4.2); }
 void main() {
-  float beat = 0.5 + 0.5 * sin(uTime * 2.1 + uSeed * 5.0), r = length(vPlace);
+#ifdef INSTANCED
+  vec4 look = vLook;
+  float seed = vSeed;
+#else
+  vec4 look = uLook;
+  float seed = uSeed;
+#endif
+  float beat = 0.5 + 0.5 * sin(uTime * 2.1 + seed * 5.0), r = length(vPlace);
   #if defined(TORUS) && defined(CRISP)
   if (r > 0.84) discard; // Less than half a step of 8-bit colour: nothing of it would be seen.
   #endif
   vec2 turned = mat2(0.7071, 0.7071, -0.7071, 0.7071) * vPlace;
   float light = flare(vPlace, 34.0) * (0.75 + 0.35 * beat) + flare(turned * 1.7, 30.0) * (0.55 - 0.3 * beat) + exp(-r * r * 26.0) * 0.8 + exp(-r * 5.5) * 0.28;
-  light *= smoothstep(1.0, 0.55, r) * uLook.a;
+  light *= smoothstep(1.0, 0.55, r) * look.a;
   float white = exp(-r * r * 60.0);
-  vec3 gc = mix(uLook.rgb, vec3(1.0), white * 0.7);
+  vec3 gc = mix(look.rgb, vec3(1.0), white * 0.7);
   #if defined(TORUS) && defined(CRISP)
   float ga = clamp(light * 0.65, 0.0, 1.0) * smoothstep(1.0, 0.35, r);
   outColour = vec4(toDisplay(gc * 1.35) * ga, ga * 0.35);
