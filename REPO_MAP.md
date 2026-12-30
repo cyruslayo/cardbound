@@ -1,7 +1,7 @@
 # Cardbound Repository & Symbol Map
 
 ## 1. Repo Snapshot
-- **Branch / HEAD:** `folded-atlas-phase-14b` (branched from merged `main` @ `56aa421` / Phase 14A `65d126d`, `v1.1-phase14a-slice`; Commit 1 `47°` diorama landmark framing + multi-landmark `envContext` + Baku `tide_env.glb` / `canyon_env.glb` @ `bd1286a`, Commit 2 Baku `mirror_env.glb` / `cairn_env.glb` / `spine_env.glb` + all 7 Baku environment kits covering `105/105` shrines, `?v=58`)
+- **Branch / HEAD:** `folded-atlas-phase-14c` (branched from merged `main` @ `d7c5160` / Phase 14B `4efda01`, `v1.2-phase14b-105-dioramas`; Commit 1 Baku `torus_vistas.glb` (7 nodes, 3,404 tris) + lightweight `#define TORUS` / `#define INSTANCED` overworld vista pass @ `024bc43`, Commit 2 `?v=59` visual QA + interleaved WebGL2 GPU A/B + docs)
 - **Top-Level Layout:** `core/` (Blood WASM engine & proof tests), `web/` (WebGL2 frontend, audio, UI, Studio, Classic, `cardbound.wasm`, `assets/*.glb`, `packs/*.foldpack`), `tools/` (pack builder & enforcer), `assets/baku/` (headless Blender 5.3 / Baku 0.7.5 procedural `.glb` sources), `worlds/` (81 room JSONs across 7 constellations; 93 total Shrines with `I`–`XII`), plus `REPO_MAP.md`, `DESIGN.md`, `EPIPHANY_LEDGER.md`, `cardbound.html`, `BAKU_NOTES.md`, `TOOLCHAIN_NOTES.md`.
 
 ## 2. `core/` (Blood Engine & Tests)
@@ -94,7 +94,7 @@
 
 | Relative Path | Lines | Role | Key Classes / Exports / Global Hooks / Major DOM IDs |
 |---|---:|---|---|
-| `web/index.html` | 588 | Main Folded Atlas entry & inline CSS | Importmap `?v=58`, `./folded.js?v=58`; IDs: `epilogue`, `credits`, `mended`, `map-mended`, `replay`, `island`, `peek-overlay`, `page-turn`, `pins`, `badges`, `crest`, `mist`, `plaque`, `settings`, `menu`, `act`, `act-finale`, `hint`, `notice`, `notice-count` |
+| `web/index.html` | 588 | Main Folded Atlas entry & inline CSS | Importmap `?v=59`, `./folded.js?v=59`; IDs: `epilogue`, `credits`, `mended`, `map-mended`, `replay`, `island`, `peek-overlay`, `page-turn`, `pins`, `badges`, `crest`, `mist`, `plaque`, `settings`, `menu`, `act`, `act-finale`, `hint`, `notice`, `notice-count` |
 | `web/atlas_map.js` | 397 | Fixed non-looping 2D Tapestry Map dialog | `AtlasMap`, star/Sanctuary buttons, label `spread` & thread lines |
 | `web/folded.js` | 1488 | Main Folded Atlas app shell, map, `envContext` & overlays | `glimpse` (`play`, `world`, `story`, `save`, `openMap`, `openVault`, `turnPage`, `setPeek`, `notify`, `notices`); FIFO unlock toast queue, blocked-fold cue, `VAULTS`, `isVaultUnlocked` |
 | `web/room_play.js` | 520 | Shared in-room Blood/WebGL/input controller | `RoomPlay`, `Pace`, `wakeBlood`, `insist`, `fetchPack`, `fetchModels`, `codes`, `nameLands`, `foldBlockReason`, `UNDO`, `KEYS`, `CAST` |
@@ -111,13 +111,13 @@
 | `web/gl_folded.js` | 2054 | WebGL2 Folded Atlas 3D island diorama renderer | `FoldedRenderer`, `Island`, `Stage` (`pulseCrease`, `backdrop`, `backdropPlan`), `Pile`, `FOLDED_MODELS` (16), `DIORAMA_KITS` / `dioramaPalette` (7 Baku kits, 105/105 shrines), `BIOME_WATER`, `BIOME_SKY`, `readFoldedParts`, `packArticulated`, `mergePart` (landmark flag), instanced `.glb` backdrop |
 | `web/gl_folded_shaders.js` | 532 | Folded Atlas sunlit stone, sky, beam & seam GLSL | `defined`, `onTorus`, `onTorusInstanced`, `HAZE`, `SEAM`, `DEVELOP_DAY`, `TO_DISPLAY`, `DAY_SOLID` (`uOverhead` landmark sink/dim), `DAY_SOLID_INSTANCED`, `SKY`, `RIBBON`, `PATCH` |
 | `web/gl_folded_water.js` | 266 | Folded Atlas sea & Standing Mirror glass GLSL | `LEVEL`, `ROCKS`, `SEA`, `GLASS` |
-| `web/gl_torus.js` | 1664 | WebGL2 Torus overworld 3D globe renderer | `TorusRenderer`, `TorusStage`, `WorldCamera`, `InstancedQuads`, merged `solid`+`cliff`, `TORUS_MODELS`, `SANCTUARY`, `MENDING_LANDMARKS`, `readTorusParts`, `readWorld` |
-| `web/gl_torus_shaders.js` | 166 | Overworld cloud veil, star glint & composite GLSL | `VEIL`, instanced `GLINT`, `COMPOSITE` |
+| `web/gl_torus.js` | 1868 | WebGL2 Torus overworld 3D globe renderer | `TorusRenderer`, `TorusStage`, `WorldCamera`, `InstancedQuads`, merged `solid`+`cliff`, `TORUS_MODELS` (5, incl. `torus_vistas`), `VISTA_NAMES`/`VISTA_QUOTA`/`VISTA_CAUSEWAYS`, `buildVistas` (deterministic safe-zone, `dist <= 26`, frustum + `makeVistaBatch`), `SANCTUARY`, `MENDING_LANDMARKS`, `readTorusParts`, `readWorld` |
+| `web/gl_torus_shaders.js` | 231 | Overworld cloud veil, star glint, vista & composite GLSL | `VEIL`, instanced `GLINT`, `VISTA` (`#define TORUS`+`#define INSTANCED`, `uHaze` + under-island fade, no shadow/metal/beam fetches), `COMPOSITE` |
 | `web/gl_animator.js` | 274 | Procedural articulated hero locomotion rig | `HERO_NODES`, `createFigure`, `stepFigure`, `poseHeroNodes` |
 | `web/gl_gltf.js` | 170 | Binary glTF 2.0 (`.glb`) parser/loader | `parseGlb`, `toCorners`, `loadGlb` |
 | `web/gl_camera.js` | 110 | Orbit/diorama camera framing & tilt | `DIORAMA`, `Camera` |
 | `web/gl_math.js` | 115 | Column-major 4x4 WebGL math utilities | `identity`, `multiply`, `translate`, `scale`, `turn`, `roll`, `nod`, `spin`, `perspective`, `orthographic`, `lookAt`, `invert`, `clamp`, `mix`, `smooth` |
-| `web/studio.html` | 299 | Room Studio editor page & inline CSS | Importmap `?v=58`, `./studio.js?v=58`; IDs: `desk`, `begin`, `remixes`, `tab-terrain`, `tab-lands`, `tab-things`, `tab-room`, `folds`, `flap`, `hint` |
+| `web/studio.html` | 299 | Room Studio editor page & inline CSS | Importmap `?v=59`, `./studio.js?v=59`; IDs: `desk`, `begin`, `remixes`, `tab-terrain`, `tab-lands`, `tab-things`, `tab-room`, `folds`, `flap`, `hint` |
 | `web/studio.js` | 844 | Interactive room editor, ablation check, export, remix `envContext` | `glimpse` (`play`, `exportRepoJson`, `importRepoJson`, `checkAblations`, `draft`, `verdict`); spawns `./referee.js?v=57` |
 | `web/draft.js` | 113 | Pure room draft mutators for Studio | `canStand`, `lay`, `tint`, `canBolt`, `put`, `lift`, `spin`, `reshape`, `turnedOver`, `trimTitle` |
 | `web/studio_icons.js` | 28 | Studio tool palette definitions & SVG icons | `FLOORS`, `LANDS`, `THINGS` |
@@ -131,7 +131,7 @@
 | `web/gl_shaders.js` | 918 | Classic tabletop WebGL2 shaders & `link()` | `HEAD`, `SHADOW`, `SOLID`, `OPENING`, `BELOW`, `WATER`, `FOG`, `SHAFT`, `BEAM`, `VEIL`, `SEA`, `COVER`, `BRIGHT`, `BLUR`, `DEVELOP`, `link` |
 | `web/gl_atlas.js` | 491 | Classic Sunken Atlas 3D sea chart | `Atlas`, `ISLES`, `CONFLUENCES`, `CALMED_BY`, `LIGHTHOUSE`, `NODES`, `openPlaces` |
 
-- **`web/assets/*.glb` (25 files):** `arch_kit.glb` (226,068 B), `archipelago_kit.glb` (132,180 B), `atlas_props.glb` (156,532 B), `cairn_env.glb` (365,484 B), `canyon_env.glb` (409,924 B), `canyon_kit.glb` (126,064 B), `cartographer.glb` (158,940 B), `citadel_env.glb` (390,148 B), `citadel_kit.glb` (134,092 B), `hall4_env.glb` (364,032 B), `key_prop.glb` (35,688 B), `lantern_prop.glb` (167,080 B), `mason.glb` (212,824 B), `mending_props.glb` (35,924 B), `mirror_env.glb` (364,008 B), `moon_prop.glb` (186,264 B), `observatory_props.glb` (92,184 B), `sanctuary_pavilion.glb` (40,540 B), `secret_obelisk.glb` (23,480 B), `shoals_kit.glb` (117,504 B), `skiff.glb` (145,992 B), `spine_env.glb` (406,088 B), `tide_env.glb` (408,308 B), `torus_props.glb` (156,412 B), `wraith.glb` (202,432 B).
+- **`web/assets/*.glb` (26 files):** `arch_kit.glb` (226,068 B), `archipelago_kit.glb` (132,180 B), `atlas_props.glb` (156,532 B), `cairn_env.glb` (365,484 B), `canyon_env.glb` (409,924 B), `canyon_kit.glb` (126,064 B), `cartographer.glb` (158,940 B), `citadel_env.glb` (390,148 B), `citadel_kit.glb` (134,092 B), `hall4_env.glb` (364,032 B), `key_prop.glb` (35,688 B), `lantern_prop.glb` (167,080 B), `mason.glb` (212,824 B), `mending_props.glb` (35,924 B), `mirror_env.glb` (364,008 B), `moon_prop.glb` (186,264 B), `observatory_props.glb` (92,184 B), `sanctuary_pavilion.glb` (40,540 B), `secret_obelisk.glb` (23,480 B), `shoals_kit.glb` (117,504 B), `skiff.glb` (145,992 B), `spine_env.glb` (406,088 B), `tide_env.glb` (408,308 B), `torus_props.glb` (156,412 B), `torus_vistas.glb` (241,288 B), `wraith.glb` (202,432 B).
 - **`web/packs/*.foldpack` & WASM:** `constellation_01.foldpack` (898 B), `constellation_02.foldpack` (937 B), `constellation_03.foldpack` (1,188 B), `constellation_04.foldpack` (1,335 B), `constellation_05.foldpack` (1,418 B), `constellation_06.foldpack` (1,515 B), `constellation_07.foldpack` (2,985 B, PACK v4), `constellation_08.foldpack` (2,190 B, PACK v4); `web/cardbound.wasm` (562,777 B).
 
 ## 4. `tools/` & `assets/baku/`
@@ -162,6 +162,7 @@
 | `assets/baku/archipelago_kit.js` | 109 | -> `web/assets/archipelago_kit.glb` | Mirror Archipelago biome tile/prop kit |
 | `assets/baku/shoals_kit.js` | 87 | -> `web/assets/shoals_kit.glb` | Tiderunner Shoals biome tile/prop kit |
 | `assets/baku/torus_props.js` | 98 | -> `web/assets/torus_props.glb` | Overworld Compass Spire, star pedestals, conches, arches |
+| `assets/baku/torus_vistas.js` | 314 | -> `web/assets/torus_vistas.glb` | Overworld horizon vistas: `sea_stack`, `sea_arch`, `reef_islet`, `far_skiff` (Obverse); `abyssal_rib`, `binding_chain`, `folio_monolith` (Reverse) |
 | `assets/baku/mending_props.js` | 88 | -> `web/assets/mending_props.glb` | Phase 10 mending landmarks (`mason_doorway`, etc.) |
 | `assets/baku/sanctuary_pavilion.js` | 30 | -> `web/assets/sanctuary_pavilion.glb` | Round stone/astrolabe Sanctuary pavilion |
 | `assets/baku/secret_obelisk.js` | 26 | -> `web/assets/secret_obelisk.glb` | Amethyst/gold Ancient Obelisk secret exit |
@@ -195,9 +196,9 @@
 | Multi-sheet Torus/Reverse world & gates | `core/torus_atlas.blood` (`Atlas.flip/can_flip/reverse_unlocked/sync_through`, `obverse_world`, `reverse_world`), `core/torus_game.blood` (`Journey.refresh_gate_passed/total_obelisks/zero_seam_unlocked`), `core/torus_api.blood` (`torus_flip_sheet`, `torus_sheet_info`, `torus_bind_sheet_star`, `torus_read_access`, `torus_read_locks`) |
 | Save `v2` & migration | `web/save.js` (`readSaveV2`, `writeSaveV2`, `migrateV1ToV2`, `encodeSheetToTP`, `decodeTPToSheet`, `attachSaveCompat`), `core/torus_api.blood` (`torus_save_sheet`, `torus_restore_sheet`) |
 | Tapestry Map (`M`) & Sanctuary overlays | `web/atlas_map.js` (`AtlasMap`), `web/folded.js` (`openMap`, `openVault`, `isVaultUnlocked`, `VAULTS`, `drawPeekOverlay`), `web/sanctuary.js` (`drawConstellation`, `layOut`), `web/index.html` (`#peek-overlay`, `#page-turn`, `#pins`) |
-| WebGL2 Diorama/Torus shaders & water | Diorama: `web/gl_folded.js` (`FoldedRenderer`), `web/gl_folded_shaders.js` (`DAY_SOLID`, `SKY`, `SEAM`), `web/gl_folded_water.js` (`SEA`, `GLASS`); Torus: `web/gl_torus.js` (`TorusRenderer`), `web/gl_torus_shaders.js` (`VEIL`, `GLINT`, `COMPOSITE`) |
+| WebGL2 Diorama/Torus shaders & water | Diorama: `web/gl_folded.js` (`FoldedRenderer`), `web/gl_folded_shaders.js` (`DAY_SOLID`, `SKY`, `SEAM`), `web/gl_folded_water.js` (`SEA`, `GLASS`); Torus: `web/gl_torus.js` (`TorusRenderer`, `buildVistas`), `web/gl_torus_shaders.js` (`VEIL`, `GLINT`, `VISTA`, `COMPOSITE`) |
 | Articulated Baku heroes & procedural animator | `assets/baku/cartographer.js`, `assets/baku/mason.js`, `web/gl_animator.js` (`HERO_NODES`, `createFigure`, `stepFigure`, `poseHeroNodes`), `web/gl_folded.js` (`packArticulated`), `web/gl_torus.js` |
 | Story Machine micro-moments, Journal & Conches | `web/story.js` (`StoryMachine`, `SPEAKERS`), `web/journal_folded.js` (`LETTERS`, `SIGHTS`, `fillJournal`), `web/folded.js` (`story` wiring), `core/torus_api.blood` (`torus_hear`) |
 | Web Audio mix & foley | `web/audio.js` (`Foley`, `Soundscape`, `Meadow`, `playFolded`, `playEvents`, `playPageTurn`, `playBeamStrike`, `playSpeakerChime`) |
 | Studio (`studio.html`) & Classic (`classic.html`) | Studio: `web/studio.html`, `web/studio.js`, `web/draft.js`, `web/studio_icons.js`, `web/referee.js`; Classic: `web/classic.html`, `web/main.js`, `web/gl_renderer.js`, `web/gl_scene.js`, `web/gl_atlas.js`, `core/api.blood` |
-| Cache-bust query versions (`?v=...`) | `web/index.html` & `web/studio.html` (importmap + entry script `?v=58`, propagated via `new URL(import.meta.url).search` to `.glb`, `.foldpack`, `referee.js`); `web/classic.html` (`?v=29`, propagated to `.glb`); `cardbound.wasm` uses `{ cache: "no-store" }` |
+| Cache-bust query versions (`?v=...`) | `web/index.html` & `web/studio.html` (importmap + entry script `?v=59`, propagated via `new URL(import.meta.url).search` to `.glb`, `.foldpack`, `referee.js`); `web/classic.html` (`?v=29`, propagated to `.glb`); `cardbound.wasm` uses `{ cache: "no-store" }` |
