@@ -1,7 +1,7 @@
 # Cardbound Repository & Symbol Map
 
 ## 1. Repo Snapshot
-- **Branch / HEAD:** `folded-atlas-phase-14a` (branched from `main` @ `788af29` / `v1.0-folded-atlas-105`; Commit 1 Overworld instancing + merged massing, `DAY_SOLID` instancing, `stage.backdrop` & `envContext` @ `e634d32` + Stage 2 Baku `citadel_env.glb` / `hall4_env.glb` & living diorama; `105/105` strict-clean, `?v=57`)
+- **Branch / HEAD:** `folded-atlas-phase-14b` (branched from merged `main` @ `56aa421` / Phase 14A `65d126d`, `v1.1-phase14a-slice`; Commit 1 `47°` diorama landmark framing + multi-landmark `envContext` + Baku `tide_env.glb` / `canyon_env.glb` @ `bd1286a`, Commit 2 Baku `mirror_env.glb` / `cairn_env.glb` / `spine_env.glb` + all 7 Baku environment kits covering `105/105` shrines, `?v=58`)
 - **Top-Level Layout:** `core/` (Blood WASM engine & proof tests), `web/` (WebGL2 frontend, audio, UI, Studio, Classic, `cardbound.wasm`, `assets/*.glb`, `packs/*.foldpack`), `tools/` (pack builder & enforcer), `assets/baku/` (headless Blender 5.3 / Baku 0.7.5 procedural `.glb` sources), `worlds/` (81 room JSONs across 7 constellations; 93 total Shrines with `I`–`XII`), plus `REPO_MAP.md`, `DESIGN.md`, `EPIPHANY_LEDGER.md`, `cardbound.html`, `BAKU_NOTES.md`, `TOOLCHAIN_NOTES.md`.
 
 ## 2. `core/` (Blood Engine & Tests)
@@ -94,12 +94,12 @@
 
 | Relative Path | Lines | Role | Key Classes / Exports / Global Hooks / Major DOM IDs |
 |---|---:|---|---|
-| `web/index.html` | 588 | Main Folded Atlas entry & inline CSS | Importmap `?v=57`, `./folded.js?v=57`; IDs: `epilogue`, `credits`, `mended`, `map-mended`, `replay`, `island`, `peek-overlay`, `page-turn`, `pins`, `badges`, `crest`, `mist`, `plaque`, `settings`, `menu`, `act`, `act-finale`, `hint`, `notice`, `notice-count` |
+| `web/index.html` | 588 | Main Folded Atlas entry & inline CSS | Importmap `?v=58`, `./folded.js?v=58`; IDs: `epilogue`, `credits`, `mended`, `map-mended`, `replay`, `island`, `peek-overlay`, `page-turn`, `pins`, `badges`, `crest`, `mist`, `plaque`, `settings`, `menu`, `act`, `act-finale`, `hint`, `notice`, `notice-count` |
 | `web/atlas_map.js` | 397 | Fixed non-looping 2D Tapestry Map dialog | `AtlasMap`, star/Sanctuary buttons, label `spread` & thread lines |
-| `web/folded.js` | 1486 | Main Folded Atlas app shell, map, `envContext` & overlays | `glimpse` (`play`, `world`, `story`, `save`, `openMap`, `openVault`, `turnPage`, `setPeek`, `notify`, `notices`); FIFO unlock toast queue, blocked-fold cue, `VAULTS`, `isVaultUnlocked` |
+| `web/folded.js` | 1488 | Main Folded Atlas app shell, map, `envContext` & overlays | `glimpse` (`play`, `world`, `story`, `save`, `openMap`, `openVault`, `turnPage`, `setPeek`, `notify`, `notices`); FIFO unlock toast queue, blocked-fold cue, `VAULTS`, `isVaultUnlocked` |
 | `web/room_play.js` | 520 | Shared in-room Blood/WebGL/input controller | `RoomPlay`, `Pace`, `wakeBlood`, `insist`, `fetchPack`, `fetchModels`, `codes`, `nameLands`, `foldBlockReason`, `UNDO`, `KEYS`, `CAST` |
 | `web/feel.js` | 409 | Game feel shared by rooms, Open Map & Studio | `Feel` (`pass` hit-stop, `blow`, `kick`, `lean`, `through`), `Motes` (96, one instanced draw), `BLOWS`, `TINTS`, `spring`, `PARS`, `isCalm`, `chooseCalm`, `forceCalm` |
-| `web/overworld.js` | 400 | Torus overworld Blood/WebGL/input controller | `Overworld`, `WAYS`, `LANDS`, `envContext` (wrapped belfry bearing/dist) |
+| `web/overworld.js` | 436 | Torus overworld Blood/WebGL/input controller | `Overworld`, `WAYS`, `LANDS`, `envContext` (wrapped bearing/dist + `mended` for all 8 paired landmarks: `belfry`, `canyon`, `mirror`, `shoals`, `mason`, `cairn`, `spine7`, `spine8`) |
 | `web/save.js` | 294 | Keyed Save `v2` (`folded_atlas_v2`) & migration | `SAVE_KEY_V1`, `SAVE_KEY_V2`, `SOUND_MODES`, `stablePropId`, `stableBridgeId`, `blankSaveV2`, `decodeTPToSheet`, `encodeSheetToTP`, `migrateV1ToV2`, `attachSaveCompat`, `readSaveV2`, `writeSaveV2` |
 | `web/story.js` | 415 | Living Story Machine (14 micro-moments) | `SPEAKERS`, `StoryMachine` |
 | `web/journal_folded.js` | 104 | Folded Atlas Journal & Conch web | `LETTERS`, `SIGHTS`, `onCompass`, `fillJournal` |
@@ -108,8 +108,8 @@
 | `web/packs/manifest.js` | 49 | Shared pack list, obelisk allowlist & Romanizer | `PACK_MANIFEST`, `PACKS`, `PACK_TITLES`, `OBELISK_ROOM_IDS`, `roman` |
 | `web/packs/pars.js` | 4 | Par of every room by slot. **Generated** by `tools/build_pack.mjs --all`, checked by `--strict` | `ROOM_PARS` (as `PARS` in `web/feel.js`) |
 | `web/audio.js` | 1023 | Procedural Web Audio synth, soundscape & foley | `Soundscape`, `Foley`, `Meadow`, `playEvents`, `playFolded`, `playPageTurn`, `playPageSnap`, `playBeamStrike`, `playSpeakerChime`, `playDistantBell`, `playThud`, `playChain`, `playMastered`, `ceilingOf`, `STEP`, `DEEDS` |
-| `web/gl_folded.js` | 1908 | WebGL2 Folded Atlas 3D island diorama renderer | `FoldedRenderer`, `Island`, `Stage` (`pulseCrease`, `backdrop`), `Pile`, `FOLDED_MODELS`, `BIOME_WATER`, `BIOME_SKY`, `readFoldedParts`, `packArticulated`, `mergePart`, instanced `.glb` backdrop |
-| `web/gl_folded_shaders.js` | 526 | Folded Atlas sunlit stone, sky, beam & seam GLSL | `defined`, `onTorus`, `onTorusInstanced`, `HAZE`, `SEAM`, `DEVELOP_DAY`, `TO_DISPLAY`, `DAY_SOLID`, `DAY_SOLID_INSTANCED`, `SKY`, `RIBBON`, `PATCH` |
+| `web/gl_folded.js` | 2054 | WebGL2 Folded Atlas 3D island diorama renderer | `FoldedRenderer`, `Island`, `Stage` (`pulseCrease`, `backdrop`, `backdropPlan`), `Pile`, `FOLDED_MODELS` (16), `DIORAMA_KITS` / `dioramaPalette` (7 Baku kits, 105/105 shrines), `BIOME_WATER`, `BIOME_SKY`, `readFoldedParts`, `packArticulated`, `mergePart` (landmark flag), instanced `.glb` backdrop |
+| `web/gl_folded_shaders.js` | 532 | Folded Atlas sunlit stone, sky, beam & seam GLSL | `defined`, `onTorus`, `onTorusInstanced`, `HAZE`, `SEAM`, `DEVELOP_DAY`, `TO_DISPLAY`, `DAY_SOLID` (`uOverhead` landmark sink/dim), `DAY_SOLID_INSTANCED`, `SKY`, `RIBBON`, `PATCH` |
 | `web/gl_folded_water.js` | 266 | Folded Atlas sea & Standing Mirror glass GLSL | `LEVEL`, `ROCKS`, `SEA`, `GLASS` |
 | `web/gl_torus.js` | 1664 | WebGL2 Torus overworld 3D globe renderer | `TorusRenderer`, `TorusStage`, `WorldCamera`, `InstancedQuads`, merged `solid`+`cliff`, `TORUS_MODELS`, `SANCTUARY`, `MENDING_LANDMARKS`, `readTorusParts`, `readWorld` |
 | `web/gl_torus_shaders.js` | 166 | Overworld cloud veil, star glint & composite GLSL | `VEIL`, instanced `GLINT`, `COMPOSITE` |
@@ -117,7 +117,7 @@
 | `web/gl_gltf.js` | 170 | Binary glTF 2.0 (`.glb`) parser/loader | `parseGlb`, `toCorners`, `loadGlb` |
 | `web/gl_camera.js` | 110 | Orbit/diorama camera framing & tilt | `DIORAMA`, `Camera` |
 | `web/gl_math.js` | 115 | Column-major 4x4 WebGL math utilities | `identity`, `multiply`, `translate`, `scale`, `turn`, `roll`, `nod`, `spin`, `perspective`, `orthographic`, `lookAt`, `invert`, `clamp`, `mix`, `smooth` |
-| `web/studio.html` | 299 | Room Studio editor page & inline CSS | Importmap `?v=57`, `./studio.js?v=57`; IDs: `desk`, `begin`, `remixes`, `tab-terrain`, `tab-lands`, `tab-things`, `tab-room`, `folds`, `flap`, `hint` |
+| `web/studio.html` | 299 | Room Studio editor page & inline CSS | Importmap `?v=58`, `./studio.js?v=58`; IDs: `desk`, `begin`, `remixes`, `tab-terrain`, `tab-lands`, `tab-things`, `tab-room`, `folds`, `flap`, `hint` |
 | `web/studio.js` | 844 | Interactive room editor, ablation check, export, remix `envContext` | `glimpse` (`play`, `exportRepoJson`, `importRepoJson`, `checkAblations`, `draft`, `verdict`); spawns `./referee.js?v=57` |
 | `web/draft.js` | 113 | Pure room draft mutators for Studio | `canStand`, `lay`, `tint`, `canBolt`, `put`, `lift`, `spin`, `reshape`, `turnedOver`, `trimTitle` |
 | `web/studio_icons.js` | 28 | Studio tool palette definitions & SVG icons | `FLOORS`, `LANDS`, `THINGS` |
@@ -131,7 +131,7 @@
 | `web/gl_shaders.js` | 918 | Classic tabletop WebGL2 shaders & `link()` | `HEAD`, `SHADOW`, `SOLID`, `OPENING`, `BELOW`, `WATER`, `FOG`, `SHAFT`, `BEAM`, `VEIL`, `SEA`, `COVER`, `BRIGHT`, `BLUR`, `DEVELOP`, `link` |
 | `web/gl_atlas.js` | 491 | Classic Sunken Atlas 3D sea chart | `Atlas`, `ISLES`, `CONFLUENCES`, `CALMED_BY`, `LIGHTHOUSE`, `NODES`, `openPlaces` |
 
-- **`web/assets/*.glb` (20 files):** `arch_kit.glb` (226,068 B), `archipelago_kit.glb` (132,180 B), `atlas_props.glb` (156,532 B), `canyon_kit.glb` (126,064 B), `cartographer.glb` (158,940 B), `citadel_env.glb` (390,148 B), `citadel_kit.glb` (134,092 B), `hall4_env.glb` (364,032 B), `key_prop.glb` (35,688 B), `lantern_prop.glb` (167,080 B), `mason.glb` (212,824 B), `mending_props.glb` (35,924 B), `moon_prop.glb` (186,264 B), `observatory_props.glb` (92,184 B), `sanctuary_pavilion.glb` (40,540 B), `secret_obelisk.glb` (23,480 B), `shoals_kit.glb` (117,504 B), `skiff.glb` (145,992 B), `torus_props.glb` (156,412 B), `wraith.glb` (202,432 B).
+- **`web/assets/*.glb` (25 files):** `arch_kit.glb` (226,068 B), `archipelago_kit.glb` (132,180 B), `atlas_props.glb` (156,532 B), `cairn_env.glb` (365,484 B), `canyon_env.glb` (409,924 B), `canyon_kit.glb` (126,064 B), `cartographer.glb` (158,940 B), `citadel_env.glb` (390,148 B), `citadel_kit.glb` (134,092 B), `hall4_env.glb` (364,032 B), `key_prop.glb` (35,688 B), `lantern_prop.glb` (167,080 B), `mason.glb` (212,824 B), `mending_props.glb` (35,924 B), `mirror_env.glb` (364,008 B), `moon_prop.glb` (186,264 B), `observatory_props.glb` (92,184 B), `sanctuary_pavilion.glb` (40,540 B), `secret_obelisk.glb` (23,480 B), `shoals_kit.glb` (117,504 B), `skiff.glb` (145,992 B), `spine_env.glb` (406,088 B), `tide_env.glb` (408,308 B), `torus_props.glb` (156,412 B), `wraith.glb` (202,432 B).
 - **`web/packs/*.foldpack` & WASM:** `constellation_01.foldpack` (898 B), `constellation_02.foldpack` (937 B), `constellation_03.foldpack` (1,188 B), `constellation_04.foldpack` (1,335 B), `constellation_05.foldpack` (1,418 B), `constellation_06.foldpack` (1,515 B), `constellation_07.foldpack` (2,985 B, PACK v4), `constellation_08.foldpack` (2,190 B, PACK v4); `web/cardbound.wasm` (562,777 B).
 
 ## 4. `tools/` & `assets/baku/`
@@ -153,6 +153,11 @@
 | `assets/baku/citadel_kit.js` | 81 | -> `web/assets/citadel_kit.glb` | Paper Citadel biome tile/prop kit |
 | `assets/baku/citadel_env.js` | 179 | -> `web/assets/citadel_env.glb` | Paper Citadel backdrop kit: corner pier, wall bay, hinge pocket, viaduct arc, broken/mended Belfry |
 | `assets/baku/hall4_env.js` | 161 | -> `web/assets/hall4_env.glb` | Reverse Hall 4 backdrop kit: loom corner/bay, seam pocket, vault rib arc, counterweight, Belfry roots |
+| `assets/baku/tide_env.js` | 208 | -> `web/assets/tide_env.glb` | Shoals / Hall 1 & 5 backdrop kit: breakwater corner, seawall bay, sluice pocket, aqueduct arc, buoy weir, broken/mended Lighthouse |
+| `assets/baku/canyon_env.js` | 204 | -> `web/assets/canyon_env.glb` | Prism Canyons / Hall 2 & 6 backdrop kit: mesa corner, truss bay, collimator pocket, canyon ring arc, astrolabe ring, broken/mended Prism Spire |
+| `assets/baku/mirror_env.js` | 201 | -> `web/assets/mirror_env.glb` | Mirror Archipelago / Hall 3 backdrop kit: atoll corner, basalt bay, silver pocket, colonnade arc, reflector dish, broken/mended Mirror Crown |
+| `assets/baku/cairn_env.js` | 199 | -> `web/assets/cairn_env.glb` | Confluence Cairn backdrop kit: cairn corner, runnel bay, stone pocket, valley terrace arc, stacked cairn, broken/mended far Cairn |
+| `assets/baku/spine_env.js` | 213 | -> `web/assets/spine_env.glb` | Reverse Hall 7 & 8 backdrop kit: binding corner, vellum bay, stitch pocket, folio wing arc, stitch pin, open/mended Spine Beacon |
 | `assets/baku/canyon_kit.js` | 83 | -> `web/assets/canyon_kit.glb` | Prism Canyons biome tile/prop kit |
 | `assets/baku/archipelago_kit.js` | 109 | -> `web/assets/archipelago_kit.glb` | Mirror Archipelago biome tile/prop kit |
 | `assets/baku/shoals_kit.js` | 87 | -> `web/assets/shoals_kit.glb` | Tiderunner Shoals biome tile/prop kit |
@@ -195,4 +200,4 @@
 | Story Machine micro-moments, Journal & Conches | `web/story.js` (`StoryMachine`, `SPEAKERS`), `web/journal_folded.js` (`LETTERS`, `SIGHTS`, `fillJournal`), `web/folded.js` (`story` wiring), `core/torus_api.blood` (`torus_hear`) |
 | Web Audio mix & foley | `web/audio.js` (`Foley`, `Soundscape`, `Meadow`, `playFolded`, `playEvents`, `playPageTurn`, `playBeamStrike`, `playSpeakerChime`) |
 | Studio (`studio.html`) & Classic (`classic.html`) | Studio: `web/studio.html`, `web/studio.js`, `web/draft.js`, `web/studio_icons.js`, `web/referee.js`; Classic: `web/classic.html`, `web/main.js`, `web/gl_renderer.js`, `web/gl_scene.js`, `web/gl_atlas.js`, `core/api.blood` |
-| Cache-bust query versions (`?v=...`) | `web/index.html` & `web/studio.html` (importmap + entry script `?v=57`, propagated via `new URL(import.meta.url).search` to `.glb`, `.foldpack`, `referee.js`); `web/classic.html` (`?v=29`, propagated to `.glb`); `cardbound.wasm` uses `{ cache: "no-store" }` |
+| Cache-bust query versions (`?v=...`) | `web/index.html` & `web/studio.html` (importmap + entry script `?v=58`, propagated via `new URL(import.meta.url).search` to `.glb`, `.foldpack`, `referee.js`); `web/classic.html` (`?v=29`, propagated to `.glb`); `cardbound.wasm` uses `{ cache: "no-store" }` |

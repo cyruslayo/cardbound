@@ -187,7 +187,9 @@ async function start() {
   /** Lightweight envContext for the living diorama, straight from the already-loaded torus state (the room's biome is filled in by the renderer). */
   function envFor(slot) {
     const here = [world.state[0], world.state[1]];
-    return { ...world.envContext(here), sheet: slot >= 0 ? sheetOfRoom(slot) : 0, roomSlot: slot };
+    const sheet = slot >= 0 ? sheetOfRoom(slot) : 0;
+    const solved = slot >= 93 && slot <= 98 ? Object.keys(save.best).filter((id) => Number(id) >= 93 && Number(id) <= 98).length : 0;
+    return { ...world.envContext(here, { sheet, slot, solved }), sheet, roomSlot: slot };
   }
   const liveSlot = () => { const state = readState(), id = state?.[12]; return id >= 0 && id < GUESTS ? Math.round(id) : -1; };
 

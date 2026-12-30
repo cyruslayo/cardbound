@@ -42,7 +42,7 @@ export const SUNK = -0.56, BOULDER_TOP = 0.08, ROCK = -0.27, ROCK_TOP = 0.01, RA
 /** Where the middle of a mirror's pane is, which way it faces, and how small the world in it looks. */
 export const PANE = [0.235, 0.43, 0], PANE_FACES = [0.868, 0.497, 0], IN_GLASS = 0.36;
 
-export const FOLDED_MODELS = ["cartographer", "mason", "wraith", "citadel_kit", "canyon_kit", "arch_kit", "archipelago_kit", "shoals_kit", "secret_obelisk", "citadel_env", "hall4_env"];
+export const FOLDED_MODELS = ["cartographer", "mason", "wraith", "citadel_kit", "canyon_kit", "arch_kit", "archipelago_kit", "shoals_kit", "secret_obelisk", "citadel_env", "hall4_env", "tide_env", "canyon_env", "mirror_env", "cairn_env", "spine_env"];
 
 /** Per-biome water & sky atmosphere tints (Citadel, Prism Canyons, Mirror Archipelago, Tiderunner Shoals). */
 export const BIOME_WATER = [[1.0, 1.0, 1.0], [0.96, 1.08, 0.92], [0.92, 1.12, 1.08], [0.76, 0.86, 1.04]];
@@ -63,8 +63,8 @@ function packArticulated(model, nodeNames) {
   return { floats, ranges };
 }
 
-/** Appends a part's triangles to a merged float buffer, with its model transform applied and its colour baked with `tint`. */
-function mergePart(out, part, model, tint) {
+/** Appends a part's triangles to a merged float buffer, with its model transform applied and its colour baked with `tint`. A `landmark` part is flagged (negative roughness) so the instanced shader sinks and dims it in Overhead. */
+function mergePart(out, part, model, tint, landmark = false) {
   const f = part.floats, m = model;
   const s0 = m[0] * m[0] + m[1] * m[1] + m[2] * m[2] || 1, s1 = m[4] * m[4] + m[5] * m[5] + m[6] * m[6] || 1, s2 = m[8] * m[8] + m[9] * m[9] + m[10] * m[10] || 1;
   for (let i = 0; i < f.length; i += STRIDE) {
@@ -73,7 +73,7 @@ function mergePart(out, part, model, tint) {
     const len = Math.hypot(nx, ny, nz) || 1;
     out.push(
       m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14],
-      nx / len, ny / len, nz / len, f[i + 6], f[i + 7], f[i + 8] * tint[0], f[i + 9] * tint[1], f[i + 10] * tint[2], f[i + 11], f[i + 12],
+      nx / len, ny / len, nz / len, landmark ? -1 : f[i + 6], f[i + 7], f[i + 8] * tint[0], f[i + 9] * tint[1], f[i + 10] * tint[2], f[i + 11], f[i + 12],
     );
   }
 }
@@ -106,7 +106,41 @@ export function readFoldedParts(models) {
     ...take("arch_kit", ["door_posts", "door_leaf", "umbra_posts", "umbra_leaf"]),
     ...take("citadel_env", ["corner_pier", "wall_bay", "hinge_pocket", "viaduct_arc", "belfry_far_broken", "belfry_far_mended"], "cenv_"),
     ...take("hall4_env", ["loom_corner", "loom_bay", "seam_pocket", "vault_rib_arc", "counterweight", "belfry_roots"], "henv_"),
+    ...take("tide_env", ["breakwater_corner", "seawall_bay", "sluice_pocket", "aqueduct_arc", "buoy_weir", "lighthouse_broken", "lighthouse_mended"], "tenv_"),
+    ...take("canyon_env", ["mesa_corner", "truss_bay", "collimator_pocket", "canyon_ring_arc", "astrolabe_ring", "spire_broken", "spire_mended"], "cyenv_"),
+    ...take("mirror_env", ["atoll_corner", "basalt_bay", "silver_pocket", "colonnade_arc", "reflector_dish", "arch_crown_broken", "arch_crown_mended"], "menv_"),
+    ...take("cairn_env", ["cairn_corner", "runnel_bay", "stone_pocket", "valley_terrace_arc", "stacked_cairn", "cairn_far_broken", "cairn_far_mended"], "kenv_"),
+    ...take("spine_env", ["binding_corner", "vellum_bay", "stitch_pocket", "folio_wing_arc", "stitch_pin", "spine_beacon_open", "spine_beacon_mended"], "senv_"),
   ]);
+}
+
+/** Living-diorama backdrop kits: authored Baku nodes and per-sheet palettes for every region and Reverse Hall. */
+const DIORAMA_KITS = {
+  citadel: { corner: "cenv_corner_pier", bay: "cenv_wall_bay", pocket: "cenv_hinge_pocket", arc: "cenv_viaduct_arc", broken: "cenv_belfry_far_broken", mended: "cenv_belfry_far_mended", accent: null, scale: 0.62, brokenH: 6.006, mendedH: 7.86 },
+  hall4: { corner: "henv_loom_corner", bay: "henv_loom_bay", pocket: "henv_seam_pocket", arc: "henv_vault_rib_arc", broken: "henv_belfry_roots", mended: "henv_belfry_roots", accent: "henv_counterweight", scale: 0.84, brokenH: 5.8, mendedH: 5.8 },
+  tide: { corner: "tenv_breakwater_corner", bay: "tenv_seawall_bay", pocket: "tenv_sluice_pocket", arc: "tenv_aqueduct_arc", broken: "tenv_lighthouse_broken", mended: "tenv_lighthouse_mended", accent: "tenv_buoy_weir", scale: 0.74, brokenH: 4.2808, mendedH: 7.16 },
+  canyon: { corner: "cyenv_mesa_corner", bay: "cyenv_truss_bay", pocket: "cyenv_collimator_pocket", arc: "cyenv_canyon_ring_arc", broken: "cyenv_spire_broken", mended: "cyenv_spire_mended", accent: "cyenv_astrolabe_ring", scale: 0.75, brokenH: 4.6237, mendedH: 6.94 },
+  mirror: { corner: "menv_atoll_corner", bay: "menv_basalt_bay", pocket: "menv_silver_pocket", arc: "menv_colonnade_arc", broken: "menv_arch_crown_broken", mended: "menv_arch_crown_mended", accent: "menv_reflector_dish", scale: 1.12, brokenH: 3.9452, mendedH: 4.26 },
+  cairn: { corner: "kenv_cairn_corner", bay: "kenv_runnel_bay", pocket: "kenv_stone_pocket", arc: "kenv_valley_terrace_arc", broken: "kenv_cairn_far_broken", mended: "kenv_cairn_far_mended", accent: "kenv_stacked_cairn", scale: 0.84, brokenH: 4.036, mendedH: 6.06 },
+  spine: { corner: "senv_binding_corner", bay: "senv_vellum_bay", pocket: "senv_stitch_pocket", arc: "senv_folio_wing_arc", broken: "senv_spine_beacon_open", mended: "senv_spine_beacon_mended", accent: "senv_stitch_pin", scale: 0.82, brokenH: 2.9172, mendedH: 6.08 },
+};
+
+/** Tints for the instanced backdrop: sunlit Obverse vs dark Reverse palettes. */
+function dioramaPalette(kind, sheet) {
+  const reverse = sheet === 1;
+  if (kind === "citadel") return { baseY: -3.2, arcY: -3.2, neutral: [0.31, 0.30, 0.285], corner: [0.36, 0.345, 0.32], pocketA: [0.52, 0.36, 0.16], pocketB: [0.27, 0.32, 0.47], arc: [0.34, 0.33, 0.31], landmark: [0.46, 0.43, 0.38], accentY: -2.6, accent: WHITE };
+  if (kind === "hall4") return { baseY: -3.2, arcY: -3.4, neutral: [0.82, 0.83, 0.92], corner: [0.86, 0.87, 0.96], pocketA: [1.08, 0.84, 0.48], pocketB: [0.64, 0.76, 1.08], arc: [0.82, 0.82, 0.90], landmark: [0.86, 0.88, 1.00], accentY: -2.45, accent: [0.88, 0.80, 0.72] };
+  if (kind === "tide") return reverse
+    ? { baseY: -3.2, arcY: -3.2, neutral: [0.34, 0.38, 0.48], corner: [0.38, 0.43, 0.54], pocketA: [0.62, 0.44, 0.22], pocketB: [0.24, 0.38, 0.62], arc: [0.28, 0.33, 0.44], landmark: [0.48, 0.56, 0.72], accentY: -2.6, accent: [0.46, 0.58, 0.68] }
+    : { baseY: -3.2, arcY: -3.2, neutral: [0.44, 0.52, 0.50], corner: [0.48, 0.57, 0.54], pocketA: [0.62, 0.46, 0.22], pocketB: [0.30, 0.48, 0.58], arc: [0.36, 0.45, 0.45], landmark: [0.72, 0.84, 0.80], accentY: -2.6, accent: [0.62, 0.80, 0.78] };
+  if (kind === "canyon") return reverse
+    ? { baseY: -3.2, arcY: -3.2, neutral: [0.30, 0.27, 0.30], corner: [0.32, 0.29, 0.33], pocketA: [0.62, 0.42, 0.16], pocketB: [0.26, 0.30, 0.46], arc: [0.26, 0.24, 0.30], landmark: [0.52, 0.42, 0.30], accentY: -2.6, accent: [0.58, 0.48, 0.32] }
+    : { baseY: -3.2, arcY: -3.2, neutral: [0.46, 0.40, 0.32], corner: [0.50, 0.44, 0.36], pocketA: [0.60, 0.44, 0.18], pocketB: [0.30, 0.36, 0.48], arc: [0.38, 0.34, 0.28], landmark: [0.66, 0.56, 0.40], accentY: -2.6, accent: [0.54, 0.48, 0.38] };
+  if (kind === "mirror") return reverse
+    ? { baseY: -3.2, arcY: -3.2, neutral: [0.30, 0.33, 0.44], corner: [0.34, 0.37, 0.50], pocketA: [0.56, 0.42, 0.28], pocketB: [0.30, 0.34, 0.62], arc: [0.28, 0.31, 0.46], landmark: [0.52, 0.56, 0.74], accentY: -2.6, accent: [0.50, 0.56, 0.76] }
+    : { baseY: -3.2, arcY: -3.2, neutral: [0.46, 0.48, 0.48], corner: [0.50, 0.52, 0.53], pocketA: [0.62, 0.50, 0.26], pocketB: [0.28, 0.40, 0.52], arc: [0.40, 0.43, 0.46], landmark: [0.72, 0.74, 0.74], accentY: -2.6, accent: [0.58, 0.64, 0.70] };
+  if (kind === "cairn") return { baseY: -3.2, arcY: -3.2, neutral: [0.48, 0.44, 0.38], corner: [0.52, 0.48, 0.42], pocketA: [0.58, 0.44, 0.20], pocketB: [0.28, 0.42, 0.42], arc: [0.40, 0.37, 0.33], landmark: [0.68, 0.62, 0.50], accentY: -2.6, accent: [0.52, 0.50, 0.44] };
+  return { baseY: -3.2, arcY: -3.2, neutral: [0.78, 0.80, 0.96], corner: [0.84, 0.86, 1.02], pocketA: [1.08, 0.84, 0.50], pocketB: [0.58, 0.72, 1.12], arc: [0.76, 0.78, 0.96], landmark: [0.86, 0.88, 1.02], accentY: -2.55, accent: [0.92, 0.86, 0.72] };
 }
 
 /** Always the same number from 0 to 1 for the same place. */
@@ -924,7 +958,7 @@ class Stage {
         this.patches.push({ at: [to[0], BEAM_HIGH + 0.01, to[2]], size: 0.28, kind: 6, seed: i * 1.3, look: [tone[0] * 1.25 + 0.2, tone[1] * 1.25 + 0.2, tone[2] * 1.25 + 0.2, state[6] * 0.9] });
       }
     }
-    this.#poseBackdrop(state, ms, time, fold, foldB, foldState, beamSympathy);
+    this.#poseBackdrop(state, ms, time, fold, foldB, foldState, beamSympathy, shores);
     // The tip of a turning flap has to stay in sight.
     const x = island.width / 2, z = island.height / 2;
     this.corners = [-1, 1].flatMap((a) => [-1, 1].map((b) => [a * (x - 0.3), -0.7, b * (z - 0.15)]));
@@ -937,24 +971,98 @@ class Stage {
     this.mark = `${fold} ${foldB} ${foldState} ${Array.from(state.subarray(CAST, RAYS), (n) => n.toFixed(3)).join()} ${[...this.#open.values()].join()} ${this.#figures.map(({ facing }) => facing.toFixed(2))} ${this.#afloat.map((a) => (a && !a.raft ? a.high.toFixed(3) : ""))} ${giveA.toFixed(4)} ${giveB.toFixed(4)} ${this.#jolts.some(({ age, long }) => age < long) ? time.toFixed(3) : ""}`;
   }
 
-  /** Builds this frame's stage.backdrop instances: merged static collar + far landmark, instanced corners, arcs and counterweights. */
-  #poseBackdrop(state, ms, time, fold, foldB, foldState, beamSympathy) {
+  /** Builds this frame's stage.backdrop instances: merged static collar + far landmark, instanced corners, arcs, weights and accents. */
+  #poseBackdrop(state, ms, time, fold, foldB, foldState, beamSympathy, shores) {
     const plan = this.backdropPlan, out = this.backdrop;
     if (!plan?.kind) return;
     if (plan.merged) out.push({ mesh: plan.merged, model: identity(), tint: WHITE, glow: 0 });
     const pulse = beamSympathy ? 0.12 * (0.75 + 0.25 * Math.sin(time * 4.0)) : 0;
-    for (const corner of plan.corners) out.push({ mesh: plan.cornerMesh, model: corner.model, tint: corner.tint, glow: pulse });
-    if (plan.kind === "hall4") {
-      const want = foldState === 3 ? [1.12, 0.84, 0.62] : foldState === 4 ? [0.66, 0.78, 1.14] : [0.82, 0.82, 0.90];
-      const k = this.still ? 1 : 1 - Math.exp(-Math.max(ms, 1) / 180);
-      for (let i = 0; i < 3; i++) this.rimMood[i] += (want[i] - this.rimMood[i]) * k;
+    const ease = this.still ? 1 : 1 - Math.exp(-Math.max(ms, 1) / 180);
+    // Active beam colours (0 gold, 1 emerald, 2 violet, 3 crimson) for Hall 6 collimator corners and the Mirror dish.
+    const tone = [0, 0, 0, 0];
+    for (let i = 0; i < state[9]; i++) { const c = Math.round(state[RAYS + i * 6]); if (c >= 0 && c < 4 && state[6] > 0.01) tone[c] = 1; }
+    for (let i = 0; i < plan.corners.length; i++) {
+      const corner = plan.corners[i];
+      let tint = corner.tint, glow = pulse;
+      if (plan.beamCorners && tone[i]) {
+        const t = TONES[i], wave = 0.6 + 0.4 * Math.sin(time * 2.4 + i * 1.7);
+        tint = corner.tint.map((n, k) => n * (1 + 0.10 * tone[i]) + t[k] * 0.16 * tone[i] * wave);
+        glow = pulse + 0.08 * tone[i] * wave;
+      }
+      out.push({ mesh: plan.cornerMesh, model: corner.model, tint, glow });
     }
-    const arcTint = plan.kind === "hall4" ? this.rimMood : plan.arcTint;
-    for (const arc of plan.arcs) out.push({ mesh: plan.arcMesh, model: arc.model, tint: arcTint, glow: 0, midground: true });
+    // Eased arc tint: Hall 4 dual-order rim shift, or Hall 8 warm ivory-gold mending.
+    let want = plan.arcTint;
+    if (plan.kind === "hall4") want = foldState === 3 ? [1.12, 0.84, 0.62] : foldState === 4 ? [0.66, 0.78, 1.14] : [0.82, 0.82, 0.90];
+    else if (plan.mendMood) want = plan.mendMood();
+    if (want) {
+      if (!plan.mood) plan.mood = [...want];
+      for (let i = 0; i < 3; i++) plan.mood[i] += (want[i] - plan.mood[i]) * ease;
+      if (plan.kind === "hall4") this.rimMood = plan.mood;
+    }
+    const arcTint = plan.mood ?? plan.arcTint;
+    const arcGlow = plan.mendGlow ? plan.mendGlow() : 0;
+    const wingTilt = plan.hall8 ? 0.055 * (Math.sin(Math.PI * clamp(fold, 0, 1)) - Math.sin(Math.PI * clamp(foldB, 0, 1))) : 0;
+    for (let i = 0; i < plan.arcs.length; i++) {
+      const arc = plan.arcs[i];
+      const model = wingTilt ? multiply(translate(0, plan.arcY, 0), turn(arc.angle), nod(wingTilt * (i % 2 ? -1 : 1))) : arc.model;
+      out.push({ mesh: plan.arcMesh, model, tint: arcTint, glow: arcGlow, midground: true });
+    }
     const liftA = 0.65 * Math.sin(Math.PI * clamp(fold, 0, 1)), liftB = -0.65 * Math.sin(Math.PI * clamp(foldB, 0, 1));
     for (const weight of plan.weights) {
       const lift = weight.side === 1 ? liftA : liftB;
       out.push({ mesh: plan.weightMesh, model: lift ? multiply(translate(0, lift, 0), weight.model) : weight.model, tint: weight.tint, glow: 0 });
+    }
+    if (plan.accents.length) {
+      let bob = plan.bob ?? 0, weir = plan.weir ?? 0, ring = plan.ringActive ?? 0, dish = plan.dishTilt ?? 0;
+      if (plan.kind === "tide") {
+        // Buoy-weir bobs gently on a sailing raft or a dredged boulder; Hall 5 shifts its weir height with the dual fold order.
+        let moving = 0;
+        for (const a of this.#afloat) if (a?.dredged) moving = 1;
+        const count = state[11] | 0, prev = plan.prevProps ?? (plan.prevProps = []);
+        for (let i = 0; i < count; i++) {
+          const at = PROPS + i * 6, kind = Math.round(state[at]), col = state[at + 1], row = state[at + 2], was = prev[i];
+          if (was && (kind === RAFT || kind === BOULDER) && Math.hypot(col - was[0], row - was[1]) > 0.0015) moving = 1;
+          prev[i] = [col, row];
+        }
+        prev.length = count;
+        plan.bob = bob = bob + (moving - bob) * ease;
+        const wantWeir = plan.hall === 5 ? (foldState === 3 ? 0.28 : foldState === 4 ? -0.28 : 0) : 0;
+        plan.weir = weir = weir + (wantWeir - weir) * ease;
+      } else if (plan.kind === "canyon") {
+        // Astrolabe rings rotate subtly, faster when a gate unlocks (open gate or active Gold/Crimson ray).
+        let gate = 0;
+        for (const v of this.#open.values()) gate = Math.max(gate, v);
+        plan.ringActive = ring = ring + (Math.max(gate, beamSympathy ? 1 : 0) - ring) * ease;
+        plan.ringAngle = (plan.ringAngle ?? 0) + (this.still ? 0 : Math.max(ms, 0) / 1000) * (0.14 + 0.95 * ring);
+      } else if (plan.kind === "mirror") {
+        // Reflector dishes tilt subtly on a Violet launch or an active Echo.
+        const active = tone[2] > 0 || Boolean(shores && shores[6] === 2);
+        plan.dishTilt = dish = dish + ((active ? 0.24 : 0) - dish) * ease;
+      }
+      const pinned = plan.kind === "spine" && plan.hall7 ? clamp(plan.progress, 0, 6) / 6 : 0;
+      for (const a of plan.accents) {
+        let model, glow = 0;
+        if (plan.kind === "tide") {
+          const y = a.y + weir + Math.sin(time * 1.25 + a.phase) * 0.035 + bob * 0.15 * Math.sin(time * 3.4 + a.phase * 1.7);
+          model = multiply(translate(a.x, y, a.z), turn(a.phase * 0.6), roll(bob * 0.06 * Math.sin(time * 2.7 + a.phase)));
+          glow = 0.05 * bob;
+        } else if (plan.kind === "canyon") {
+          model = multiply(translate(a.x, a.y + Math.sin(time * 1.4 + a.phase) * 0.025, a.z), turn(a.phase + (plan.ringAngle ?? 0)));
+          glow = 0.07 * ring;
+        } else if (plan.kind === "mirror") {
+          model = multiply(translate(a.x, a.y, a.z), turn(a.phase * 0.5), nod(dish), roll(dish * 0.55 * Math.sin(a.phase)));
+          glow = 0.10 * (dish / 0.24);
+        } else if (plan.kind === "spine") {
+          // Hall 7 stitch pins tighten and glow per solved star; Hall 8 glows warm ivory-gold when the Atlas is mended.
+          const warm = plan.hall8 && plan.mended ? 1 : 0, sc = 1 + 0.03 * pinned, sy = 1 - 0.05 * pinned;
+          model = multiply(translate(a.x, a.y + Math.sin(time * 1.5 + a.phase) * 0.025 - 0.1 * pinned, a.z), turn(a.phase + 0.3), scale(sc, sy, sc));
+          glow = 0.12 * pinned + warm * 0.08 * (0.8 + 0.2 * Math.sin(time * 2.6));
+        } else {
+          model = multiply(translate(a.x, a.y, a.z), turn(a.phase));
+        }
+        out.push({ mesh: plan.accentMesh, model, tint: a.tint, glow });
+      }
     }
   }
 
@@ -1325,7 +1433,7 @@ export class FoldedRenderer {
     }
     const island = new Island(room, this.corners, (builder) => this.#upload(builder), keep);
     this.stage.settle(island, keep);
-    const base = { sheet: room.sheet ?? 0, biome: room.biome ?? island.biome ?? 0, roomSlot: room.slot ?? 0, freedHalls: 0, belfryAngle: -2.1, belfryDist: 0.4, dawnMended: false };
+    const base = { sheet: room.sheet ?? 0, biome: room.biome ?? island.biome ?? 0, roomSlot: room.slot ?? 0, freedHalls: 0, angle: -2.1, dist: 0.4, mended: false, solved: 0, landmarks: null, belfryAngle: -2.1, belfryDist: 0.4, dawnMended: false };
     if (envContext) this.envContext = { ...base, ...envContext, biome: room.biome ?? envContext.biome ?? island.biome ?? 0 };
     else this.envContext = { ...base, biome: room.biome ?? island.biome ?? 0 };
     this.stage.envContext = this.envContext;
@@ -1649,18 +1757,45 @@ export class FoldedRenderer {
   }
 
   /**
-   * Plans the living diorama backdrop for the active region only: Paper Citadel (Obverse, biome 0) or Reverse Hall 4 (slots 75..80).
-   * Static collar bays, hinge/seam pockets and the far Belfry are baked into one merged mesh, while corner piers, the three
-   * 120-degree midground arcs and the hanging counterweights stay instanced. Nothing is placed inside [-hx,+hx] x [-hz,+hz].
+   * Plans the living diorama backdrop for every region: all 105 shrines resolve to one of seven Baku kits (Obverse biomes + the
+   * Confluence Cairn stars, and Reverse Halls 1-8). Static collar bays, pockets and the distant landmark (projected onto the visible
+   * upper-back horizon arc [-148deg, -32deg] around -Z at a frustum-aware radius) are merged into one mesh, while corner piers,
+   * three 120-degree midground arcs and the kit's accent stay instanced. Nothing is placed inside [-hx,+hx] x [-hz,+hz]; CV skips
+   * its accent draw so it keeps +3 backdrop draws.
    */
   #planBackdrop(island, env) {
     this.#dropBackdropMesh();
-    const parts = this.#parts, plan = { kind: null, merged: null, corners: [], arcs: [], weights: [] };
+    const parts = this.#parts, plan = {
+      kind: null, merged: null, corners: [], arcs: [], weights: [], accents: [], arcTint: null, mood: null, arcY: -3.2,
+      hall: 0, mended: false, progress: 0, hall7: false, hall8: false, beamCorners: false,
+    };
     this.stage.backdropPlan = plan;
     const slot = Math.round(env?.roomSlot ?? -1);
-    const hall4 = Boolean(env) && slot >= 75 && slot <= 80;
-    const citadel = Boolean(env) && !hall4 && env.sheet === 0 && env.biome === 0 && slot >= 0 && slot < 512;
-    if (!hall4 && !citadel) return;
+    const sheet = env?.sheet === 1 ? 1 : 0;
+    const biome = (env?.biome ?? island.biome ?? 0) & 3;
+    const hall = sheet === 1 && slot >= 57 && slot <= 104 ? Math.floor((slot - 57) / 6) + 1 : 0;
+    let kind = null;
+    if (hall) kind = ["tide", "canyon", "mirror", "hall4", "tide", "canyon", "spine", "spine"][hall - 1];
+    else if (sheet === 0) kind = slot >= 51 && slot <= 56 ? "cairn" : ["citadel", "canyon", "mirror", "tide"][biome];
+    const K = DIORAMA_KITS[kind];
+    if (!K) return;
+    const cornerMesh = parts[K.corner], bay = parts[K.bay], pocket = parts[K.pocket], arcMesh = parts[K.arc];
+    if (!cornerMesh || !bay || !pocket || !arcMesh) return;
+    const pal = dioramaPalette(kind, sheet);
+    plan.kind = kind; plan.sheet = sheet; plan.hall = hall; plan.arcTint = pal.arc; plan.arcY = pal.arcY;
+    const bit = hall ? 1 << (hall - 1) : kind === "citadel" ? 8 : kind === "tide" ? 1 : kind === "canyon" ? 2 : kind === "mirror" ? 4 : 32;
+    const lmKey = hall ? ["shoals", "canyon", "mirror", "belfry", "mason", "cairn", "spine7", "spine8"][hall - 1] : kind === "citadel" ? "belfry" : kind === "tide" ? "shoals" : kind;
+    const lm = env?.landmarks?.[lmKey] ?? { angle: env?.angle ?? -2.1, dist: env?.dist ?? 0.4, mended: env?.mended ?? (((env?.freedHalls ?? 0) & bit) !== 0), solved: env?.solved ?? 0 };
+    const mended = Boolean(lm.mended);
+    plan.mended = mended;
+    plan.progress = Number(lm.solved ?? (lmKey === "spine7" ? env?.solved : 0) ?? 0);
+    plan.hall7 = kind === "spine" && hall === 7;
+    plan.hall8 = kind === "spine" && hall === 8;
+    plan.beamCorners = kind === "canyon" && hall === 6;
+    if (plan.hall8) {
+      plan.mendMood = () => (mended ? [1.14, 1.02, 0.80] : [0.76, 0.78, 0.96]);
+      plan.mendGlow = () => (mended ? 0.06 : 0);
+    }
     const hx = island.width / 2, hz = island.height / 2, merged = [];
     const EDGE = { 1: "W", 2: "E", 3: "N", 4: "S" };
     const edgeA = EDGE[island.foldMode] ?? null, edgeB = EDGE[island.foldBMode] ?? null;
@@ -1670,25 +1805,12 @@ export class FoldedRenderer {
       E: { rot: Math.PI / 2, cx: hx + 0.83, cz: 0, tx: 0, tz: 1, span: island.height + 1.1 },
       W: { rot: -Math.PI / 2, cx: -(hx + 0.83), cz: 0, tx: 0, tz: -1, span: island.height + 1.1 },
     };
-    const pal = hall4 ? {
-      baseY: -3.2, cornerMesh: parts.henv_loom_corner, bay: parts.henv_loom_bay, pocket: parts.henv_seam_pocket,
-      arcMesh: parts.henv_vault_rib_arc, arcY: -3.4, arcTint: null,
-      neutral: [0.82, 0.83, 0.92], corner: [0.86, 0.87, 0.96],
-      pocketA: [1.08, 0.84, 0.48], pocketB: [0.64, 0.76, 1.08], belfry: [0.86, 0.88, 1.00],
-      rootsAnchorY: 3.4, weightMesh: parts.henv_counterweight, weightY: -2.45, weight: [0.88, 0.80, 0.72],
-    } : {
-      baseY: -3.2, cornerMesh: parts.cenv_corner_pier, bay: parts.cenv_wall_bay, pocket: parts.cenv_hinge_pocket,
-      arcMesh: parts.cenv_viaduct_arc, arcY: -3.2, arcTint: [0.34, 0.33, 0.31],
-      neutral: [0.31, 0.30, 0.285], corner: [0.36, 0.345, 0.32],
-      pocketA: [0.52, 0.36, 0.16], pocketB: [0.27, 0.32, 0.47], belfry: [0.46, 0.43, 0.38],
-      weightMesh: null, weightY: 0, weight: WHITE,
-    };
     const bakeEdge = (name, isPocket, tint) => {
       const e = edges[name], n = Math.max(2, Math.round(e.span / 2.0)), unit = e.span / n, tangentScale = unit / 2.0;
       for (let k = 0; k < n; k++) {
         const s = (k - (n - 1) / 2) * unit;
         const model = multiply(translate(e.cx + e.tx * s, pal.baseY, e.cz + e.tz * s), turn(e.rot), scale(tangentScale, 1, 1));
-        mergePart(merged, isPocket ? pal.pocket : pal.bay, model, tint);
+        mergePart(merged, isPocket ? pocket : bay, model, tint);
       }
     };
     for (const name of ["N", "S", "E", "W"]) {
@@ -1699,18 +1821,29 @@ export class FoldedRenderer {
     for (const [sx, sz] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
       plan.corners.push({ model: multiply(translate(sx * (hx + 1.15), pal.baseY, sz * (hz + 1.15)), turn(Math.atan2(sz, sx))), tint: pal.corner });
     }
-    plan.cornerMesh = pal.cornerMesh;
-    plan.arcMesh = pal.arcMesh;
-    plan.arcTint = pal.arcTint;
+    plan.cornerMesh = cornerMesh;
+    plan.arcMesh = arcMesh;
     const theta0 = ((slot * 0.71 + 0.37) % (Math.PI * 2)) + 0.12;
-    for (let k = 0; k < 3; k++) plan.arcs.push({ model: multiply(translate(0, pal.arcY, 0), turn(theta0 + k * Math.PI * 2 / 3)) });
-    // Compass-oriented distant landmark baked into the merged static mesh.
-    const ang = env.belfryAngle ?? -2.1, dist = 22 + (env.belfryDist ?? 0.4) * 10;
-    if (hall4) {
-      mergePart(merged, parts.henv_belfry_roots, multiply(translate(Math.cos(ang) * dist, pal.rootsAnchorY, Math.sin(ang) * dist), turn(ang), nod(Math.PI)), pal.belfry);
-    } else {
-      const belfry = (env.freedHalls & 8) !== 0 ? parts.cenv_belfry_far_mended : parts.cenv_belfry_far_broken;
-      mergePart(merged, belfry, multiply(translate(Math.cos(ang) * dist, -6.0, Math.sin(ang) * dist), turn(ang)), pal.belfry);
+    for (let k = 0; k < 3; k++) {
+      const angle = theta0 + k * Math.PI * 2 / 3;
+      plan.arcs.push({ angle, model: multiply(translate(0, pal.arcY, 0), turn(angle)) });
+    }
+    // Distant mending landmark: frustum-aware radius just outside the collar corners (scaled by toroidal distance) and the toroidal
+    // bearing projected onto the upper-back horizon arc [-148deg, -32deg] around -Z (East stays right, West stays left). Its crown is
+    // anchored at y = -0.9 (clear of the haze) so the silhouette sits visibly in the top corners of the default 47deg Diorama frame.
+    const lmAngle = lm.angle ?? -2.1, lmDist = clamp(lm.dist ?? 0.4, 0, 1);
+    const cornerR = Math.hypot(hx + 1.75, hz + 1.75);
+    const radius = cornerR + 0.3 + lmDist * 0.2 + 0.07 * Math.max(0, Math.max(hx, hz) - 3.5);
+    let delta = lmAngle + Math.PI / 2;
+    delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+    const span = 58 * Math.PI / 180, minArc = 22 * Math.PI / 180;
+    const arc = Math.sign(delta || 1) * clamp(Math.abs(delta) * 1.65, minArc, span);
+    const bearing = -Math.PI / 2 + arc;
+    const lmPart = parts[mended ? K.mended : K.broken];
+    if (lmPart) {
+      const lmTint = kind === "hall4" && mended ? [1.02, 0.95, 0.82] : pal.landmark;
+      const height = (mended ? K.mendedH : K.brokenH) * K.scale;
+      mergePart(merged, lmPart, multiply(translate(Math.cos(bearing) * radius, -0.9 - height, Math.sin(bearing) * radius), turn(bearing), scale(K.scale, K.scale, K.scale)), lmTint, true);
     }
     if (merged.length) {
       const floats = new Float32Array(merged.length);
@@ -1719,19 +1852,31 @@ export class FoldedRenderer {
       this.#backdropMesh = mesh;
       plan.merged = mesh;
     }
-    if (hall4) {
-      plan.weightMesh = pal.weightMesh;
-      for (const [edge, side] of [[edgeA, 1], [edgeB, 2]]) {
-        if (!edge) continue;
-        const e = edges[edge], ox = Math.sign(e.cx), oz = Math.sign(e.cz), n = Math.max(2, Math.round(e.span / 2.0)), unit = e.span / n;
-        for (const along of [-1, 1]) {
-          const s = along * unit * 0.9;
-          const px = e.cx + e.tx * s + ox * 0.63, pz = e.cz + e.tz * s + oz * 0.63;
-          plan.weights.push({ model: multiply(translate(px, pal.weightY, pz), turn(e.rot)), tint: pal.weight, side });
+    // Accent kit piece: hanging counterweights for Hall 4, or four instanced bobbing/rotating/tilting/tightening accents for the new kits.
+    const accentMesh = K.accent ? parts[K.accent] : null;
+    if (accentMesh) {
+      plan.accentMesh = accentMesh;
+      if (kind === "hall4") {
+        plan.weightMesh = accentMesh;
+        for (const [edge, side] of [[edgeA, 1], [edgeB, 2]]) {
+          if (!edge) continue;
+          const e = edges[edge], ox = Math.sign(e.cx), oz = Math.sign(e.cz), n = Math.max(2, Math.round(e.span / 2.0)), unit = e.span / n;
+          for (const along of [-1, 1]) {
+            const s = along * unit * 0.9;
+            const px = e.cx + e.tx * s + ox * 0.63, pz = e.cz + e.tz * s + oz * 0.63;
+            plan.weights.push({ model: multiply(translate(px, pal.accentY, pz), turn(e.rot)), tint: pal.accent, side });
+          }
+        }
+      } else if (!(kind === "spine" && slot === 104)) {
+        // CV (*The Folded Atlas*, slot 104) skips the separate stitch_pin draw to stay at +3 backdrop draws.
+        const diagonal = kind === "canyon" || kind === "mirror" || kind === "cairn";
+        const spots = diagonal ? [[1, 1], [-1, 1], [-1, -1], [1, -1]] : [[0, 1], [0, -1], [1, 0], [-1, 0]];
+        for (let i = 0; i < 4; i++) {
+          const [sx, sz] = spots[i];
+          plan.accents.push({ x: sx * (hx + 2.6), z: sz * (hz + 2.6), y: pal.accentY, phase: i * (diagonal ? Math.PI / 2 : 1.7) + 0.4 + ((slot * 0.37) % 1) * 1.6, tint: pal.accent });
         }
       }
     }
-    plan.kind = hall4 ? "hall4" : "citadel";
   }
 
   /** Draws stage.backdrop once in the main opaque pass, before SKY. Mirrors, shadows and corners never see it. */
@@ -1761,6 +1906,7 @@ export class FoldedRenderer {
     gl.uniform1i(at.uNoise, 1);
     gl.uniform1i(at.uCells, CELLS);
     gl.uniform1f(at.uTime, time);
+    gl.uniform1f(at.uOverhead, overhead);
     // Every backdrop mesh is closed with outward-facing normals: cull back faces so the collar/arcs do not shade twice.
     gl.enable(gl.CULL_FACE);
     for (const [mesh, instances] of groups) {

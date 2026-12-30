@@ -65,6 +65,7 @@ layout(location = 5) in mat4 aInstanceModel;
 layout(location = 9) in vec4 aInstanceTintGlow;
 #endif
 uniform mat4 uView, uModel, uLight;
+uniform float uOverhead;   // instanced backdrop only: smoothstep(62deg, 82deg, camera.pitch)
 out vec3 vWorld, vNormal, vColour;
 out vec3 vShadow;
 out vec2 vPlace;
@@ -75,16 +76,21 @@ out float vInstGlow;
 void main() {
 #ifdef INSTANCED
   mat4 placing = aInstanceModel;
+  // Distant landmark vertices are flagged with a negative roughness (aPlace.x < 0): they sink into the mist and dim as the camera rises.
+  float landmark = step(aPlace.x, -0.5);
 #else
   mat4 placing = uModel;
 #endif
   vec4 world = placing * vec4(aPosition, 1.0);
+#ifdef INSTANCED
+  world.y -= 3.4 * uOverhead * landmark;
+#endif
   vec3 stretch = vec3(dot(placing[0], placing[0]), dot(placing[1], placing[1]), dot(placing[2], placing[2]));
   vNormal = mat3(placing) * (aNormal / max(stretch, 1e-6));
   vWorld = world.xyz;
 #ifdef INSTANCED
-  vColour = aColour * aInstanceTintGlow.rgb;
-  vInstGlow = aInstanceTintGlow.a;
+  vColour = aColour * aInstanceTintGlow.rgb * mix(1.0, 0.42, uOverhead * landmark);
+  vInstGlow = aInstanceTintGlow.a * mix(1.0, 0.2, uOverhead * landmark);
 #else
   vColour = aColour;
 #endif
