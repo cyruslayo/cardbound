@@ -1,6 +1,6 @@
 // What only the overworld draws: the banks of cloud over what nobody has seen yet, and the glint of a star.
 
-import { HAZE, TO_DISPLAY } from "./gl_folded_shaders.js";
+import { HAZE, TO_DISPLAY, onTorusInstanced } from "./gl_folded_shaders.js";
 import { HEAD, NOISE } from "./gl_shaders.js";
 
 /** How high the banks reach, and how deep they go. */
@@ -147,6 +147,71 @@ void main() {
   #endif
 }`,
 };
+
+// Far overworld vistas: the same packed vertex layout as DAY_SOLID, drawn in one instanced call per piece with
+// back-face culling, radial uHaze mist and the vertical under-island fade. No shadow-map, metal or beam fetches.
+const VISTA_SOURCE = {
+  vertex: `${HEAD}
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aPlace;
+layout(location = 3) in vec3 aColour;
+layout(location = 4) in vec2 aSurface;
+#ifdef INSTANCED
+layout(location = 5) in mat4 aInstanceModel;
+layout(location = 9) in vec4 aInstanceTintGlow;
+#endif
+uniform mat4 uView;
+out vec3 vWorld, vNormal, vColour;
+out vec2 vPlace;
+flat out vec2 vSurface;
+out float vInstGlow;
+void main() {
+#ifdef INSTANCED
+  mat4 placing = aInstanceModel;
+#else
+  mat4 placing = mat4(1.0);
+#endif
+  vec4 world = placing * vec4(aPosition, 1.0);
+  vec3 stretch = vec3(dot(placing[0], placing[0]), dot(placing[1], placing[1]), dot(placing[2], placing[2]));
+  vNormal = mat3(placing) * (aNormal / max(stretch, 1e-6));
+  vWorld = world.xyz;
+#ifdef INSTANCED
+  vColour = aColour * aInstanceTintGlow.rgb;
+  vInstGlow = aInstanceTintGlow.a;
+#else
+  vColour = aColour;
+  vInstGlow = 0.0;
+#endif
+  vPlace = aPlace;
+  vSurface = aSurface;
+  gl_Position = uView * world;
+}`,
+  fragment: `${HEAD}
+in vec3 vWorld, vNormal, vColour;
+in vec2 vPlace;
+flat in vec2 vSurface;
+in float vInstGlow;
+uniform vec3 uEye, uToLight;
+uniform float uSheet;
+out vec4 outColour;
+${HAZE}${TO_DISPLAY}
+void main() {
+  vec3 n = normalize(vNormal);
+  vec3 albedo = vColour;
+  float glow = vSurface.y + vInstGlow;
+  vec3 sunColour = mix(vec3(1.04, 0.90, 0.72) * 1.44, vec3(0.84, 0.68, 0.56) * 0.78, uSheet);
+  vec3 fill = mix(mix(vec3(0.25, 0.25, 0.34), vec3(0.22, 0.36, 0.70), n.y * 0.5 + 0.5), mix(vec3(0.14, 0.12, 0.24), vec3(0.10, 0.14, 0.34), n.y * 0.5 + 0.5), uSheet);
+  fill += mix(vec3(0.16, 0.11, 0.06), vec3(0.24, 0.14, 0.05), uSheet) * (1.0 - abs(n.y));
+  vec3 colour = albedo * (sunColour * max(dot(n, uToLight), 0.0) + fill) + albedo * glow;
+  colour = mix(colour, mix(vec3(0.50, 0.66, 0.90), vec3(0.08, 0.10, 0.24), uSheet), smoothstep(-0.5, -4.2, vWorld.y) * 0.8);
+  vec3 toEye = uEye - vWorld;
+  float far = length(toEye);
+  colour = hazed(colour, toEye / max(far, 1e-4), far, uSheet);
+  outColour = vec4(toDisplay(colour), clamp(glow * 0.45, 0.0, 1.0));
+}`,
+};
+export const VISTA = onTorusInstanced(VISTA_SOURCE);
 
 export const COMPOSITE = {
   vertex: `${HEAD}
