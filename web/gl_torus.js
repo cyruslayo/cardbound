@@ -15,7 +15,7 @@ import { toCorners } from "./gl_gltf.js";
 import { Builder, STRIDE } from "./gl_meshes.js";
 import { apply, clamp, identity, invert, lookAt, mix, multiply, nod, normalize, orthographic, perspective, roll, scale, smooth, translate, turn } from "./gl_math.js";
 import { SHADOW } from "./gl_shaders.js";
-import { COMPOSITE, GLINT, VEIL } from "./gl_torus_shaders.js";
+import { COMPOSITE, GLINT, VEIL, VISTA } from "./gl_torus_shaders.js";
 
 // Codes from core/torus_world.blood.
 const CONCH = 16, GLYPH = 17, SPIRE = 18, OBELISK = 20, EYELET = 21;
@@ -61,12 +61,39 @@ export const MENDING_LANDMARKS = [
   { id: "confluence_cairn", land: -1, col: 3.0, row: 0.0, label: "Confluence Cairn" },
 ];
 
-export const TORUS_MODELS = ["torus_props", "sanctuary_pavilion", "atlas_props", "mending_props"];
+/** Far overworld vistas (sea stacks, arches, reefs, skiffs; abyssal ribs, chains, monoliths). */
+const VISTA_NAMES = ["sea_stack", "sea_arch", "reef_islet", "far_skiff", "abyssal_rib", "binding_chain", "folio_monolith"];
+const VISTA_OBVERSE = ["sea_stack", "sea_arch", "reef_islet", "far_skiff"], VISTA_REVERSE = ["abyssal_rib", "binding_chain", "folio_monolith"];
+/** Curated sparse counts per sheet (inside the Phase 14C ranges). */
+const VISTA_QUOTA = {
+  sea_stack: 18, sea_arch: 8, reef_islet: 14, far_skiff: 6,
+  abyssal_rib: 16, binding_chain: 10, folio_monolith: 8,
+};
+/** Subtle nearest-biome tints, per sheet (Citadel, Canyons, Archipelago, Shoals). */
+const VISTA_TINT = [
+  [[1.04, 1.00, 0.94], [1.09, 0.99, 0.87], [0.95, 1.03, 1.05], [0.99, 1.05, 0.97]],
+  [[1.02, 1.01, 1.06], [1.05, 0.99, 0.94], [0.96, 1.03, 1.08], [0.90, 0.94, 1.12]],
+];
+/** Every dynamic causeway path (Reverse Halls 1..8, Obverse star paths) kept clear by a 2-tile safe zone. */
+const VISTA_CAUSEWAYS = [
+  // Reverse Hall 7 (18, 10..5) and Hall 8 (14, 9..6), explicitly.
+  ...[5, 6, 7, 8, 9, 10].map((row) => [18, row]), ...[6, 7, 8, 9].map((row) => [14, row]),
+  // Reverse Halls 1..6 paths and shared spines.
+  [16, 6], [16, 7], [16, 8], [16, 9], [26, 7], [26, 8], [26, 9],
+  [5, 11], [5, 12], [6, 12], [7, 12], [8, 12], [9, 12], [10, 12], [11, 12], [12, 12],
+  [18, 12], [19, 12], [20, 12], [21, 12], [22, 12], [23, 12], [24, 12],
+  [17, 15], [17, 16], [17, 17], [17, 18], [17, 19], [18, 19],
+  // Obverse star-causeway spans.
+  [7, 6], [7, 7], [7, 8], [8, 15], [8, 16], [8, 17], [19, 19], [20, 19], [21, 19], [22, 19],
+];
+
+export const TORUS_MODELS = ["torus_props", "sanctuary_pavilion", "atlas_props", "mending_props", "torus_vistas"];
 export const readTorusParts = (models) => Object.fromEntries([
   ["sanctuary", toCorners(models.sanctuary_pavilion, ["sanctuary_pavilion"])],
   ...["spire", "needle", "pedestal", "bloom", "conch", "arch", "keystone"].map((name) => [name, toCorners(models.torus_props, [name])]),
   ...["foundry_anvil", "belfry_tower", "lighthouse", "confluence_cairn"].map((name) => [name, toCorners(models.atlas_props, [name])]),
   ...["mason_doorway", "doorway_lamp", "sewn_bridge", "bridge_thread", "shore_skiff"].map((name) => [name, toCorners(models.mending_props, [name])]),
+  ...VISTA_NAMES.map((name) => [name, toCorners(models.torus_vistas, [name])]),
 ]);
 
 const wrap = (n, size) => ((n % size) + size) % size;
@@ -227,8 +254,83 @@ function topOf({ floats }) {
   return sum.map((n) => n / (all || 1));
 }
 
+
+/** A deterministic 0..1 hash over a cell and salt for vista curation. */
+const vistaHash = (col, row, salt) => {
+  let h = Math.imul(col + 1, 0x9e3779b1) ^ Math.imul(row + 1, 0x85ebca77) ^ Math.imul(salt + 1, 0xc2b2ae3d);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+};
+
+/** Deterministic, sparse, safe-zone vista placements for one sheet: VOID or deep-water cells at Chebyshev >= 2 from land, stars, sanctuaries, conches and every causeway. */
+function buildVistas(world, sheetId) {
+  const { width, height, ground, biome } = world, area = width * height, blocked = new Uint8Array(area);
+  const block = (col, row) => { for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) blocked[wrap(row + dr, height) * width + wrap(col + dc, width)] = 1; };
+  for (let row = 0; row < height; row++) for (let col = 0; col < width; col++) {
+    const kind = ground[row * width + col];
+    if (kind !== VOID && kind !== WATER) block(col, row);
+  }
+  for (const star of world.stars) block(star.col, star.row);
+  for (const conch of world.conches) block(conch.col, conch.row);
+  for (const bridge of world.bridges) {
+    for (let k = 0; k < bridge.long; k++) block(bridge.col + SIDES[bridge.dir][0] * k, bridge.row + SIDES[bridge.dir][1] * k);
+    block(bridge.col, bridge.row); block(bridge.glyph.col, bridge.glyph.row);
+  }
+  for (const [col, row] of VISTA_CAUSEWAYS) block(col, row);
+
+  const candidates = [];
+  for (let row = 0; row < height; row++) for (let col = 0; col < width; col++) {
+    const cell = row * width + col, kind = ground[cell];
+    if (blocked[cell] || (kind !== VOID && kind !== WATER)) continue;
+    candidates.push({ col, row, kind, order: vistaHash(col, row, sheetId * 131 + 7) });
+  }
+  candidates.sort((a, b) => a.order - b.order || a.row - b.row || a.col - b.col);
+
+  const placements = Object.fromEntries(VISTA_NAMES.map((name) => [name, []]));
+  const used = new Uint8Array(area), spaced = new Uint8Array(area);
+  const mark = (col, row) => { for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) spaced[wrap(row + dr, height) * width + wrap(col + dc, width)] = 1; };
+  const add = (type, col, row, kind) => {
+    const cell = row * width + col, tint = VISTA_TINT[sheetId][biome[cell] & 3] ?? WHITE;
+    const h1 = vistaHash(col, row, sheetId * 197 + 11), h2 = vistaHash(col, row, sheetId * 197 + 23), h3 = vistaHash(col, row, sheetId * 197 + 37), h4 = vistaHash(col, row, sheetId * 197 + 53), h5 = vistaHash(col, row, sheetId * 197 + 71);
+    let sx, sy, y, height, radius, bob = 0;
+    if (type === "sea_stack") { sx = 0.62 + h4 * 0.16; sy = sx; y = LEVEL - 0.58; height = 2.3006 * sy; radius = 0.68 * sx + 0.08; }
+    else if (type === "sea_arch") { sx = 0.42 + h4 * 0.06; sy = sx; y = -1.30; height = 1.8820 * sy; radius = 1.769 * sx + 0.08; }
+    else if (type === "reef_islet") { sx = 0.42 + h4 * 0.06; sy = sx; y = -0.80; height = 0.9081 * sy; radius = 1.02 * sx + 0.08; }
+    else if (type === "far_skiff") { sx = 0.42 + h4 * 0.10; sy = sx; y = kind === WATER ? LEVEL + 0.012 : -0.72; height = 1.0604 * sy; radius = 0.83 * sx + 0.08; bob = 1; }
+    else if (type === "abyssal_rib") { sx = 0.92 + h4 * 0.20; sy = 7.9 / 4.260; y = -9.5; height = 7.9; radius = 1.10 * sx + 0.12; }
+    else if (type === "binding_chain") { sx = 0.84 + h4 * 0.20; sy = 7.9 / 2.9688; y = -9.5; height = 7.9; radius = 0.69 * sx + 0.10; }
+    else { sx = 0.88 + h4 * 0.22; sy = 8.7 / 4.260; y = -10.0; height = 8.7; radius = 0.77 * sx + 0.10; }
+    placements[type].push({
+      x: col + (h1 - 0.5) * 0.18, z: row + (h5 - 0.5) * 0.18, y, sx, sy,
+      rot: h2 * Math.PI * 2, phase: h3 * Math.PI * 2, bob,
+      r: tint[0], g: tint[1], b: tint[2], glow: type === "far_skiff" ? 0.03 : 0,
+      hx: radius, yc: y + height * 0.5, hy: height * 0.5 + 0.05,
+    });
+  };
+  const suites = sheetId === 0
+    ? [["sea_arch", VOID], ["reef_islet", VOID], ["far_skiff", WATER], ["sea_stack", null]]
+    : [["folio_monolith", null], ["abyssal_rib", null], ["binding_chain", null]];
+  const pick = (type, kind, spread) => {
+    for (const c of candidates) {
+      if (placements[type].length >= VISTA_QUOTA[type]) break;
+      if (kind !== null && c.kind !== kind) continue;
+      const cell = c.row * width + c.col;
+      if (used[cell] || (spread && spaced[cell])) continue;
+      used[cell] = 1;
+      if (spread) mark(c.col, c.row);
+      add(type, c.col, c.row, c.kind);
+    }
+  };
+  // First pass keeps every vista at least two tiles from the next; later passes relax only that display spacing, never the safe zone.
+  for (const [type, kind] of suites) pick(type, kind, 1);
+  for (const [type, kind] of suites) pick(type, kind, 0);
+  for (const [type] of suites) pick(type, null, 0);
+  return placements;
+}
+
 /** The meshes of a world, in squares. */
-function buildGlobe(world, parts, upload, summits = []) {
+function buildGlobe(world, parts, upload, summits = [], sheetId = 0) {
   const { width, height, floorAt } = world, high = raise(world, summits), biome = (col, row) => world.biome[world.at(col, row)], highAt = (col, row) => high[world.at(col, row)];
   const spans = new Set(), gates = [], squares = [];
   for (const { col, row, dir, long } of world.bridges) for (let k = 0; k < long; k++) spans.add(world.at(col + SIDES[dir][0] * k, row + SIDES[dir][1] * k));
@@ -468,7 +570,8 @@ function buildGlobe(world, parts, upload, summits = []) {
       waterField[at + 3] = Math.round((clamp(flowY, -1, 1) * 0.5 + 0.5) * 255);
     }
   }
-  return { world, high, highAt, gates, squares, decks, span, chart, waterField, fw, fh, spans };
+  const vistas = buildVistas(world, sheetId);
+  return { world, high, highAt, gates, squares, decks, span, chart, waterField, fw, fh, spans, vistas };
 }
 
 /** Follows the Cartographer over the endless map, rises until all of it is in sight, and comes down to a star. */
@@ -1264,6 +1367,48 @@ class InstancedQuads {
   }
 }
 
+/** Conservative world-AABB against the camera clip planes (view matrix, column-major). */
+function vistaInView(m, cx, cy, cz, hx, hy, hz) {
+  let nx = m[0] + m[3], ny = m[4] + m[7], nz = m[8] + m[11];
+  if (nx * cx + ny * cy + nz * cz + m[12] + m[15] + Math.abs(nx) * hx + Math.abs(ny) * hy + Math.abs(nz) * hz < 0) return false;
+  nx = m[3] - m[0]; ny = m[7] - m[4]; nz = m[11] - m[8];
+  if (nx * cx + ny * cy + nz * cz + m[15] - m[12] + Math.abs(nx) * hx + Math.abs(ny) * hy + Math.abs(nz) * hz < 0) return false;
+  nx = m[1] + m[3]; ny = m[5] + m[7]; nz = m[9] + m[11];
+  if (nx * cx + ny * cy + nz * cz + m[13] + m[15] + Math.abs(nx) * hx + Math.abs(ny) * hy + Math.abs(nz) * hz < 0) return false;
+  nx = m[3] - m[1]; ny = m[7] - m[5]; nz = m[11] - m[9];
+  if (nx * cx + ny * cy + nz * cz + m[15] - m[13] + Math.abs(nx) * hx + Math.abs(ny) * hy + Math.abs(nz) * hz < 0) return false;
+  nx = m[2] + m[3]; ny = m[6] + m[7]; nz = m[10] + m[11];
+  if (nx * cx + ny * cy + nz * cz + m[14] + m[15] + Math.abs(nx) * hx + Math.abs(ny) * hy + Math.abs(nz) * hz < 0) return false;
+  nx = m[3] - m[2]; ny = m[7] - m[6]; nz = m[11] - m[10];
+  if (nx * cx + ny * cy + nz * cz + m[15] - m[14] + Math.abs(nx) * hx + Math.abs(ny) * hy + Math.abs(nz) * hz < 0) return false;
+  return true;
+}
+
+/** One instanced vista piece: packed vertices re-bound with a mat4 model + vec4 tint/glow per instance (locations 5..9, divisor 1). */
+function makeVistaBatch(gl, corners, cap = 128) {
+  const packed = pack(gl, corners), vao = gl.createVertexArray(), inst = gl.createBuffer(), data = new Float32Array(cap * 20);
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, packed.buffer);
+  [[3, gl.FLOAT, false, 0], [3, gl.BYTE, true, 12], [2, gl.HALF_FLOAT, false, 16], [3, gl.HALF_FLOAT, false, 20], [2, gl.HALF_FLOAT, false, 26]].forEach(([size, type, norm, offset], i) => {
+    gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(i, size, type, norm, PACKED, offset);
+  });
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, packed.indices);
+  gl.bindBuffer(gl.ARRAY_BUFFER, inst);
+  gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
+  for (let k = 0; k < 4; k++) {
+    gl.enableVertexAttribArray(5 + k);
+    gl.vertexAttribPointer(5 + k, 4, gl.FLOAT, false, 80, k * 16);
+    gl.vertexAttribDivisor(5 + k, 1);
+  }
+  gl.enableVertexAttribArray(9);
+  gl.vertexAttribPointer(9, 4, gl.FLOAT, false, 80, 64);
+  gl.vertexAttribDivisor(9, 1);
+  gl.bindVertexArray(null);
+  gl.deleteVertexArray(packed.vao);
+  return { vao, buffer: packed.buffer, indices: packed.indices, count: packed.count, inst, data, cap, used: 0 };
+}
+
 export class TorusRenderer {
   #kit;
   #quads;
@@ -1273,6 +1418,7 @@ export class TorusRenderer {
   #waterField;
   #shadow;
   #cloud = null;
+  #vista = new Map();
   #lit = "";
   #light = identity();
   #parts;
@@ -1282,7 +1428,7 @@ export class TorusRenderer {
 
   /** `kit` is what the renderer of the rooms lends, and `parts` the corners of the overworld's own pieces. */
   constructor(kit, parts, world, summits) {
-    const { gl } = kit, own = Object.fromEntries(Object.entries(parts).map(([name, corners]) => [name, kit.upload(corners)]));
+    const { gl } = kit, vistaNames = new Set(VISTA_NAMES), own = Object.fromEntries(Object.entries(parts).filter(([name]) => !vistaNames.has(name)).map(([name, corners]) => [name, kit.upload(corners)]));
     this.#kit = kit;
     this.#parts = { corners: { ...kit.corners, ...parts }, meshes: { ...kit.parts, ...own } };
     this.solid = onTorus(DAY_SOLID);
@@ -1293,6 +1439,8 @@ export class TorusRenderer {
     this.ribbon = onTorusInstanced(RIBBON);
     this.glass = onTorus(GLASS);
     this.glint = onTorusInstanced(GLINT);
+    this.vista = VISTA;
+    for (const name of VISTA_NAMES) if (parts[name]) this.#vista.set(name, makeVistaBatch(gl, parts[name]));
     this.#quads = { patch: new InstancedQuads(gl), ribbon: new InstancedQuads(gl), glint: new InstancedQuads(gl) };
     this.composite = COMPOSITE;
     const stex = kit.texture(gl.DEPTH_COMPONENT24, TORUS_SHADOW_SIZE, TORUS_SHADOW_SIZE), sframe = gl.createFramebuffer();
@@ -1314,7 +1462,7 @@ export class TorusRenderer {
     let slot = this.#sheets.get(sheetId);
     if (!slot) {
       const { width, height } = world;
-      const globe = buildGlobe(world, this.#parts.corners, (builder) => pack(gl, builder), summits);
+      const globe = buildGlobe(world, this.#parts.corners, (builder) => pack(gl, builder), summits, sheetId);
       const stage = new TorusStage(globe, this.#parts.meshes);
       const chart = (format, filter) => {
         const texture = kit.texture(format, width, height, filter);
@@ -1416,7 +1564,7 @@ export class TorusRenderer {
     items.sort((a, b) => a.far - b.far);
     this.told = { squares: list.length, items: items.length };
 
-    let draws = 0, tris = 0;
+    let draws = 0, tris = 0, vistaDraws = 0, vistaTris = 0, vistaInstances = 0;
     const countDraw = (mode, count) => {
       draws++;
       if (mode === gl.TRIANGLES) tris += count / 3;
@@ -1509,6 +1657,55 @@ export class TorusRenderer {
         drawMesh(gl, square.sea);
         countDraw(gl.TRIANGLES, square.sea.count);
       }
+    }
+
+    // Far overworld vistas: back-face-culled instanced draws after terrain/water and before SKY and VEIL.
+    if (globe.vistas) {
+      use(program("vista torus", this.vista, crisp));
+      gl.enable(gl.CULL_FACE);
+      const mended = (stage.freedHalls & 128) !== 0, seam = (stage.freedHalls & 64) !== 0;
+      let mr = 1, mg = 1, mb = 1, glowAdd = 0;
+      if (stage.activeSheet === 0) {
+        if (mended) { mr = 1.15; mg = 1.05; mb = 0.87; glowAdd = 0.05; }
+      } else {
+        if (seam) { mr *= 1.11; mg *= 1.02; mb *= 0.88; glowAdd += 0.05; }
+        if (mended) { mr *= 1.05; mg *= 1.05; mb *= 1.02; glowAdd += 0.03; }
+      }
+      const tx = middle[0], tz = middle[1], R = 26, R2 = R * R;
+      for (let vi = 0; vi < VISTA_NAMES.length; vi++) {
+        const name = VISTA_NAMES[vi], batch = this.#vista.get(name), places = globe.vistas[name];
+        if (!batch || !places || !places.length) continue;
+        batch.used = 0;
+        const data = batch.data, cap = batch.cap;
+        for (let pi = 0; pi < places.length; pi++) {
+          const p = places[pi];
+          // One nearest wrapped copy around the camera target, culled beyond 26 tiles.
+          const dx = wrap(p.x - tx + world.width / 2, world.width) - world.width / 2;
+          const dz = wrap(p.z - tz + world.height / 2, world.height) - world.height / 2;
+          if (dx * dx + dz * dz > R2) continue;
+          const wx = tx + dx, wz = tz + dz;
+          let y = p.y, rot = p.rot;
+          if (p.bob) { y += Math.sin(time * 0.8 + p.phase) * 0.032; rot += Math.sin(time * 0.55 + p.phase) * 0.045; }
+          if (!vistaInView(view, wx, p.yc + (y - p.y), wz, p.hx, p.hy, p.hx)) continue;
+          if (batch.used >= cap) break;
+          const c = Math.cos(rot), s = Math.sin(rot), o = batch.used * 20;
+          data[o] = c * p.sx; data[o + 1] = 0; data[o + 2] = -s * p.sx; data[o + 3] = 0;
+          data[o + 4] = 0; data[o + 5] = p.sy; data[o + 6] = 0; data[o + 7] = 0;
+          data[o + 8] = s * p.sx; data[o + 9] = 0; data[o + 10] = c * p.sx; data[o + 11] = 0;
+          data[o + 12] = wx; data[o + 13] = y; data[o + 14] = wz; data[o + 15] = 1;
+          data[o + 16] = p.r * mr; data[o + 17] = p.g * mg; data[o + 18] = p.b * mb; data[o + 19] = p.glow + glowAdd;
+          batch.used++;
+        }
+        if (!batch.used) continue;
+        gl.bindVertexArray(batch.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, batch.inst);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, batch.used * 20);
+        gl.drawElementsInstanced(gl.TRIANGLES, batch.count, gl.UNSIGNED_INT, 0, batch.used);
+        draws++; vistaDraws++; vistaInstances += batch.used;
+        const nTris = (batch.count / 3) * batch.used;
+        tris += nTris; vistaTris += nTris;
+      }
+      gl.disable(gl.CULL_FACE);
     }
 
     const skyAt = use(program("sky torus", this.sky, crisp));
@@ -1618,7 +1815,7 @@ export class TorusRenderer {
     if (stage.motes.draw(view, crisp)) countDraw(gl.TRIANGLE_STRIP, 4);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    this.told = { squares: list.length, items: items.length, draws, tris: Math.round(tris) };
+    this.told = { squares: list.length, items: items.length, draws, tris: Math.round(tris), vistas: vistaDraws, vistaInstances, vistaTris: Math.round(vistaTris) };
     if (screen) kit.develop(screen);
   }
 
@@ -1655,6 +1852,13 @@ export class TorusRenderer {
       for (const texture of [slot.cells, slot.seen, slot.chart, slot.waterField]) gl.deleteTexture(texture);
     }
     this.#sheets.clear();
+    for (const batch of this.#vista.values()) {
+      gl.deleteVertexArray(batch.vao);
+      gl.deleteBuffer(batch.buffer);
+      gl.deleteBuffer(batch.indices);
+      gl.deleteBuffer(batch.inst);
+    }
+    this.#vista.clear();
     for (const batch of Object.values(this.#quads)) batch.free();
     this.motes.free();
     gl.deleteTexture(this.#shadow.texture);
